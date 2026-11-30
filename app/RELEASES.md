@@ -15,3 +15,10 @@
 | 1.3.2     | 18 | Q      | Quorum Quickstart |
 | 1.3.3     | 19 | R      | Rolling Restart |
 | 1.3.4     | 20 | S      | Sidecar Sync |
+| 1.3.5     | 21 | T      | Taint Toleration |
+
+## 1.3.5 — Taint Toleration
+
+- OpenShift 5.x support: 5.0 now appears on the Versions screen.
+- Support phases (Full support / Maintenance / EUS) now come live from Red Hat's lifecycle data, including EUS Term 2/3, so 4.14 and 4.16 show as EUS.
+- Release notifications fire again for every OpenShift stable update.
