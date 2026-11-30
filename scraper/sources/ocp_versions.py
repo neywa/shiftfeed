@@ -19,8 +19,19 @@ from scraper.models import Article
 #   );
 #
 #   alter table ocp_versions enable row level security;
-#   create policy "Public read access" on ocp_versions
+#   create policy "public read ocp_versions" on ocp_versions
 #     for select using (true);
+#
+# Lifecycle columns — added by app/lib/sql/phase7_ocp_lifecycle.sql, filled
+# by scraper/sources/ocp_lifecycles.py (never written here):
+#
+#   ga                  date         -- General availability date
+#   is_eus              boolean      -- true when any EUS term is dated
+#   full_support_end    date
+#   maintenance_end     date
+#   eus_end             date         -- max of EUS terms 1-3, else null
+#   lifecycle_synced_at timestamptz  -- last lifecycle *change*; updated_at
+#                                    -- stays owned by this module
 
 CINCINNATI_REPO = "openshift/cincinnati-graph-data"
 CHANNELS_PATH = "channels"
