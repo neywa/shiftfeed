@@ -7,9 +7,10 @@ import 'package:flutter/material.dart';
 /// [CveSeverity] in `cve_severity.dart`) so the two can't drift apart.
 ///
 /// Order matters: phases run fullSupport -> maintenance -> (eus) -> endOfLife.
-/// `unknown` is the honest fallback for a minor that isn't in [kOcpLifecycle]
-/// yet (e.g. a brand-new GA not hand-added) — it renders a neutral badge
-/// rather than silently landing in a misleading bucket.
+/// `unknown` is the honest fallback for a row that hasn't been
+/// lifecycle-synced yet (null or malformed `ocp_versions` lifecycle columns,
+/// e.g. a brand-new GA the scraper hasn't reached) — it renders a neutral
+/// badge rather than silently landing in a misleading bucket.
 enum OcpSupportPhase {
   fullSupport,
   maintenance,
