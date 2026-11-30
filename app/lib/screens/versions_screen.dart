@@ -77,14 +77,14 @@ class _VersionsScreenState extends State<VersionsScreen> {
         ..sort((a, b) => b.compareChannelTo(a));
 
       // Compute each version's real Red Hat lifecycle phase from today's date,
-      // then drop the ones that have reached End of Life. `unknown` (a minor
-      // not yet in the lifecycle table) is deliberately kept — it renders an
+      // then drop the ones that have reached End of Life. `unknown` (a row
+      // not yet lifecycle-synced) is deliberately kept — it renders an
       // honest 'UNKNOWN' badge rather than being hidden or mislabelled.
       final now = DateTime.now();
       final shown = <OcpVersion>[];
       final phases = <OcpSupportPhase>[];
       for (final v in active) {
-        final phase = ocpPhaseFor(v.minorVersion, now: now);
+        final phase = ocpPhaseFor(v.lifecycle, now: now);
         if (phase == OcpSupportPhase.endOfLife) continue;
         shown.add(v);
         phases.add(phase);
@@ -355,7 +355,7 @@ class _VersionCard extends StatelessWidget {
     // release's static EUS eligibility, not its current phase — but suppressed
     // when the phase badge already reads 'EUS' (a version actually *in* the EUS
     // window) so the same chip isn't shown twice.
-    final showEus = ocpIsEus(version.minorVersion) && phase != OcpSupportPhase.eus;
+    final showEus = (version.lifecycle?.isEus ?? false) && phase != OcpSupportPhase.eus;
 
     final badges = Column(
       crossAxisAlignment: CrossAxisAlignment.end,

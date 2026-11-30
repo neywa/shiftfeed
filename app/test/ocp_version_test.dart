@@ -6,6 +6,7 @@
 // not discard the whole list. Also pins the cross-major channel rule (4.14+,
 // 5.x, 10.x) and ordering the Versions screen and desktop sidebar use.
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shiftfeed/models/ocp_lifecycle.dart';
 import 'package:shiftfeed/models/ocp_version.dart';
 
 Map<String, dynamic> _row({
@@ -13,14 +14,26 @@ Map<String, dynamic> _row({
   String minor = '4.18',
   String stable = '4.18.3',
   String updatedAt = '2026-06-01T00:00:00Z',
+  Map<String, dynamic>? lifecycle,
 }) {
   return {
     'id': id,
     'minor_version': minor,
     'latest_stable': stable,
     'updated_at': updatedAt,
+    ...?lifecycle,
   };
 }
+
+/// The 4.18 lifecycle columns exactly as PostgREST returns Postgres `date`s.
+Map<String, dynamic> _lifecycle418() => {
+      'ga': '2025-02-25',
+      'is_eus': true,
+      'full_support_end': '2025-09-17',
+      'maintenance_end': '2026-08-25',
+      'eus_end': '2028-02-25',
+      'lifecycle_synced_at': '2026-11-30T10:00:00+00:00',
+    };
 
 void main() {
   group('OcpVersion.fromJson', () {
@@ -177,6 +190,109 @@ void main() {
 
     test('returns an empty list for an empty input', () {
       expect(OcpVersion.parseList(const []), isEmpty);
+    });
+  });
+
+  group('OcpVersion.lifecycle', () {
+    OcpLifecycleEntry? parse(Map<String, dynamic> lifecycle) =>
+        OcpVersion.fromJson(_row(lifecycle: lifecycle)).lifecycle;
+
+    test('parses "YYYY-MM-DD" columns to exact UTC calendar dates', () {
+      final lc = parse(_lifecycle418())!;
+      expect(lc.ga, DateTime.utc(2025, 2, 25));
+      expect(lc.isEus, isTrue);
+      expect(lc.fullSupportEnd, DateTime.utc(2025, 9, 17));
+      expect(lc.maintenanceEnd, DateTime.utc(2026, 8, 25));
+      expect(lc.eusEnd, DateTime.utc(2028, 2, 25));
+    });
+
+    test('timezone regression: dates never depend on the local zone', () {
+      // Run under TZ=Europe/Zurich and TZ=America/Los_Angeles too: a
+      // DateTime.parse(...).toUtc() implementation shifts these by the offset.
+      final lc = parse(_lifecycle418())!;
+      final cases = <DateTime, List<int>>{
+        lc.ga: [2025, 2, 25],
+        lc.fullSupportEnd: [2025, 9, 17],
+        lc.maintenanceEnd: [2026, 8, 25],
+        lc.eusEnd!: [2028, 2, 25],
+      };
+      cases.forEach((date, ymd) {
+        expect(date.isUtc, isTrue, reason: '$date');
+        expect([date.year, date.month, date.day], ymd, reason: '$date');
+        expect(date.hour, 0, reason: '$date');
+        expect(date.minute, 0, reason: '$date');
+      });
+    });
+
+    test('a missing or null eus_end is fine (non-EUS release)', () {
+      final noKey = _lifecycle418()
+        ..remove('eus_end')
+        ..['is_eus'] = false;
+      final nullValue = _lifecycle418()
+        ..['eus_end'] = null
+        ..['is_eus'] = false;
+      for (final lc in [parse(noKey), parse(nullValue)]) {
+        expect(lc, isNotNull);
+        expect(lc!.isEus, isFalse);
+        expect(lc.eusEnd, isNull);
+      }
+    });
+
+    test('a row with null lifecycle columns parses with lifecycle == null',
+        () {
+      final v = OcpVersion.fromJson(_row(lifecycle: {
+        'ga': null,
+        'is_eus': null,
+        'full_support_end': null,
+        'maintenance_end': null,
+        'eus_end': null,
+        'lifecycle_synced_at': null,
+      }));
+      expect(v.minorVersion, '4.18');
+      expect(v.lifecycle, isNull);
+      expect(OcpVersion.fromJson(_row()).lifecycle, isNull);
+    });
+
+    test('is_eus missing -> null lifecycle', () {
+      expect(parse(_lifecycle418()..remove('is_eus')), isNull);
+      expect(parse(_lifecycle418()..['is_eus'] = 'true'), isNull);
+    });
+
+    test('any missing required date -> null lifecycle', () {
+      for (final key in ['ga', 'full_support_end', 'maintenance_end']) {
+        expect(parse(_lifecycle418()..remove(key)), isNull, reason: key);
+      }
+    });
+
+    test('malformed dates -> null lifecycle, never a throw', () {
+      for (final bad in <Object>[
+        '2026-13-01',
+        '2026-02-30',
+        '2026-11-03T00:00:00Z',
+        '2026-8-25',
+        '',
+        20260825,
+      ]) {
+        expect(
+          parse(_lifecycle418()..['maintenance_end'] = bad),
+          isNull,
+          reason: '$bad',
+        );
+      }
+    });
+
+    test('a present but malformed eus_end -> null lifecycle', () {
+      expect(parse(_lifecycle418()..['eus_end'] = 'N/A'), isNull);
+    });
+
+    test('parseList keeps a row whose lifecycle is garbage', () {
+      final list = OcpVersion.parseList([
+        _row(id: '1', lifecycle: _lifecycle418()),
+        _row(id: '2', lifecycle: {'ga': 'garbage', 'is_eus': 7}),
+      ]);
+      expect(list.map((v) => v.id), ['1', '2']);
+      expect(list[0].lifecycle, isNotNull);
+      expect(list[1].lifecycle, isNull);
     });
   });
 }
