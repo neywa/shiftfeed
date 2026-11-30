@@ -1,8 +1,25 @@
 import 'package:flutter/foundation.dart';
 
-// Minor versions below this are considered EOL and hidden from the UI.
-// Mirrors `ACTIVE_MINOR_MINIMUM` in scraper/sources/ocp_versions.py.
-const int kOcpActiveMinorMinimum = 14;
+// Channels still tracked: every major above kOcpActiveMajorMinimum, and
+// within that major only minors >= kOcpActive4MinorMinimum (4.14+, 5.x, ...).
+// Older channels are EOL and hidden from the UI.
+// Mirrors `ACTIVE_MAJOR_MINIMUM` / `ACTIVE_4_MINOR_MINIMUM` in
+// scraper/sources/ocp_versions.py — bump both together.
+// scraper/tests/test_ocp_versions.py::TestDartContract parses these two
+// lines; keep them as `const int name = value;`.
+const int kOcpActiveMajorMinimum = 4;
+const int kOcpActive4MinorMinimum = 14;
+
+const String _kReleaseStatusBase =
+    'https://openshift-release.apps.ci.l2s4.p1.openshiftapps.com/releasestream';
+
+/// OpenShift Release Status dashboard URL for patch release [version]
+/// (`5.0.1`) in the `[major]-stable` release stream. The one builder for
+/// both the Versions screen and the article reader.
+String ocpReleaseStatusUrl(String major, String version) =>
+    '$_kReleaseStatusBase/$major-stable/release/$version';
+
+final RegExp _kPatchVersion = RegExp(r'^(\d+)\.\d+\.\d+$');
 
 class OcpVersion {
   final String id;
@@ -41,12 +58,50 @@ class OcpVersion {
     return result;
   }
 
-  /// Numeric minor (the `N` in `4.N`). Returns -1 for a malformed
-  /// `minor_version` (missing `.` or non-numeric minor) so it's naturally
-  /// excluded by the `>= kOcpActiveMinorMinimum` filter instead of throwing.
+  /// Numeric major (the `M` in `M.N`). Returns -1 for a malformed
+  /// `minor_version` (not exactly two parts, or non-numeric major) so it's
+  /// excluded by [isActive] instead of throwing.
+  int get majorInt {
+    final parts = minorVersion.split('.');
+    if (parts.length != 2) return -1;
+    return int.tryParse(parts[0]) ?? -1;
+  }
+
+  /// Numeric minor (the `N` in `M.N`). Returns -1 for a malformed
+  /// `minor_version` (not exactly two parts, or non-numeric minor) so it's
+  /// excluded by [isActive] instead of throwing.
   int get minorInt {
     final parts = minorVersion.split('.');
-    if (parts.length < 2) return -1;
+    if (parts.length != 2) return -1;
     return int.tryParse(parts[1]) ?? -1;
+  }
+
+  /// Whether this channel is still tracked: any major above
+  /// [kOcpActiveMajorMinimum], or that major at [kOcpActive4MinorMinimum]+.
+  /// Malformed versions are never active. Mirrors `is_active_channel` in
+  /// scraper/sources/ocp_versions.py.
+  bool get isActive {
+    final major = majorInt;
+    final minor = minorInt;
+    if (major < 0 || minor < 0) return false;
+    if (major > kOcpActiveMajorMinimum) return true;
+    return major == kOcpActiveMajorMinimum && minor >= kOcpActive4MinorMinimum;
+  }
+
+  /// Orders channels by major, then minor (4.22 < 5.0 < 10.0). Sort
+  /// descending with `b.compareChannelTo(a)`.
+  int compareChannelTo(OcpVersion other) {
+    final byMajor = majorInt.compareTo(other.majorInt);
+    if (byMajor != 0) return byMajor;
+    return minorInt.compareTo(other.minorInt);
+  }
+
+  /// Release Status dashboard URL for [latestStable], in the release stream
+  /// of its own major (`5.0.1` -> `5-stable`). Null if [latestStable] isn't
+  /// an `M.N.P` version.
+  String? get releaseStatusUrl {
+    final match = _kPatchVersion.firstMatch(latestStable.trim());
+    if (match == null) return null;
+    return ocpReleaseStatusUrl(match.group(1)!, match.group(0)!);
   }
 }

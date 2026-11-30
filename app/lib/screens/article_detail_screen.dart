@@ -6,6 +6,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 
 import '../models/article.dart';
+import '../models/ocp_version.dart';
 
 const List<String> _monthAbbr = [
   'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
@@ -20,7 +21,7 @@ String _formatDate(DateTime d) {
 // OCP Versions scraper — single source of truth for OpenShift release
 // articles (see scraper/sources/ocp_versions.py).
 const String _kOcpVersionsSource = 'OCP Versions';
-final RegExp _kOcpPatchVersionPattern = RegExp(r'\b4\.\d+\.\d+\b');
+final RegExp _kOcpPatchVersionPattern = RegExp(r'\b(\d+)\.\d+\.\d+\b');
 
 /// Whether [raw] is an `http`/`https` URL that is safe to load in the
 /// WebView or hand to the external browser.
@@ -39,14 +40,15 @@ bool _isSafeWebUrl(String raw) {
 
 /// Returns the OpenShift Release Status dashboard URL for [article], or
 /// null if the article isn't from the OCP Versions scraper or no
-/// patch-level version (`4.X.Y`) appears in title/summary.
-String? _releaseStatusUrl(Article article) {
+/// patch-level version (`M.N.P`) appears in title/summary. The release
+/// stream comes from the matched version's own major (`5.0.1` -> `5-stable`).
+@visibleForTesting
+String? releaseStatusUrl(Article article) {
   if (article.source != _kOcpVersionsSource) return null;
   final haystack = '${article.title} ${article.summary ?? ''}';
   final match = _kOcpPatchVersionPattern.firstMatch(haystack);
   if (match == null) return null;
-  return 'https://openshift-release.apps.ci.l2s4.p1.openshiftapps.com'
-      '/releasestream/4-stable/release/${match.group(0)}';
+  return ocpReleaseStatusUrl(match.group(1)!, match.group(0)!);
 }
 
 class ArticleDetailScreen extends StatefulWidget {
@@ -104,7 +106,7 @@ class _ArticleDetailScreenState extends State<ArticleDetailScreen> {
   /// always null when the screen was opened via [ArticleDetailScreen.url].
   late final String? _releaseUrl = widget.article == null
       ? null
-      : _releaseStatusUrl(widget.article!);
+      : releaseStatusUrl(widget.article!);
 
   bool get _supportsWebView =>
       !kIsWeb &&

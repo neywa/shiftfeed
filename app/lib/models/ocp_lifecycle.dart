@@ -66,8 +66,8 @@ class OcpLifecycleEntry {
 }
 
 /// Hardcoded Red Hat OpenShift Container Platform lifecycle reference table,
-/// keyed by minor version ('4.14'..'4.22'). Covers back to
-/// `kOcpActiveMinorMinimum` (14) in `ocp_version.dart`.
+/// keyed by minor version ('4.14'..'4.22', then '5.0'). Covers back to 4.14
+/// (`kOcpActiveMajorMinimum`.`kOcpActive4MinorMinimum` in `ocp_version.dart`).
 ///
 /// ⚠️ MANUAL UPKEEP REQUIRED. These values are hand-transcribed from Red Hat's
 /// OCP Life Cycle Policy (https://access.redhat.com/support/policy/updates/openshift,
@@ -144,6 +144,14 @@ final Map<String, OcpLifecycleEntry> kOcpLifecycle = {
     maintenanceEnd: DateTime.utc(2027, 12, 31),
     eusEnd: DateTime.utc(2028, 6, 9),
   ),
+  // Dates from Red Hat's Product Life Cycle API (retrieved 2026-11-25).
+  // 5.0 is not an EUS release.
+  '5.0': OcpLifecycleEntry(
+    ga: DateTime.utc(2026, 11, 3),
+    isEus: false,
+    fullSupportEnd: DateTime.utc(2027, 11, 30),
+    maintenanceEnd: DateTime.utc(2028, 11, 30),
+  ),
 };
 
 /// Resolves a minor version's current support phase by comparing [now]
@@ -170,8 +178,8 @@ OcpSupportPhase ocpPhaseFor(String minorVersion, {DateTime? now}) {
   return OcpSupportPhase.endOfLife;
 }
 
-/// Whether a minor is EUS-eligible (Red Hat grants Extended Update Support to
-/// even-numbered minors).
+/// Whether a minor is EUS-eligible (in 4.x, Red Hat granted Extended Update
+/// Support to even-numbered minors; 5.0 is not EUS — the table is the truth).
 ///
 /// This is a **static property of the release**, independent of its current
 /// [ocpPhaseFor] — a version is "an EUS release" from GA, long before it
