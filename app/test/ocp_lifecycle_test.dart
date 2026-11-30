@@ -85,6 +85,27 @@ void main() {
     });
   });
 
+  group('5.0 — first 5.x minor', () {
+    test('phases follow the published 5.0 dates', () {
+      expect(
+        ocpPhaseFor('5.0', now: DateTime.utc(2026, 11, 30)),
+        OcpSupportPhase.fullSupport,
+      );
+      expect(
+        ocpPhaseFor('5.0', now: DateTime.utc(2027, 12, 1)),
+        OcpSupportPhase.maintenance,
+      );
+      expect(
+        ocpPhaseFor('5.0', now: DateTime.utc(2028, 12, 1)),
+        OcpSupportPhase.endOfLife,
+      );
+    });
+
+    test('5.0 is not EUS, despite an even minor', () {
+      expect(ocpIsEus('5.0'), isFalse);
+    });
+  });
+
   group('ocpIsEus — static EUS eligibility, phase-independent', () {
     test('even minors are EUS-eligible', () {
       for (final m in ['4.22', '4.20', '4.18', '4.16', '4.14']) {

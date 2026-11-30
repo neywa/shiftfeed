@@ -26,10 +26,27 @@ CINCINNATI_REPO = "openshift/cincinnati-graph-data"
 CHANNELS_PATH = "channels"
 GITHUB_API = "https://api.github.com"
 
-# Only track versions still receiving updates.
-# Versions below this threshold are EOL and ignored.
-# Update this when Red Hat EOLs a version.
-ACTIVE_MINOR_MINIMUM = 14  # 4.14 is the oldest with active EUS support
+# Channel filenames (`stable-4.22.yaml`, `stable-5.0.yaml`, `stable-10.1.yaml`)
+# and release versions (`4.22.3`, `5.0.1`). `\d+` for the major so 10+ works.
+STABLE_CHANNEL_RE = re.compile(r"^stable-(?P<major>\d+)\.(?P<minor>\d+)\.yaml$")
+OCP_RELEASE_RE = re.compile(r"^(?P<major>\d+)\.(?P<minor>\d+)\.\d+$")
+
+# Only track versions still receiving updates. Every major above
+# ACTIVE_MAJOR_MINIMUM is tracked; within that major, only minors >=
+# ACTIVE_4_MINOR_MINIMUM (4.14 is the oldest with active EUS support).
+# Update when Red Hat EOLs a version.
+# Mirrored by kOcpActiveMajorMinimum / kOcpActive4MinorMinimum in
+# app/lib/models/ocp_version.dart — bump both together;
+# scraper/tests/test_ocp_versions.py::TestDartContract pins the pair.
+ACTIVE_MAJOR_MINIMUM = 4
+ACTIVE_4_MINOR_MINIMUM = 14
+
+
+def is_active_channel(major: int, minor: int) -> bool:
+    """Whether OCP ``major.minor`` is still tracked (5.x+, or 4.14+)."""
+    if major > ACTIVE_MAJOR_MINIMUM:
+        return True
+    return major == ACTIVE_MAJOR_MINIMUM and minor >= ACTIVE_4_MINOR_MINIMUM
 
 
 def _github_headers() -> dict:
@@ -43,29 +60,36 @@ def _github_headers() -> dict:
     return headers
 
 
+def _select_stable_channels(names: list[str]) -> list[str]:
+    """Keep active ``stable-<major>.<minor>.yaml`` names, sorted by
+    ``(major, minor)`` ascending (so 4.22 < 5.0 < 10.0)."""
+    selected: list[tuple[tuple[int, int], str]] = []
+    for name in names:
+        match = STABLE_CHANNEL_RE.match(name)
+        if not match:
+            continue
+        key = (int(match.group("major")), int(match.group("minor")))
+        if is_active_channel(*key):
+            selected.append((key, name))
+    selected.sort()
+    return [name for _, name in selected]
+
+
 def _list_stable_channels() -> list[str]:
-    """Return stable-4.*.yaml filenames sorted ascending by minor version."""
+    """Return active stable channel filenames sorted by (major, minor)."""
     url = f"{GITHUB_API}/repos/{CINCINNATI_REPO}/contents/{CHANNELS_PATH}"
     try:
         response = httpx.get(url, headers=_github_headers(), timeout=10)
         response.raise_for_status()
         files = response.json()
-        stable_files = [
-            f["name"]
-            for f in files
-            if re.match(r"^stable-4\.\d+\.yaml$", f["name"])
-        ]
-        stable_files.sort(
-            key=lambda x: int(re.search(r"stable-4\.(\d+)\.yaml", x).group(1))
-        )
-        return stable_files
+        return _select_stable_channels([f["name"] for f in files])
     except Exception as e:
         print(f"Failed to list stable channels: {e}")
         return []
 
 
 def _fetch_channel_versions(filename: str) -> list[str]:
-    """Fetch a stable-4.x.yaml file and return its list of version strings."""
+    """Fetch a stable-<major>.<minor>.yaml file and return its list of version strings."""
     url = (
         f"{GITHUB_API}/repos/{CINCINNATI_REPO}/contents/"
         f"{CHANNELS_PATH}/{filename}"
@@ -86,9 +110,7 @@ def _fetch_channel_versions(filename: str) -> list[str]:
             versions = [str(v) for v in parsed.get("versions", []) if v]
         else:
             versions = []
-        versions = [
-            v for v in versions if re.match(r"^4\.\d+\.\d+$", v.strip())
-        ]
+        versions = [v for v in versions if OCP_RELEASE_RE.match(v.strip())]
         return versions
     except Exception as e:
         print(f"Failed to fetch channel {filename}: {e}")
@@ -157,14 +179,14 @@ def fetch_ocp_version_updates(
     new_articles: list[Article] = []
 
     for filename in stable_files:
-        match = re.search(r"stable-(4\.\d+)\.yaml", filename)
+        match = STABLE_CHANNEL_RE.match(filename)
         if not match:
             continue
-        minor = match.group(1)
-
-        minor_int = int(minor.split(".")[1])
-        if minor_int < ACTIVE_MINOR_MINIMUM:
+        major_int = int(match.group("major"))
+        minor_int = int(match.group("minor"))
+        if not is_active_channel(major_int, minor_int):
             continue
+        minor = f"{major_int}.{minor_int}"
 
         versions = _fetch_channel_versions(filename)
         time.sleep(0.5)

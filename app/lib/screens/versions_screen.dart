@@ -73,10 +73,8 @@ class _VersionsScreenState extends State<VersionsScreen> {
       // All post-fetch transformation lives inside the try so any throw here
       // (an unexpected row shape, a bad minor) routes to the recoverable
       // ErrorState rather than falling through to a silent grey blank.
-      final active = all
-          .where((v) => v.minorInt >= kOcpActiveMinorMinimum)
-          .toList()
-        ..sort((a, b) => b.minorInt.compareTo(a.minorInt));
+      final active = all.where((v) => v.isActive).toList()
+        ..sort((a, b) => b.compareChannelTo(a));
 
       // Compute each version's real Red Hat lifecycle phase from today's date,
       // then drop the ones that have reached End of Life. `unknown` (a minor
@@ -440,6 +438,7 @@ class _VersionCard extends StatelessWidget {
       ),
     );
 
+    final releaseUrl = version.releaseStatusUrl;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Material(
@@ -454,15 +453,15 @@ class _VersionCard extends StatelessWidget {
         child: InkWell(
           // Whole card opens the OpenShift Release Status dashboard (build
           // status + tests for the patch release) — the destination the old
-          // trailing icon used, now the full tap target.
-          onTap: () => launchUrl(
-            Uri.parse(
-              'https://openshift-release.apps.ci.l2s4.p1'
-              '.openshiftapps.com/releasestream/4-stable'
-              '/release/${version.latestStable}',
-            ),
-            mode: LaunchMode.externalApplication,
-          ),
+          // trailing icon used, now the full tap target. The release stream
+          // follows the version's own major (5.0.1 -> 5-stable); a malformed
+          // latestStable has no dashboard page, so the card isn't tappable.
+          onTap: releaseUrl == null
+              ? null
+              : () => launchUrl(
+                  Uri.parse(releaseUrl),
+                  mode: LaunchMode.externalApplication,
+                ),
           child: cardContent,
         ),
       ),

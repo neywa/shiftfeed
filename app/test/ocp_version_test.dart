@@ -2,8 +2,9 @@
 //
 // These pin the behavior the Versions screen relies on to avoid the
 // intermittent "No version data available" blank: a malformed `minor_version`
-// must not throw (it's sentinel-excluded by the >= kOcpActiveMinorMinimum
-// filter), and one bad row must not discard the whole list.
+// must not throw (it's sentinel-excluded by `isActive`), and one bad row must
+// not discard the whole list. Also pins the cross-major channel rule (4.14+,
+// 5.x, 10.x) and ordering the Versions screen and desktop sidebar use.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shiftfeed/models/ocp_version.dart';
 
@@ -52,10 +53,105 @@ void main() {
       expect(OcpVersion.fromJson(_row(minor: '4.x')).minorInt, -1);
     });
 
-    test('sentinel is excluded by the active-minor filter', () {
-      // The screen filters with `minorInt >= kOcpActiveMinorMinimum`; a
-      // malformed row must fall below the threshold rather than throw.
-      expect(-1 >= kOcpActiveMinorMinimum, isFalse);
+    test('handles 5.x and two-digit majors', () {
+      expect(OcpVersion.fromJson(_row(minor: '5.0')).minorInt, 0);
+      expect(OcpVersion.fromJson(_row(minor: '10.0')).minorInt, 0);
+    });
+
+    test('returns -1 for three parts (a patch version is not a channel)', () {
+      expect(OcpVersion.fromJson(_row(minor: '4.18.1')).minorInt, -1);
+    });
+  });
+
+  group('OcpVersion.majorInt', () {
+    test('extracts the numeric major', () {
+      expect(OcpVersion.fromJson(_row(minor: '4.18')).majorInt, 4);
+      expect(OcpVersion.fromJson(_row(minor: '5.0')).majorInt, 5);
+      expect(OcpVersion.fromJson(_row(minor: '10.0')).majorInt, 10);
+    });
+
+    test('returns -1 for a malformed version', () {
+      for (final bad in ['4', '4.18.1', 'x.1', '']) {
+        expect(OcpVersion.fromJson(_row(minor: bad)).majorInt, -1, reason: bad);
+      }
+    });
+  });
+
+  group('OcpVersion.isActive', () {
+    test('4.14+ and every later major are active', () {
+      for (final m in ['4.14', '4.22', '5.0', '5.1', '10.0']) {
+        expect(OcpVersion.fromJson(_row(minor: m)).isActive, isTrue, reason: m);
+      }
+    });
+
+    test('EOL and malformed channels are not active', () {
+      for (final m in ['4.13', '4.9', '3.11', '4', '4.x', '5.x', '4.18.1']) {
+        expect(
+          OcpVersion.fromJson(_row(minor: m)).isActive,
+          isFalse,
+          reason: m,
+        );
+      }
+    });
+  });
+
+  group('OcpVersion.compareChannelTo', () {
+    List<String> sorted(List<String> minors, {bool descending = false}) {
+      final versions = [
+        for (final m in minors) OcpVersion.fromJson(_row(minor: m)),
+      ];
+      versions.sort(
+        (a, b) => descending ? b.compareChannelTo(a) : a.compareChannelTo(b),
+      );
+      return [for (final v in versions) v.minorVersion];
+    }
+
+    test('orders by major, then minor', () {
+      // Lexical order would put 10.0 first; a minor-only key would put 5.0
+      // before 4.20.
+      expect(sorted(['5.1', '10.0', '4.22', '5.0', '4.20']), [
+        '4.20',
+        '4.22',
+        '5.0',
+        '5.1',
+        '10.0',
+      ]);
+    });
+
+    test('descending (as the screens sort) puts the newest major first', () {
+      expect(sorted(['4.22', '5.0', '4.9'], descending: true), [
+        '5.0',
+        '4.22',
+        '4.9',
+      ]);
+    });
+  });
+
+  group('OcpVersion.releaseStatusUrl', () {
+    const base =
+        'https://openshift-release.apps.ci.l2s4.p1.openshiftapps.com'
+        '/releasestream';
+
+    test('uses the release stream of the version\'s own major', () {
+      expect(
+        OcpVersion.fromJson(
+          _row(minor: '4.20', stable: '4.20.5'),
+        ).releaseStatusUrl,
+        '$base/4-stable/release/4.20.5',
+      );
+      expect(
+        OcpVersion.fromJson(
+          _row(minor: '5.0', stable: '5.0.1'),
+        ).releaseStatusUrl,
+        '$base/5-stable/release/5.0.1',
+      );
+    });
+
+    test('is null for a malformed latest_stable', () {
+      expect(
+        OcpVersion.fromJson(_row(stable: 'garbage')).releaseStatusUrl,
+        isNull,
+      );
     });
   });
 
