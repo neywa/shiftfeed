@@ -159,6 +159,25 @@ def _save_version(supabase_client, minor: str, latest: str) -> None:
         print(f"Failed to save version {minor}: {e}")
 
 
+def _channel_file_url(filename: str, version: str | None = None) -> str:
+    """GitHub URL of a channel file, with ``#<version>`` for promotions.
+
+    ``articles.url`` is the global unique key and ``Article.to_dict()`` does
+    not send ``notified``. With a bare channel-file URL, every promotion on a
+    channel upserts onto the previous promotion's row, which still has
+    ``notified=true``, so the ``releases`` push never fires again for that
+    channel. The fragment gives each promotion its own row. New-channel
+    articles pass no version: the bare URL is already unique per channel, and
+    changing it would duplicate the existing rows. GitHub ignores the
+    fragment, so the link still opens the channel file.
+    """
+    url = (
+        f"https://github.com/{CINCINNATI_REPO}/blob/master/"
+        f"{CHANNELS_PATH}/{filename}"
+    )
+    return f"{url}#{version}" if version else url
+
+
 def fetch_ocp_version_updates(
     supabase_client, seed_only: bool = False
 ) -> list[Article]:
@@ -221,10 +240,7 @@ def fetch_ocp_version_updates(
                     f"OpenShift {minor} stable channel now available — "
                     f"latest: {latest}"
                 ),
-                url=(
-                    f"https://github.com/{CINCINNATI_REPO}/blob/master/"
-                    f"{CHANNELS_PATH}/{filename}"
-                ),
+                url=_channel_file_url(filename),
                 source="OCP Versions",
                 tags=["release", "openshift", f"ocp-{minor}", "stable-channel"],
                 summary=(
@@ -242,10 +258,7 @@ def fetch_ocp_version_updates(
             _save_version(supabase_client, minor, latest)
             article = Article(
                 title=f"OpenShift {latest} is now stable",
-                url=(
-                    f"https://github.com/{CINCINNATI_REPO}/blob/master/"
-                    f"{CHANNELS_PATH}/{filename}"
-                ),
+                url=_channel_file_url(filename, latest),
                 source="OCP Versions",
                 tags=[
                     "release",

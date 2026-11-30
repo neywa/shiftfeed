@@ -403,7 +403,9 @@ def layered_articles(fixture_html, stub_page) -> list:
 def _ocp_release_article():
     """The Article that ocp_versions.py emits for a stable promotion.
 
-    Mirrors scraper/sources/ocp_versions.py:210-231. Hand-built rather than
+    Mirrors the promotion branch of
+    scraper/sources/ocp_versions.py::fetch_ocp_version_updates, including the
+    ``#<version>`` URL fragment. Hand-built rather than
     imported because that fetcher's shape is what we're pinning as *still
     push-eligible* — this is the control for the layered assertions.
     """
@@ -411,7 +413,7 @@ def _ocp_release_article():
 
     return Article(
         title="OpenShift 4.20.5 is now stable",
-        url="https://github.com/openshift/cincinnati-graph-data/blob/master/channels/stable-4.20.yaml",
+        url="https://github.com/openshift/cincinnati-graph-data/blob/master/channels/stable-4.20.yaml#4.20.5",
         source="OCP Versions",
         tags=["release", "openshift", "ocp-4.20", "stable-channel", "update"],
         summary="OpenShift 4.20 stable channel updated from 4.20.4 to 4.20.5.",
