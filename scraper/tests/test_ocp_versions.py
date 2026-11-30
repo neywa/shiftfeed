@@ -255,6 +255,10 @@ def test_5_0_promotion_emits_update_article(stub_channels):
 
     assert len(articles) == 1
     assert articles[0].title == "OpenShift 5.0.2 is now stable"
+    assert articles[0].url == (
+        "https://github.com/openshift/cincinnati-graph-data/blob/master/"
+        "channels/stable-5.0.yaml#5.0.2"
+    )
     assert articles[0].tags == [
         "release",
         "openshift",
@@ -276,3 +280,69 @@ def test_seed_only_writes_state_but_emits_nothing(stub_channels):
 
     assert fetch_ocp_version_updates(client, seed_only=True) == []
     assert client.written == {"4.22": "4.22.3", "5.0": "5.0.1"}
+
+
+# ---------------------------------------------------------------------------
+# Promotion URLs
+#
+# articles.url is the global unique key, and Article.to_dict() doesn't send
+# `notified`. If a promotion reuses the bare channel-file URL, it upserts onto
+# the previous promotion's row, which keeps notified=true, and main.py's
+# `releases` filter (`"release" in a.tags and not cache.is_notified(a.url)`)
+# never fires again for that channel. That is how production behaved until
+# 2026-11-30. These tests are the tripwire: they fail if promotions stop
+# getting a per-version URL, or if the new-channel URL drifts off the bare
+# form the existing rows use.
+# ---------------------------------------------------------------------------
+
+_CHANNEL_420 = (
+    "https://github.com/openshift/cincinnati-graph-data/blob/master/"
+    "channels/stable-4.20.yaml"
+)
+
+
+def _promote(stub_channels, known: str, versions: list[str]):
+    stub_channels({"stable-4.20.yaml": versions})
+    articles = fetch_ocp_version_updates(FakeSupabase({"4.20": known}))
+    assert len(articles) == 1
+    return articles[0]
+
+
+def test_successive_promotions_get_distinct_urls(stub_channels):
+    first = _promote(stub_channels, "4.20.46", ["4.20.46", "4.20.47"])
+    second = _promote(
+        stub_channels, "4.20.47", ["4.20.46", "4.20.47", "4.20.48"]
+    )
+
+    assert first.url != second.url
+    assert first.url == f"{_CHANNEL_420}#4.20.47"
+    assert second.url == f"{_CHANNEL_420}#4.20.48"
+
+
+def test_new_channel_url_has_no_fragment(stub_channels):
+    # Backward compatibility: existing new-channel rows use the bare URL.
+    # Adding a fragment here would duplicate every one of them.
+    stub_channels({"stable-5.0.yaml": ["5.0.1"]})
+    articles = fetch_ocp_version_updates(FakeSupabase({}))
+
+    assert len(articles) == 1
+    assert "#" not in articles[0].url
+    assert articles[0].url == (
+        "https://github.com/openshift/cincinnati-graph-data/blob/master/"
+        "channels/stable-5.0.yaml"
+    )
+
+
+def test_promotion_is_still_push_eligible(stub_channels):
+    article = _promote(stub_channels, "4.20.46", ["4.20.47"])
+    assert "release" in article.tags
+
+
+def test_promotion_url_still_opens_the_channel_file(stub_channels):
+    # The article reader opens the URL; GitHub ignores the fragment.
+    article = _promote(stub_channels, "4.20.46", ["4.20.47"])
+    assert article.url.startswith(
+        "https://github.com/openshift/cincinnati-graph-data/blob/master/"
+        "channels/stable-"
+    )
+    assert article.url.split("#", 1)[0] == _CHANNEL_420
