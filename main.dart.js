@@ -96244,7 +96244,7 @@ if(q!=null){A.eb().$1("[About] PackageInfo.fromPlatform failed: "+A.j(q))
 return B.ay}q=b.b
 s=q==null?r:q.c
 if(s==null)return A.a9(" ",r,r,r,r,this.a.c,r,r)
-return A.a9("v"+B.c.gX(s.split("+"))+" \xb7 Sidecar Sync",r,r,r,r,this.a.c,r,r)},
+return A.a9("v"+B.c.gX(s.split("+"))+" \xb7 Taint Toleration",r,r,r,r,this.a.c,r,r)},
 $S:618}
 A.Ih.prototype={
 al(){return new A.Zs()}}
