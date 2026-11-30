@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+import 'ocp_lifecycle.dart';
+
 // Channels still tracked: every major above kOcpActiveMajorMinimum, and
 // within that major only minors >= kOcpActive4MinorMinimum (4.14+, 5.x, ...).
 // Older channels are EOL and hidden from the UI.
@@ -21,17 +23,73 @@ String ocpReleaseStatusUrl(String major, String version) =>
 
 final RegExp _kPatchVersion = RegExp(r'^(\d+)\.\d+\.\d+$');
 
+final RegExp _kCalendarDate = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$');
+
+/// Parses a Postgres `date` as PostgREST returns it (`"YYYY-MM-DD"`) into a
+/// UTC calendar date: midnight UTC on that day.
+///
+/// Deliberately NOT `DateTime.parse(raw).toUtc()`: a date-only string parses
+/// as *local* midnight, so `.toUtc()` shifts every phase boundary by the
+/// device's UTC offset (a day early east of UTC). Returns null — never
+/// throws — for anything that isn't exactly a real `YYYY-MM-DD` date
+/// (rejects `2026-02-30`, which `DateTime.utc` would silently roll over).
+DateTime? _parseCalendarDate(Object? raw) {
+  if (raw is! String) return null;
+  final m = _kCalendarDate.firstMatch(raw);
+  if (m == null) return null;
+  final y = int.parse(m.group(1)!);
+  final mo = int.parse(m.group(2)!);
+  final d = int.parse(m.group(3)!);
+  final date = DateTime.utc(y, mo, d);
+  if (date.year != y || date.month != mo || date.day != d) return null;
+  return date;
+}
+
+/// Builds the lifecycle entry from the phase-7 `ocp_versions` columns.
+/// Null when the row hasn't been lifecycle-synced yet or any required field
+/// (`ga`, `is_eus`, `full_support_end`, `maintenance_end`) is missing or
+/// malformed. `eus_end` is optional, but a present-and-malformed one also
+/// yields null rather than a half-trusted entry. Never throws, so a bad
+/// lifecycle can't make [OcpVersion.parseList] drop the whole row.
+OcpLifecycleEntry? _parseLifecycle(Map<String, dynamic> json) {
+  final ga = _parseCalendarDate(json['ga']);
+  final isEus = json['is_eus'];
+  final fullSupportEnd = _parseCalendarDate(json['full_support_end']);
+  final maintenanceEnd = _parseCalendarDate(json['maintenance_end']);
+  if (ga == null ||
+      isEus is! bool ||
+      fullSupportEnd == null ||
+      maintenanceEnd == null) {
+    return null;
+  }
+  final rawEusEnd = json['eus_end'];
+  final eusEnd = _parseCalendarDate(rawEusEnd);
+  if (rawEusEnd != null && eusEnd == null) return null;
+  return OcpLifecycleEntry(
+    ga: ga,
+    isEus: isEus,
+    fullSupportEnd: fullSupportEnd,
+    maintenanceEnd: maintenanceEnd,
+    eusEnd: eusEnd,
+  );
+}
+
 class OcpVersion {
   final String id;
   final String minorVersion;
   final String latestStable;
   final DateTime updatedAt;
 
+  /// Red Hat lifecycle dates from the `ocp_versions` lifecycle columns; null
+  /// until the scraper has lifecycle-synced this row (badge reads UNKNOWN).
+  final OcpLifecycleEntry? lifecycle;
+
   const OcpVersion({
     required this.id,
     required this.minorVersion,
     required this.latestStable,
     required this.updatedAt,
+    this.lifecycle,
   });
 
   factory OcpVersion.fromJson(Map<String, dynamic> json) {
@@ -40,6 +98,7 @@ class OcpVersion {
       minorVersion: json['minor_version'] as String,
       latestStable: json['latest_stable'] as String,
       updatedAt: DateTime.parse(json['updated_at'] as String).toLocal(),
+      lifecycle: _parseLifecycle(json),
     );
   }
 
