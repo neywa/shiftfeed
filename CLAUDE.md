@@ -282,8 +282,22 @@ When building a release AAB, follow the ritual in ~/coding/skills/flutter-aab-re
 
 ### CI
 
-- [.github/workflows/scrape.yml](.github/workflows/scrape.yml) runs `python -m scraper.main` hourly (`0 * * * *`) and on `workflow_dispatch`. **Deps are listed inline in the workflow's `pip install` line, not pulled from `pyproject.toml`. Adding a scraper dependency means updating BOTH [scraper/pyproject.toml](scraper/pyproject.toml) AND that pip install line.**
+- [.github/workflows/scrape.yml](.github/workflows/scrape.yml) runs `python -m scraper.main`. It is **dispatch-only** (`workflow_dispatch`), not on a GitHub cron; see "Scrape scheduling" below. **Deps are listed inline in the workflow's `pip install` line, not pulled from `pyproject.toml`. Adding a scraper dependency means updating BOTH [scraper/pyproject.toml](scraper/pyproject.toml) AND that pip install line.**
 - [.github/workflows/deploy_web.yml](.github/workflows/deploy_web.yml) runs on every push to `main`: `flutter build web` with Supabase creds via `--dart-define`, then `peaceiris/actions-gh-pages` publishes `app/build/web` to the `gh-pages` branch (live at https://neywa.github.io/shiftfeed/, base href `/shiftfeed/`).
+
+#### Scrape scheduling
+
+The clock is the Supabase pg_cron job `dispatch-scrape-hourly` ([phase8_scrape_cron.sql](app/lib/sql/phase8_scrape_cron.sql)), which calls GitHub's `workflow_dispatch` API at :05 every hour. It authenticates with a fine-grained PAT (Actions read/write on `neywa/shiftfeed` only) stored in Supabase Vault as `gh_scrape_dispatch_token`. The token is never in the repo.
+
+**Don't re-add `schedule:` to scrape.yml, not even as a fallback.** GitHub's cron actually ran ~4x/day, and GitHub auto-disables scheduled workflows after 60 days without a commit (outage 2026-11-13 to 2026-11-20). Re-adding the trigger brings the auto-disable back, and a disabled workflow also rejects dispatches, so it would take the pg_cron path down with it.
+
+The workflow's `concurrency` group (`scrape`, no cancel-in-progress) keeps a manual run and the hourly dispatch from overlapping, which could double-send pushes before the `notified` ledger is written.
+
+**Dead-man's switch:** the last step pings a healthchecks.io check (period 1h, grace 11h, so it alerts after 12h without a successful run) via the `HEALTHCHECK_PING_URL` repo secret. The ping runs only on success, and a failed ping doesn't fail the scrape. An alert usually means one of:
+
+- **Expired token:** no new runs in Actions, and `net._http_response` shows 401. Replace the PAT in Vault. (If the Vault secret is *missing*, the function raises before any HTTP call, so look in `cron.job_run_details` instead.)
+- **Supabase project paused:** no new runs in Actions, because pg_cron isn't running.
+- **The scraper itself failing:** runs exist in Actions but are red.
 
 ## Supabase migrations
 
