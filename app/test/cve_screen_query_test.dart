@@ -1,170 +1,185 @@
-// Tests for the CVE screen's ordering + filtering logic.
+// What the CVE screen asks the repository for, and when.
 //
-// `fetchCveArticles` itself talks to Supabase and isn't unit-testable
-// without standing up the client, so what's pinned here is the ordering
-// CONTRACT it depends on: given rows in the shape the query returns, the
-// sort is total and stable. The tiebreaker is the reason this matters —
-// see the comment on the pagination group below.
+// Rewritten for the phase9 catalogue. The old file pinned the CLIENT-side
+// sort/filter over cve-tagged articles (date order + url tiebreak, the
+// severity filter's two vocabularies). Both moved server-side:
+// `cve_repository_query_test.dart` pins the ORDER BY with its `cve_id`
+// tiebreak for every sort, and the `severity in (...)` expansion through
+// `CveSeverity.wordsFor`. What's left for the screen, and pinned here, is
+// that it sends the right sort/filters/offset and resets pagination.
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shiftfeed/models/article.dart';
+import 'package:shiftfeed/models/cve_record.dart';
 import 'package:shiftfeed/models/cve_severity.dart';
+import 'package:shiftfeed/repositories/cve_repository.dart';
+import 'package:shiftfeed/screens/cve_screen.dart';
+import 'package:shiftfeed/widgets/cve_record_row.dart';
+import 'package:shiftfeed/widgets/filter_pill.dart';
 
-Article _article({
-  required String url,
-  String title = 'Advisory',
-  List<String> tags = const ['cve'],
-  String? publishedAt,
-}) {
-  return Article.fromJson({
-    'id': url,
-    'title': title,
-    'url': url,
-    'source': 'Red Hat',
-    'tags': tags,
-    'summary': null,
-    'published_at': publishedAt,
-    'created_at': '2026-07-16T00:00:00+00:00',
-  });
-}
+import 'cve_test_support.dart';
 
-/// Mirrors the server-side ORDER BY in
-/// `ArticleRepository.fetchCveArticles`: published_at desc, then url asc.
-int _serverOrder(Article a, Article b) {
-  final da = a.publishedAt;
-  final db = b.publishedAt;
-  if (da != null && db != null && da != db) return db.compareTo(da);
-  if (da == null && db != null) return 1;
-  if (da != null && db == null) return -1;
-  return a.url.compareTo(b.url);
+/// A severity pill by label. The rows' badges carry the same text.
+Finder _pill(String label) => find.widgetWithText(FilterPill, label);
+
+List<CveRecord> _page(int start, int n) => [
+  for (var i = 0; i < n; i++) record('CVE-2026-${start + i}'),
+];
+
+Future<void> _pump(WidgetTester tester, Widget screen) async {
+  setSurface(tester, 384);
+  await tester.pumpWidget(host(screen));
+  await tester.pumpAndSettle();
 }
 
 void main() {
-  group('date ordering', () {
-    test('newest first', () {
-      final rows = [
-        _article(url: 'https://a', publishedAt: '2026-07-01T00:00:00+00:00'),
-        _article(url: 'https://b', publishedAt: '2026-07-16T00:00:00+00:00'),
-        _article(url: 'https://c', publishedAt: '2026-07-08T00:00:00+00:00'),
-      ]..sort(_serverOrder);
-      expect(rows.map((a) => a.url), ['https://b', 'https://c', 'https://a']);
+  testWidgets('first load: published sort, no filters, offset 0', (
+    tester,
+  ) async {
+    final repo = FakeCveRepository();
+    await _pump(tester, CveScreen(repository: repo));
+    expect(repo.calls, hasLength(1));
+    final c = repo.calls.single;
+    expect(c.sort, CveSort.published);
+    expect(c.offset, 0);
+    expect(c.filters.severities, isEmpty);
+    expect(
+      c.filters.hideNodeOsOnly,
+      isFalse,
+      reason: 'RHCOS-only CVEs are shown by default',
+    );
+  });
+
+  testWidgets('each sort button reloads page one with that sort', (
+    tester,
+  ) async {
+    final repo = FakeCveRepository();
+    await _pump(tester, CveScreen(repository: repo));
+    await tester.tap(find.text('FIX DATE'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('CVE NUMBER'));
+    await tester.pumpAndSettle();
+    // Re-tapping the active sort does nothing.
+    await tester.tap(find.text('CVE NUMBER'));
+    await tester.pumpAndSettle();
+    expect(repo.calls.map((c) => c.sort), [
+      CveSort.published,
+      CveSort.fixDate,
+      CveSort.number,
+    ]);
+    expect(repo.calls.map((c) => c.offset), [0, 0, 0]);
+  });
+
+  testWidgets('severity pills are multi-select and reload each time', (
+    tester,
+  ) async {
+    final repo = FakeCveRepository();
+    await _pump(tester, CveScreen(repository: repo));
+    await tester.tap(_pill('HIGH'));
+    await tester.pumpAndSettle();
+    await tester.tap(_pill('CRITICAL'));
+    await tester.pumpAndSettle();
+    await tester.tap(_pill('HIGH'));
+    await tester.pumpAndSettle();
+    expect(repo.calls.map((c) => c.filters.severities), [
+      <CveSeverity>{},
+      {CveSeverity.high},
+      {CveSeverity.high, CveSeverity.critical},
+      {CveSeverity.critical},
+    ]);
+  });
+
+  testWidgets('scrolling to the end loads the next page at offset 50', (
+    tester,
+  ) async {
+    final repo = FakeCveRepository(
+      pageFor: (c) => c.offset == 0 ? _page(1, 50) : _page(51, 10),
+    );
+    await _pump(tester, CveScreen(repository: repo));
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -20000));
+    await tester.pumpAndSettle();
+    expect(repo.calls.map((c) => c.offset), [0, 50]);
+    // A short page means there is no page 3.
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -20000));
+    await tester.pumpAndSettle();
+    expect(repo.calls, hasLength(2));
+  });
+
+  testWidgets('a filter change after paging starts again at offset 0', (
+    tester,
+  ) async {
+    final repo = FakeCveRepository(
+      pageFor: (c) => c.offset == 0 ? _page(1, 50) : _page(51, 50),
+    );
+    await _pump(tester, CveScreen(repository: repo));
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -20000));
+    await tester.pumpAndSettle();
+    expect(repo.calls.last.offset, 50);
+
+    // Scroll back to the controls and change a filter.
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, 40000));
+    await tester.pumpAndSettle();
+    await tester.tap(_pill('LOW'));
+    await tester.pumpAndSettle();
+    expect(repo.calls.last.offset, 0);
+    expect(repo.calls.last.filters.severities, {CveSeverity.low});
+  });
+
+  testWidgets('a superseded response is dropped', (tester) async {
+    final repo = FakeCveRepository(manual: true);
+    setSurface(tester, 384);
+    await tester.pumpWidget(host(CveScreen(repository: repo)));
+    repo.pending[0].complete([record('CVE-2026-1')]);
+    await tester.pumpAndSettle();
+
+    // Two quick filter taps; the first request answers LAST.
+    await tester.tap(_pill('HIGH'));
+    await tester.pump();
+    await tester.tap(_pill('LOW'));
+    await tester.pump();
+    repo.pending[2].complete([record('CVE-2026-300')]);
+    await tester.pump();
+    repo.pending[1].complete([record('CVE-2026-200')]);
+    await tester.pumpAndSettle();
+
+    expect(find.text('CVE-2026-300'), findsOneWidget);
+    expect(find.text('CVE-2026-200'), findsNothing);
+  });
+
+  group('self-heal on tab revisit', () {
+    Widget screen(FakeCveRepository repo, bool active) =>
+        CveScreen(repository: repo, isActive: active);
+
+    testWidgets('refetches after a failed load', (tester) async {
+      final repo = FakeCveRepository()..failRecords = true;
+      await _pump(tester, screen(repo, false));
+      expect(find.text("Couldn't load CVEs"), findsOneWidget);
+      repo.failRecords = false;
+      await tester.pumpWidget(host(screen(repo, true)));
+      await tester.pumpAndSettle();
+      expect(repo.calls, hasLength(2));
+      expect(find.byType(CveRecordRow), findsOneWidget);
     });
 
-    test('rows with no published_at sort last, not first', () {
-      final rows = [
-        _article(url: 'https://none', publishedAt: null),
-        _article(url: 'https://dated', publishedAt: '2026-07-01T00:00:00+00:00'),
-      ]..sort(_serverOrder);
-      expect(rows.first.url, 'https://dated');
+    testWidgets('does not refetch good data', (tester) async {
+      final repo = FakeCveRepository();
+      await _pump(tester, screen(repo, false));
+      await tester.pumpWidget(host(screen(repo, true)));
+      await tester.pumpAndSettle();
+      expect(repo.calls, hasLength(1));
     });
   });
 
-  group('pagination stability', () {
-    // THE reason `url` is in the ORDER BY. A scrape run batch-inserts a
-    // whole advisory feed with published_at values inside the same second,
-    // so ties are the norm, not an edge case. Postgres gives no stable
-    // order among rows tying on every sort key — so without a tiebreaker
-    // two `range()` calls can interleave the tied rows differently and
-    // page 2 repeats or skips rows from page 1.
-    final tied = [
-      for (final n in ['e', 'a', 'd', 'b', 'c'])
-        _article(url: 'https://$n', publishedAt: '2026-07-16T09:00:00+00:00'),
-    ];
-
-    test('ties break deterministically on url', () {
-      final sorted = [...tied]..sort(_serverOrder);
-      expect(
-        sorted.map((a) => a.url),
-        ['https://a', 'https://b', 'https://c', 'https://d', 'https://e'],
-      );
-    });
-
-    test('repeated loads of the same tied rows produce the same order', () {
-      // Simulates the server handing back tied rows in a different
-      // arbitrary order on a second request.
-      final first = [...tied]..sort(_serverOrder);
-      final shuffled = [tied[3], tied[0], tied[4], tied[2], tied[1]];
-      final second = [...shuffled]..sort(_serverOrder);
-      expect(first.map((a) => a.url), second.map((a) => a.url));
-    });
-
-    test('paging tied rows yields no duplicates and no gaps', () {
-      final sorted = [...tied]..sort(_serverOrder);
-      final page1 = sorted.take(2).toList();
-      final page2 = sorted.skip(2).take(2).toList();
-      final seen = [...page1, ...page2].map((a) => a.url).toList();
-      expect(seen.toSet().length, seen.length, reason: 'duplicate across pages');
-      expect(seen, ['https://a', 'https://b', 'https://c', 'https://d']);
-    });
-  });
-
-  group('severity ordering', () {
-    test('sorts most-severe first across both vocabularies', () {
-      // Mixed Red Hat + NVD words — the sort must compare normalized
-      // buckets, not raw strings.
-      final rows = [
-        _article(url: 'https://med', tags: ['cve', 'medium']),
-        _article(url: 'https://crit', tags: ['cve', 'critical']),
-        _article(url: 'https://low', tags: ['cve', 'low']),
-        _article(url: 'https://imp', tags: ['cve', 'important']),
-      ]..sort((a, b) {
-          final sa = CveSeverity.fromTags(a.tags)?.rank ?? 0;
-          final sb = CveSeverity.fromTags(b.tags)?.rank ?? 0;
-          return sb.compareTo(sa);
-        });
-      expect(
-        rows.map((a) => a.url),
-        ['https://crit', 'https://imp', 'https://med', 'https://low'],
-      );
-    });
-
-    test('unscored articles sink below every scored one', () {
-      // cve_tagger's regex path mints cve-tagged blog mentions with no
-      // severity; they must not outrank a real CRITICAL.
-      final rows = [
-        _article(url: 'https://blog', tags: ['cve']),
-        _article(url: 'https://low', tags: ['cve', 'low']),
-      ]..sort((a, b) {
-          final sa = CveSeverity.fromTags(a.tags)?.rank ?? 0;
-          final sb = CveSeverity.fromTags(b.tags)?.rank ?? 0;
-          return sb.compareTo(sa);
-        });
-      expect(rows.first.url, 'https://low');
-    });
-  });
-
-  group('severity filter', () {
-    final rows = [
-      _article(url: 'https://crit', tags: ['cve', 'critical']),
-      _article(url: 'https://imp', tags: ['cve', 'important']),
-      _article(url: 'https://high', tags: ['cve', 'high']),
-      _article(url: 'https://blog', tags: ['cve']),
-    ];
-
-    List<Article> filter(Set<CveSeverity> sel) => rows.where((a) {
-          final s = CveSeverity.fromTags(a.tags);
-          return s != null && sel.contains(s);
-        }).toList();
-
-    test('HIGH matches both Red Hat important and NVD high', () {
-      // The payoff of normalizing: one chip, both vocabularies.
-      expect(
-        filter({CveSeverity.high}).map((a) => a.url),
-        ['https://imp', 'https://high'],
-      );
-    });
-
-    test('multi-select unions the buckets', () {
-      expect(
-        filter({CveSeverity.critical, CveSeverity.high}).length,
-        3,
-      );
-    });
-
-    test('an unscored article matches no severity filter', () {
-      expect(
-        filter(CveSeverity.values.toSet()).map((a) => a.url),
-        isNot(contains('https://blog')),
-      );
-    });
+  testWidgets('an empty filtered result offers Clear filters', (tester) async {
+    final repo = FakeCveRepository(
+      pageFor: (c) => c.filters.severities.isEmpty ? _page(1, 3) : [],
+    );
+    await _pump(tester, CveScreen(repository: repo));
+    await tester.tap(_pill('LOW'));
+    await tester.pumpAndSettle();
+    expect(find.text('No CVEs match these filters'), findsOneWidget);
+    await tester.tap(find.text('Clear filters'));
+    await tester.pumpAndSettle();
+    expect(repo.calls.last.filters.severities, isEmpty);
+    expect(find.byType(CveRecordRow), findsNWidgets(3));
   });
 }

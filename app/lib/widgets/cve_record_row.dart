@@ -1,0 +1,291 @@
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+
+import '../models/cve_fix_status.dart';
+import '../models/cve_record.dart';
+import '../models/cve_severity.dart';
+import '../repositories/cve_repository.dart' show CveSort;
+import '../theme/app_theme.dart';
+
+/// `3 Dec 2026`. Formats the UTC calendar day, never a local conversion:
+/// `cve_records` dates are calendar dates (see `_parseCalendarDate` in
+/// cve_record.dart), and `public_date` is a timestamptz whose day is the
+/// one Red Hat published on.
+String formatCveDate(DateTime d) =>
+    DateFormat('d MMM yyyy').format(d.isUtc ? d : d.toUtc());
+
+/// The tinted severity badge: the bucket's colour as a 15% fill, a hairline
+/// border and the label. Shared by [CveRecordRow] and the detail view.
+class CveSeverityBadge extends StatelessWidget {
+  final CveSeverity severity;
+  const CveSeverityBadge(this.severity, {super.key});
+
+  @override
+  Widget build(BuildContext context) =>
+      CveBadge(label: severity.label, color: severity.color);
+}
+
+/// A small tinted label. [color] drives the border, the fill and the text.
+class CveBadge extends StatelessWidget {
+  final String label;
+  final Color color;
+  const CveBadge({super.key, required this.label, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.15),
+        border: Border.all(color: color, width: 0.5),
+        borderRadius: BorderRadius.circular(3),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 9,
+          color: color,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 1,
+        ),
+      ),
+    );
+  }
+}
+
+/// A status dot in [color]. Used for the fix light and the stream status
+/// chips.
+class CveDot extends StatelessWidget {
+  final Color color;
+  final double size;
+
+  /// Optional ring, for a dot sitting on a solid fill (a selected pill).
+  final Color? ring;
+
+  const CveDot(this.color, {super.key, this.size = 8, this.ring});
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: size,
+    height: size,
+    decoration: BoxDecoration(
+      color: color,
+      shape: BoxShape.circle,
+      border: ring == null ? null : Border.all(color: ring!, width: 1),
+    ),
+  );
+}
+
+/// The fix light: a dot in [CveFixStatus.colorOf] plus the status label.
+///
+/// **The label never takes the light's colour.** The colours are tuned for
+/// 3:1 as a non-text mark, not 4.5:1 as text, and the meaning must not rest
+/// on colour alone. The label uses [textSecondaryOf].
+class CveFixLight extends StatelessWidget {
+  final CveFixStatus status;
+  const CveFixLight(this.status, {super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        CveDot(status.colorOf(context)),
+        const SizedBox(width: 6),
+        Text(
+          status.label,
+          style: AppTextStyles.caption.copyWith(
+            color: textSecondaryOf(context),
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// The families part of a row's third line: up to two labels, then `+N`.
+@visibleForTesting
+String familySummary(List<String> families) {
+  if (families.isEmpty) return '';
+  final shown = families.take(2).join(', ');
+  final rest = families.length - 2;
+  return rest > 0 ? '$shown +$rest' : shown;
+}
+
+/// The components part: the first component, then `+N more`.
+@visibleForTesting
+String componentSummary(List<String> components) {
+  if (components.isEmpty) return '';
+  final rest = components.length - 1;
+  return rest > 0 ? '${components.first} +$rest more' : components.first;
+}
+
+/// The trailing meta text, which follows the active sort: the fix date
+/// under [CveSort.fixDate], otherwise the publication date.
+@visibleForTesting
+String? rowMeta(CveRecord r, CveSort sort) {
+  if (sort == CveSort.fixDate) {
+    final d = r.lastFixDate;
+    return d == null ? 'No fix yet' : 'Fixed ${formatCveDate(d)}';
+  }
+  final p = r.publicDate;
+  return p == null ? null : 'Published ${formatCveDate(p)}';
+}
+
+/// One `cve_records` row in the CVE list.
+///
+/// Line 1: id, severity, CVSS, and the fix light on the right. Line 2: the
+/// title, at most two lines. Line 3: families and components (plus an RHCOS
+/// chip), with the sort-dependent date at the end.
+class CveRecordRow extends StatelessWidget {
+  final CveRecord record;
+  final CveSort sort;
+  final VoidCallback onTap;
+
+  /// Highlights the row selected in the desktop master-detail pane.
+  final bool selected;
+
+  const CveRecordRow({
+    super.key,
+    required this.record,
+    required this.onTap,
+    this.sort = CveSort.published,
+    this.selected = false,
+  });
+
+  static const double _radius = 6;
+
+  @override
+  Widget build(BuildContext context) {
+    final textPrimary = textPrimaryOf(context);
+    final textMuted = textMutedOf(context);
+    final severity = record.severity;
+    final cvss = record.cvssScore;
+    final fix = record.fixStatus;
+    // Severity colour is spent on the edge stripe and the badge only, as
+    // on the old article row.
+    final accent = severity?.color ?? borderOf(context);
+    final mutedStyle = AppTextStyles.caption.copyWith(color: textMuted);
+
+    final families = familySummary(record.families);
+    final components = componentSummary(record.components);
+    final meta = rowMeta(record, sort);
+
+    return Card(
+      // Material's Card defaults to a 4dp margin on every side. The list's
+      // 8dp separators are the only intended gap (CLAUDE.md, "Spacing is
+      // optical").
+      margin: EdgeInsets.zero,
+      elevation: 0,
+      color: surfaceOf(context),
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(_radius),
+        side: BorderSide(
+          color: selected ? kRed : borderOf(context),
+          width: selected ? 1.5 : 0.5,
+        ),
+      ),
+      child: InkWell(
+        onTap: onTap,
+        // The severity stripe is a left border rather than a sibling in an
+        // IntrinsicHeight row: intrinsic sizing over the Wraps below is
+        // costly per row and mis-sized at large text scales.
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            border: Border(left: BorderSide(color: accent, width: 3)),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(17, 14, 14, 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Expanded(
+                      child: Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            record.cveId,
+                            style: AppTextStyles.technicalLabel.copyWith(
+                              color: textPrimary,
+                            ),
+                          ),
+                          if (severity != null) CveSeverityBadge(severity),
+                          if (cvss != null)
+                            CveBadge(
+                              label: 'CVSS ${cvss.toStringAsFixed(1)}',
+                              color: textPrimary,
+                            ),
+                        ],
+                      ),
+                    ),
+                    if (fix != null) ...[
+                      const SizedBox(width: 8),
+                      CveFixLight(fix),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  record.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: textPrimary,
+                    height: 1.35,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Expanded(
+                      child: Row(
+                        children: [
+                          // One line, ellipsised. Component names are long
+                          // tokens with no spaces
+                          // (openshift4/ose-kube-apiserver-rhel9); allowed
+                          // to wrap, they break one character per line when
+                          // the date squeezes this line at large text
+                          // scales.
+                          if (families.isNotEmpty || components.isNotEmpty)
+                            Flexible(
+                              child: Text(
+                                [
+                                  families,
+                                  components,
+                                ].where((s) => s.isNotEmpty).join(' · '),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: mutedStyle,
+                              ),
+                            ),
+                          if (record.nodeOsOnly) ...[
+                            const SizedBox(width: 6),
+                            CveBadge(label: 'RHCOS', color: textMuted),
+                          ],
+                        ],
+                      ),
+                    ),
+                    if (meta != null) ...[
+                      const SizedBox(width: 8),
+                      Text(meta, style: mutedStyle),
+                    ],
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

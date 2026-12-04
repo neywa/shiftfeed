@@ -1,0 +1,482 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+
+import '../models/cve_fix_status.dart';
+import '../repositories/cve_repository.dart' show CveFacet;
+import '../theme/app_theme.dart';
+import 'cve_record_row.dart' show CveDot;
+import 'filter_pill.dart';
+
+/// The CVE filters that live in the sheet on mobile and inline on desktop:
+/// everything except severity, which keeps its own row of pills.
+@immutable
+class CveFilterSelection {
+  final Set<CveFixStatus> fixStatuses;
+  final Set<String> families;
+  final Set<String> components;
+
+  /// Default false: RHCOS-only CVEs are shown unless the user hides them.
+  final bool hideNodeOsOnly;
+
+  const CveFilterSelection({
+    this.fixStatuses = const {},
+    this.families = const {},
+    this.components = const {},
+    this.hideNodeOsOnly = false,
+  });
+
+  /// How many filters are active, for the Filters button's count.
+  /// Each selected value counts once, and the RHCOS switch counts as one.
+  int get activeCount =>
+      fixStatuses.length +
+      families.length +
+      components.length +
+      (hideNodeOsOnly ? 1 : 0);
+
+  bool get isEmpty => activeCount == 0;
+
+  CveFilterSelection copyWith({
+    Set<CveFixStatus>? fixStatuses,
+    Set<String>? families,
+    Set<String>? components,
+    bool? hideNodeOsOnly,
+  }) => CveFilterSelection(
+    fixStatuses: fixStatuses ?? this.fixStatuses,
+    families: families ?? this.families,
+    components: components ?? this.components,
+    hideNodeOsOnly: hideNodeOsOnly ?? this.hideNodeOsOnly,
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      other is CveFilterSelection &&
+      setEquals(other.fixStatuses, fixStatuses) &&
+      setEquals(other.families, families) &&
+      setEquals(other.components, components) &&
+      other.hideNodeOsOnly == hideNodeOsOnly;
+
+  @override
+  int get hashCode => Object.hash(
+    Object.hashAllUnordered(fixStatuses),
+    Object.hashAllUnordered(families),
+    Object.hashAllUnordered(components),
+    hideNodeOsOnly,
+  );
+}
+
+/// Returns a copy of [set] with [value] toggled.
+Set<T> _toggled<T>(Set<T> set, T value) {
+  final next = {...set};
+  if (!next.remove(value)) next.add(value);
+  return next;
+}
+
+/// Fix status, product family, component search and the RHCOS switch.
+///
+/// Stateless about the selection: every change goes to [onChanged] and the
+/// owner passes the new [selection] back. Its own state is only the search
+/// field, the debounce timer and the current suggestions.
+class CveFilterPanel extends StatefulWidget {
+  final CveFilterSelection selection;
+  final ValueChanged<CveFilterSelection> onChanged;
+
+  /// Null while loading; an empty list after a failed load.
+  final List<CveFacet>? familyFacets;
+  final bool familyFacetsFailed;
+
+  final Future<List<CveFacet>> Function(String query) searchComponents;
+
+  /// How long typing must pause before a component search is sent.
+  static const Duration debounce = Duration(milliseconds: 300);
+
+  const CveFilterPanel({
+    super.key,
+    required this.selection,
+    required this.onChanged,
+    required this.familyFacets,
+    required this.searchComponents,
+    this.familyFacetsFailed = false,
+  });
+
+  @override
+  State<CveFilterPanel> createState() => _CveFilterPanelState();
+}
+
+class _CveFilterPanelState extends State<CveFilterPanel> {
+  final TextEditingController _search = TextEditingController();
+  Timer? _debounce;
+  List<CveFacet> _suggestions = const [];
+  int _requestId = 0;
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _search.dispose();
+    super.dispose();
+  }
+
+  void _onQueryChanged(String q) {
+    _debounce?.cancel();
+    if (q.trim().isEmpty) {
+      _requestId++;
+      setState(() => _suggestions = const []);
+      return;
+    }
+    _debounce = Timer(CveFilterPanel.debounce, () => _runSearch(q));
+  }
+
+  Future<void> _runSearch(String q) async {
+    final id = ++_requestId;
+    try {
+      final results = await widget.searchComponents(q);
+      // A slower, older response must not overwrite a newer one.
+      if (!mounted || id != _requestId) return;
+      setState(() => _suggestions = results.take(8).toList());
+    } catch (e) {
+      debugPrint('CveFilterPanel: component search failed: $e');
+      if (!mounted || id != _requestId) return;
+      setState(() => _suggestions = const []);
+    }
+  }
+
+  void _addComponent(String c) {
+    _debounce?.cancel();
+    _requestId++;
+    _search.clear();
+    setState(() => _suggestions = const []);
+    widget.onChanged(
+      widget.selection.copyWith(
+        components: {...widget.selection.components, c},
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sel = widget.selection;
+    final headingStyle = AppTextStyles.sectionLabel.copyWith(
+      color: textSecondaryOf(context),
+      fontSize: 9,
+      fontWeight: FontWeight.w700,
+      letterSpacing: 1.5,
+    );
+
+    Widget heading(String text) => Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Text(text, style: headingStyle),
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        heading('FIX STATUS'),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final s in CveFixStatus.values)
+              FilterPill(
+                label: s.label.toUpperCase(),
+                selected: sel.fixStatuses.contains(s),
+                leading: CveDot(
+                  s.colorOf(context),
+                  // On the solid red fill the dot needs a ring to read as
+                  // a separate mark.
+                  ring: sel.fixStatuses.contains(s) ? onAccent(kRed) : null,
+                ),
+                onTap: () => widget.onChanged(
+                  sel.copyWith(fixStatuses: _toggled(sel.fixStatuses, s)),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        heading('PRODUCT FAMILY'),
+        _buildFamilies(sel),
+        const SizedBox(height: 16),
+        heading('COMPONENT'),
+        _buildComponentSearch(sel),
+        const SizedBox(height: 8),
+        SwitchListTile.adaptive(
+          contentPadding: EdgeInsets.zero,
+          dense: true,
+          title: Text(
+            'Hide RHCOS-only',
+            style: TextStyle(color: textPrimaryOf(context), fontSize: 13),
+          ),
+          subtitle: Text(
+            'CVEs whose only exposure is the node OS',
+            style: AppTextStyles.caption.copyWith(color: textMutedOf(context)),
+          ),
+          value: sel.hideNodeOsOnly,
+          activeTrackColor: kRed,
+          onChanged: (v) => widget.onChanged(sel.copyWith(hideNodeOsOnly: v)),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildFamilies(CveFilterSelection sel) {
+    final facets = widget.familyFacets;
+    if (facets == null) {
+      return const Align(
+        alignment: Alignment.centerLeft,
+        child: SizedBox(
+          width: 16,
+          height: 16,
+          child: CircularProgressIndicator(strokeWidth: 2, color: kRed),
+        ),
+      );
+    }
+    if (facets.isEmpty) {
+      return Text(
+        widget.familyFacetsFailed
+            ? "Couldn't load product families"
+            : 'No product families yet',
+        style: AppTextStyles.caption.copyWith(color: textMutedOf(context)),
+      );
+    }
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        for (final f in facets)
+          FilterPill(
+            label: '${f.value}  ${f.count}',
+            selected: sel.families.contains(f.value),
+            onTap: () => widget.onChanged(
+              sel.copyWith(families: _toggled(sel.families, f.value)),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildComponentSearch(CveFilterSelection sel) {
+    final muted = textMutedOf(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (sel.components.isNotEmpty) ...[
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final c in sel.components.toList()..sort())
+                // A removal chip, not a selection control: tapping the
+                // cross drops the component from the filter.
+                InputChip(
+                  label: Text(
+                    c,
+                    style: AppTextStyles.technicalLabel.copyWith(
+                      color: textPrimaryOf(context),
+                      fontSize: 11,
+                    ),
+                  ),
+                  backgroundColor: surface2Of(context),
+                  side: BorderSide(color: borderOf(context)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  deleteIconColor: textSecondaryOf(context),
+                  onDeleted: () => widget.onChanged(
+                    sel.copyWith(components: {...sel.components}..remove(c)),
+                  ),
+                  deleteButtonTooltipMessage: 'Remove $c',
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+        ],
+        TextField(
+          controller: _search,
+          onChanged: _onQueryChanged,
+          style: TextStyle(color: textPrimaryOf(context), fontSize: 13),
+          decoration: InputDecoration(
+            isDense: true,
+            hintText: 'Search components, e.g. kube-apiserver',
+            hintStyle: TextStyle(color: muted, fontSize: 13),
+            prefixIcon: Icon(Icons.search, size: 18, color: muted),
+            filled: true,
+            fillColor: surface2Of(context),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(6),
+              borderSide: BorderSide(color: borderOf(context)),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(6),
+              borderSide: BorderSide(color: borderOf(context)),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(6),
+              borderSide: const BorderSide(color: kRed),
+            ),
+          ),
+        ),
+        for (final s in _suggestions)
+          ListTile(
+            dense: true,
+            contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+            title: Text(
+              s.value,
+              style: AppTextStyles.technicalLabel.copyWith(
+                color: textPrimaryOf(context),
+              ),
+            ),
+            trailing: Text(
+              '${s.count}',
+              style: AppTextStyles.caption.copyWith(color: muted),
+            ),
+            onTap: () => _addComponent(s.value),
+          ),
+      ],
+    );
+  }
+}
+
+/// The mobile filter sheet: a [CveFilterPanel] over a local draft.
+///
+/// Changes apply on close, whichever way it closes (Done, a drag down, or a
+/// tap on the barrier), so the list reloads once per visit and never while
+/// the user is still choosing.
+class CveFilterSheet {
+  CveFilterSheet._();
+
+  static Future<CveFilterSelection> show(
+    BuildContext context, {
+    required CveFilterSelection initial,
+    required Future<List<CveFacet>> Function() loadFamilyFacets,
+    required Future<List<CveFacet>> Function(String) searchComponents,
+  }) async {
+    // Held outside the route so a barrier or drag dismissal, which returns
+    // null, still hands back the draft.
+    var draft = initial;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: surfaceOf(context),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(12)),
+      ),
+      builder: (sheetContext) => _SheetBody(
+        initial: initial,
+        loadFamilyFacets: loadFamilyFacets,
+        searchComponents: searchComponents,
+        onChanged: (s) => draft = s,
+      ),
+    );
+    return draft;
+  }
+}
+
+class _SheetBody extends StatefulWidget {
+  final CveFilterSelection initial;
+  final Future<List<CveFacet>> Function() loadFamilyFacets;
+  final Future<List<CveFacet>> Function(String) searchComponents;
+  final ValueChanged<CveFilterSelection> onChanged;
+
+  const _SheetBody({
+    required this.initial,
+    required this.loadFamilyFacets,
+    required this.searchComponents,
+    required this.onChanged,
+  });
+
+  @override
+  State<_SheetBody> createState() => _SheetBodyState();
+}
+
+class _SheetBodyState extends State<_SheetBody> {
+  late CveFilterSelection _draft = widget.initial;
+  List<CveFacet>? _facets;
+  bool _facetsFailed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget
+        .loadFamilyFacets()
+        .then((f) {
+          if (mounted) setState(() => _facets = f);
+        })
+        .catchError((Object e) {
+          debugPrint('CveFilterSheet: family facets failed: $e');
+          if (mounted) {
+            setState(() {
+              _facets = const [];
+              _facetsFailed = true;
+            });
+          }
+        });
+  }
+
+  void _set(CveFilterSelection s) {
+    setState(() => _draft = s);
+    widget.onChanged(s);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return DraggableScrollableSheet(
+      expand: false,
+      initialChildSize: 0.75,
+      minChildSize: 0.4,
+      maxChildSize: 0.95,
+      builder: (context, controller) => Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 8, 0),
+            child: Row(
+              children: [
+                Text(
+                  'FILTERS',
+                  style: AppTextStyles.screenTitle.copyWith(
+                    color: textPrimaryOf(context),
+                  ),
+                ),
+                const Spacer(),
+                TextButton(
+                  onPressed: _draft.isEmpty
+                      ? null
+                      : () => _set(const CveFilterSelection()),
+                  child: const Text('Clear'),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  style: TextButton.styleFrom(foregroundColor: kRed),
+                  child: const Text('Done'),
+                ),
+              ],
+            ),
+          ),
+          Divider(height: 1, color: borderOf(context)),
+          Expanded(
+            child: ListView(
+              controller: controller,
+              padding: EdgeInsets.fromLTRB(
+                16,
+                16,
+                16,
+                16 + MediaQuery.viewInsetsOf(context).bottom,
+              ),
+              children: [
+                CveFilterPanel(
+                  selection: _draft,
+                  onChanged: _set,
+                  familyFacets: _facets,
+                  familyFacetsFailed: _facetsFailed,
+                  searchComponents: widget.searchComponents,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

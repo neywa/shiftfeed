@@ -1,0 +1,160 @@
+// The CVE filter sheet and panel: the Filters button's count, the RHCOS
+// switch default, the component-search debounce, and "apply on close,
+// reload once".
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shiftfeed/models/cve_fix_status.dart';
+import 'package:shiftfeed/repositories/cve_repository.dart';
+import 'package:shiftfeed/screens/cve_screen.dart';
+import 'package:shiftfeed/widgets/cve_filter_panel.dart';
+import 'package:shiftfeed/widgets/filter_pill.dart';
+
+import 'cve_test_support.dart';
+
+final _button = find.byKey(const ValueKey('cve-filters-button'));
+
+Future<FakeCveRepository> _openSheet(WidgetTester tester) async {
+  final repo = FakeCveRepository();
+  setSurface(tester, 384);
+  await tester.pumpWidget(host(CveScreen(repository: repo)));
+  await tester.pumpAndSettle();
+  await tester.tap(_button);
+  await tester.pumpAndSettle();
+  return repo;
+}
+
+Future<void> _closeWithDone(WidgetTester tester) async {
+  await tester.tap(find.text('Done'));
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  group('CveFilterSelection.activeCount', () {
+    test('counts each value, plus one for the RHCOS switch', () {
+      expect(const CveFilterSelection().activeCount, 0);
+      expect(
+        const CveFilterSelection(
+          fixStatuses: {CveFixStatus.none, CveFixStatus.partial},
+          families: {'ACM'},
+          components: {'etcd', 'oauth'},
+          hideNodeOsOnly: true,
+        ).activeCount,
+        6,
+      );
+    });
+
+    test('equality ignores set order', () {
+      expect(
+        const CveFilterSelection(families: {'A', 'B'}),
+        const CveFilterSelection(families: {'B', 'A'}),
+      );
+    });
+  });
+
+  testWidgets('Hide RHCOS-only defaults to off', (tester) async {
+    await _openSheet(tester);
+    final tile = tester.widget<SwitchListTile>(find.byType(SwitchListTile));
+    expect(tile.value, isFalse);
+  });
+
+  testWidgets('closing with no change does not reload', (tester) async {
+    final repo = await _openSheet(tester);
+    await _closeWithDone(tester);
+    expect(repo.calls, hasLength(1));
+    expect(find.text('FILTERS'), findsOneWidget);
+  });
+
+  testWidgets('changes apply on close, reloading once, and badge the count', (
+    tester,
+  ) async {
+    final repo = await _openSheet(tester);
+    await tester.tap(find.widgetWithText(FilterPill, 'NOT FIXED'));
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilterPill, 'PARTIALLY FIXED'));
+    await tester.pump();
+    await tester.tap(find.byType(SwitchListTile));
+    await tester.pumpAndSettle();
+    // Nothing reloads while the sheet is open.
+    expect(repo.calls, hasLength(1));
+
+    await _closeWithDone(tester);
+    expect(repo.calls, hasLength(2));
+    final f = repo.calls.last.filters;
+    expect(f.fixStatuses, {CveFixStatus.none, CveFixStatus.partial});
+    expect(f.hideNodeOsOnly, isTrue);
+    expect(repo.calls.last.offset, 0);
+    expect(find.text('FILTERS · 3'), findsOneWidget);
+  });
+
+  testWidgets('a barrier dismiss applies the draft too', (tester) async {
+    final repo = await _openSheet(tester);
+    await tester.tap(find.widgetWithText(FilterPill, 'FIXED'));
+    await tester.pump();
+    await tester.tapAt(const Offset(192, 20)); // above the sheet
+    await tester.pumpAndSettle();
+    expect(repo.calls, hasLength(2));
+    expect(repo.calls.last.filters.fixStatuses, {CveFixStatus.full});
+  });
+
+  testWidgets('family facets load with counts', (tester) async {
+    await _openSheet(tester);
+    expect(find.text('OpenShift Container Platform  120'), findsOneWidget);
+  });
+
+  group('component search', () {
+    Future<List<String>> pumpPanel(WidgetTester tester) async {
+      final queries = <String>[];
+      var selection = const CveFilterSelection();
+      setSurface(tester, 384);
+      await tester.pumpWidget(
+        host(
+          Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) => SingleChildScrollView(
+                child: CveFilterPanel(
+                  selection: selection,
+                  onChanged: (s) => setState(() => selection = s),
+                  familyFacets: const [],
+                  searchComponents: (q) async {
+                    queries.add(q);
+                    return [CveFacet('$q-x', 2)];
+                  },
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      return queries;
+    }
+
+    testWidgets('is debounced to one request per 300ms pause', (tester) async {
+      final queries = await pumpPanel(tester);
+      final field = find.byType(TextField);
+      await tester.enterText(field, 'k');
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.enterText(field, 'ku');
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.enterText(field, 'kub');
+      await tester.pump(const Duration(milliseconds: 299));
+      expect(queries, isEmpty);
+      await tester.pump(const Duration(milliseconds: 1));
+      await tester.pump();
+      expect(queries, ['kub']);
+    });
+
+    testWidgets('a suggestion becomes a removable chip', (tester) async {
+      await pumpPanel(tester);
+      await tester.enterText(find.byType(TextField), 'etcd');
+      await tester.pump(CveFilterPanel.debounce);
+      await tester.pump();
+      await tester.tap(find.text('etcd-x'));
+      await tester.pump();
+      expect(find.widgetWithText(InputChip, 'etcd-x'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Remove etcd-x'));
+      await tester.pump();
+      expect(find.byType(InputChip), findsNothing);
+    });
+  });
+}

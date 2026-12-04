@@ -221,4 +221,35 @@ void main() {
       expect(reserved, greaterThanOrEqualTo(rendered));
     });
   });
+
+  group('leading widget', () {
+    for (final scale in [1.0, 1.8]) {
+      testWidgets('keeps the pill at heightOf (text scale $scale)',
+          (tester) async {
+        // The CVE fix-status pills carry a dot. A leading widget taller
+        // than the line box would grow the pill past heightOf, which the
+        // dense ToggleButton and the app bar both pin to.
+        await tester.pumpWidget(MaterialApp(
+          theme: appTheme(),
+          home: MediaQuery(
+            data: MediaQueryData(textScaler: TextScaler.linear(scale)),
+            child: Scaffold(
+              body: Center(
+                child: FilterPill(
+                  label: 'NOT FIXED',
+                  selected: false,
+                  onTap: () {},
+                  leading: Container(width: 8, height: 8, color: kRed),
+                ),
+              ),
+            ),
+          ),
+        ));
+        final pill = find.byType(FilterPill);
+        expect(tester.getSize(pill).height,
+            FilterPill.heightOf(tester.element(pill)));
+        expect(find.text('NOT FIXED'), findsOneWidget);
+      });
+    }
+  });
 }

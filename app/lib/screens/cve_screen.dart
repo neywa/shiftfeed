@@ -1,28 +1,31 @@
 import 'package:flutter/material.dart';
-import 'package:timeago/timeago.dart' as timeago;
 
-import '../models/article.dart';
+import '../models/cve_record.dart';
 import '../models/cve_severity.dart';
-import '../repositories/article_repository.dart';
+import '../repositories/cve_repository.dart';
 import '../theme/app_theme.dart';
-import '../utils/open_article.dart';
+import '../widgets/cve_detail_view.dart';
+import '../widgets/cve_filter_panel.dart';
+import '../widgets/cve_record_row.dart';
 import '../widgets/error_state.dart';
 import '../widgets/filter_pill.dart';
 import '../widgets/main_app_bar.dart';
 import '../widgets/offline_banner.dart';
 import '../widgets/toggle_button.dart';
 
-/// How CVE rows are ordered. Severity sort still falls back to date
-/// within a bucket — a page of twenty CRITICALs in arbitrary order isn't
-/// useful.
-enum CveSort { date, severity }
+/// Width at which the screen switches to master-detail. Mirrors
+/// `_desktopBreakpoint` in home_screen.dart.
+const double kCveDesktopBreakpoint = 900;
 
-/// The CVE list — every `cve`-tagged article, with the two stored
-/// severity vocabularies collapsed onto one display scale.
+/// The CVE catalogue: `cve_records` from the phase9 VEX tables, with
+/// server-side sorting and filtering through [CveRepository].
 ///
 /// Free for everyone; there is no Pro gate on viewing. See the seam
-/// marked "PRO SEAM" in [_buildAppBarActions] for where the later
-/// "CVE alerts (Pro)" entry point lands.
+/// marked "PRO SEAM" in [_CveScreenState._buildAppBarActions].
+///
+/// Below [kCveDesktopBreakpoint] it's a list, the non-severity filters sit
+/// in a bottom sheet, and a tap pushes the detail as a route. At or above
+/// it, the filters are inline and the detail is a right-hand pane.
 class CveScreen extends StatefulWidget {
   /// Whether this screen is the visible tab. Inside the mobile
   /// `IndexedStack` the State is kept alive, so `initState` runs only once
@@ -36,10 +39,14 @@ class CveScreen extends StatefulWidget {
   /// descriptive title and back arrow.
   final bool isTab;
 
+  /// Test seam. Production passes nothing and gets a [CveRepository].
+  final CveRepository? repository;
+
   const CveScreen({
     super.key,
     this.isActive = true,
     this.isTab = false,
+    @visibleForTesting this.repository,
   });
 
   @override
@@ -49,17 +56,30 @@ class CveScreen extends StatefulWidget {
 class _CveScreenState extends State<CveScreen> {
   static const int _pageSize = 50;
 
-  final ArticleRepository _repository = ArticleRepository();
+  late final CveRepository _repository = widget.repository ?? CveRepository();
   final ScrollController _scrollController = ScrollController();
 
-  List<Article> _articles = [];
+  List<CveRecord> _records = [];
   bool _isLoading = true;
   bool _loadFailed = false;
   bool _isLoadingMore = false;
   bool _hasMore = true;
 
-  CveSort _sort = CveSort.date;
-  final Set<CveSeverity> _severityFilter = {};
+  /// Bumped by every [_load]. A response from an older generation (the user
+  /// changed a filter while it was in flight) is dropped, so a slow page
+  /// can't overwrite the list for the current filters.
+  int _loadGen = 0;
+
+  CveSort _sort = CveSort.published;
+  Set<CveSeverity> _severities = {};
+  CveFilterSelection _selection = const CveFilterSelection();
+
+  /// The CVE shown in the desktop detail pane.
+  String? _selectedId;
+
+  List<CveFacet>? _familyFacets;
+  bool _familyFacetsFailed = false;
+  bool _familyFacetsRequested = false;
 
   @override
   void initState() {
@@ -77,17 +97,27 @@ class _CveScreenState extends State<CveScreen> {
   @override
   void didUpdateWidget(CveScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    // Self-heal on tab revisit — same pattern as VersionsScreen. The
+    // Self-heal on tab revisit, same pattern as VersionsScreen. The
     // IndexedStack keeps this State alive, so initState only ran once at
     // launch; re-attempt a load that came up empty or failed, but skip
     // when data is already good or a load is in flight.
     if (!oldWidget.isActive &&
         widget.isActive &&
         !_isLoading &&
-        (_articles.isEmpty || _loadFailed)) {
+        (_records.isEmpty || _loadFailed)) {
       _load();
     }
   }
+
+  CveFilters get _filters => CveFilters(
+    severities: _severities,
+    families: _selection.families,
+    components: _selection.components,
+    fixStatuses: _selection.fixStatuses,
+    hideNodeOsOnly: _selection.hideNodeOsOnly,
+  );
+
+  bool get _hasAnyFilter => _severities.isNotEmpty || !_selection.isEmpty;
 
   void _onScroll() {
     if (!_scrollController.hasClients) return;
@@ -97,30 +127,33 @@ class _CveScreenState extends State<CveScreen> {
     }
   }
 
+  /// Loads page one for the current sort and filters. Every sort or filter
+  /// change comes through here, which is what resets pagination.
   Future<void> _load() async {
+    final gen = ++_loadGen;
     setState(() {
       _isLoading = true;
       _loadFailed = false;
+      _isLoadingMore = false;
     });
+    if (_scrollController.hasClients) _scrollController.jumpTo(0);
     try {
-      final rows = await _repository.fetchCveArticles(limit: _pageSize);
-      if (!mounted) return;
+      final rows = await _repository.fetchCveRecords(
+        filters: _filters,
+        sort: _sort,
+        limit: _pageSize,
+      );
+      if (!mounted || gen != _loadGen) return;
       setState(() {
-        _articles = rows;
+        _records = rows;
         _hasMore = rows.length == _pageSize;
         _isLoading = false;
       });
-    } on RepoException {
-      if (!mounted) return;
-      setState(() {
-        _isLoading = false;
-        _loadFailed = true;
-      });
     } catch (e) {
-      // Any non-repo failure — surface the recoverable error state rather
-      // than a silent blank or a stuck spinner.
+      // RepoException or anything else: show the recoverable error state
+      // rather than a silent blank or a stuck spinner.
       debugPrint('CveScreen: load error: $e');
-      if (!mounted) return;
+      if (!mounted || gen != _loadGen) return;
       setState(() {
         _isLoading = false;
         _loadFailed = true;
@@ -130,60 +163,128 @@ class _CveScreenState extends State<CveScreen> {
 
   Future<void> _loadMore() async {
     if (_isLoadingMore || !_hasMore || _isLoading) return;
+    final gen = _loadGen;
     setState(() => _isLoadingMore = true);
     try {
-      final rows = await _repository.fetchCveArticles(
+      final rows = await _repository.fetchCveRecords(
+        filters: _filters,
+        sort: _sort,
         limit: _pageSize,
-        offset: _articles.length,
+        offset: _records.length,
       );
-      if (!mounted) return;
+      if (!mounted || gen != _loadGen) return;
       setState(() {
-        _articles = [..._articles, ...rows];
+        _records = [..._records, ...rows];
         _hasMore = rows.length == _pageSize;
         _isLoadingMore = false;
       });
     } catch (e) {
-      // A failed *page 2+* keeps the rows already on screen — dropping to
-      // the full-screen ErrorState here would throw away good data.
+      // A failed page 2+ keeps the rows already on screen. Dropping to the
+      // full-screen ErrorState here would throw away good data.
       debugPrint('CveScreen: loadMore error: $e');
-      if (!mounted) return;
+      if (!mounted || gen != _loadGen) return;
       setState(() => _isLoadingMore = false);
     }
   }
 
-  /// Filter + sort applied client-side, over the pages fetched so far.
-  ///
-  /// Server-side would be better on both counts, but severity lives in a
-  /// text[] tag rather than a column, so filtering it in Postgres means an
-  /// `overlaps` against six words spanning two vocabularies — and the
-  /// normalized ordering doesn't exist server-side at all. The page size
-  /// keeps this cheap.
-  List<Article> get _visible {
-    final rows = _severityFilter.isEmpty
-        ? [..._articles]
-        : _articles
-            .where((a) {
-              final s = CveSeverity.fromTags(a.tags);
-              return s != null && _severityFilter.contains(s);
-            })
-            .toList();
-
-    if (_sort == CveSort.severity) {
-      rows.sort((a, b) {
-        final sa = CveSeverity.fromTags(a.tags)?.rank ?? 0;
-        final sb = CveSeverity.fromTags(b.tags)?.rank ?? 0;
-        if (sa != sb) return sb.compareTo(sa);
-        // Within a severity bucket, newest first — then url, mirroring
-        // the server-side tiebreaker so the order is fully determined.
-        final da = a.publishedAt;
-        final db = b.publishedAt;
-        if (da != null && db != null && da != db) return db.compareTo(da);
-        if (da == null && db != null) return 1;
-        if (da != null && db == null) return -1;
-        return a.url.compareTo(b.url);
-      });
+  /// Family facets, fetched once on first need (the sheet opening, or the
+  /// desktop panel being built).
+  Future<List<CveFacet>> _loadFamilyFacets() async {
+    final cached = _familyFacets;
+    if (cached != null && !_familyFacetsFailed) return cached;
+    try {
+      final facets = await _repository.fetchFamilyFacets();
+      if (mounted) {
+        setState(() {
+          _familyFacets = facets;
+          _familyFacetsFailed = false;
+        });
+      }
+      return facets;
+    } catch (e) {
+      debugPrint('CveScreen: family facets error: $e');
+      if (mounted) {
+        setState(() {
+          _familyFacets = const [];
+          _familyFacetsFailed = true;
+        });
+      }
+      rethrow;
     }
-    return rows;
+  }
+
+  void _ensureFamilyFacets() {
+    if (_familyFacetsRequested) return;
+    _familyFacetsRequested = true;
+    // Errors are already reflected in state; nothing else to do here.
+    _loadFamilyFacets().catchError((_) => const <CveFacet>[]);
+  }
+
+  void _setSort(CveSort sort) {
+    if (sort == _sort) return;
+    setState(() => _sort = sort);
+    _load();
+  }
+
+  void _toggleSeverity(CveSeverity s) {
+    setState(() {
+      // Multi-select: an empty set means "all", so toggle, don't replace.
+      final next = {..._severities};
+      if (!next.remove(s)) next.add(s);
+      _severities = next;
+    });
+    _load();
+  }
+
+  void _applySelection(CveFilterSelection next) {
+    if (next == _selection) return;
+    setState(() => _selection = next);
+    _load();
+  }
+
+  void _clearFilters() {
+    setState(() {
+      _severities = {};
+      _selection = const CveFilterSelection();
+    });
+    _load();
+  }
+
+  Future<void> _openFilterSheet() async {
+    final result = await CveFilterSheet.show(
+      context,
+      initial: _selection,
+      loadFamilyFacets: _loadFamilyFacets,
+      searchComponents: _repository.searchComponentFacets,
+    );
+    if (!mounted) return;
+    // Applied on close, and only if something changed: one reload per
+    // visit to the sheet at most.
+    _applySelection(result);
+  }
+
+  void _openDetail(CveRecord r, {required bool desktop}) {
+    if (desktop) {
+      setState(() => _selectedId = r.cveId);
+      return;
+    }
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => Scaffold(
+          backgroundColor: bgOf(context),
+          appBar: AppBar(
+            title: Text(r.cveId, style: AppTextStyles.screenTitle),
+            backgroundColor: bgOf(context),
+            bottom: PreferredSize(
+              preferredSize: const Size.fromHeight(1),
+              child: Container(height: 1, color: kRed),
+            ),
+          ),
+          body: CveDetailView(cveId: r.cveId, repository: _repository),
+        ),
+      ),
+    );
   }
 
   @override
@@ -194,13 +295,13 @@ class _CveScreenState extends State<CveScreen> {
       backgroundColor: bg,
       appBar: widget.isTab
           // Nothing here responds to search or the card view mode, so both
-          // stay greyed out.
+          // stay greyed out. The control block is in the scrolling body,
+          // not in MainAppBar.bottom, so bottomHeight stays 0. Moving it
+          // into the app bar would need a measured bottomHeight (see
+          // FilterPill.heightOf); cve_controls_layout_test pins this.
           ? MainAppBar(leadingActions: _buildAppBarActions())
           : AppBar(
-              title: Text(
-                'CVE ALERTS',
-                style: AppTextStyles.screenTitle,
-              ),
+              title: Text('CVE ALERTS', style: AppTextStyles.screenTitle),
               backgroundColor: bg,
               actions: _buildAppBarActions(),
               bottom: PreferredSize(
@@ -211,14 +312,37 @@ class _CveScreenState extends State<CveScreen> {
       body: Column(
         children: [
           const OfflineBanner(),
-          Expanded(child: _buildBody()),
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final desktop = constraints.maxWidth >= kCveDesktopBreakpoint;
+                if (!desktop) return _buildList(desktop: false);
+                _ensureFamilyFacets();
+                final listWidth = (constraints.maxWidth * 0.4).clamp(
+                  380.0,
+                  520.0,
+                );
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SizedBox(
+                      width: listWidth,
+                      child: _buildList(desktop: true),
+                    ),
+                    VerticalDivider(width: 1, color: borderOf(context)),
+                    Expanded(child: _buildDetailPane()),
+                  ],
+                );
+              },
+            ),
+          ),
         ],
       ),
     );
   }
 
   List<Widget> _buildAppBarActions() {
-    // PRO SEAM — the "CVE alerts (Pro)" entry point lands here: a bell
+    // PRO SEAM: the "CVE alerts (Pro)" entry point lands here: a bell
     // IconButton that opens the alert-subscription sheet, gated on
     // `EntitlementService.instance.isPro()` with a PaywallSheet fallback
     // (PaywallReason.notifications). Nothing is gated today; viewing this
@@ -226,20 +350,41 @@ class _CveScreenState extends State<CveScreen> {
     return const [];
   }
 
-  Widget _buildBody() {
-    if (_isLoading) {
-      return const Center(child: CircularProgressIndicator(color: kRed));
+  Widget _buildDetailPane() {
+    final id = _selectedId;
+    if (id == null) {
+      return Center(
+        child: Text(
+          'Select a CVE',
+          style: TextStyle(color: textMutedOf(context)),
+        ),
+      );
     }
+    return CveDetailView(key: ValueKey(id), cveId: id, repository: _repository);
+  }
 
-    if (_loadFailed && _articles.isEmpty) {
-      return ErrorState(
-        title: "Couldn't load CVEs",
-        body: 'Check your connection and try again.',
-        onRetry: _load,
+  Widget _buildList({required bool desktop}) {
+    final controls = SliverToBoxAdapter(
+      child: _buildControls(desktop: desktop),
+    );
+
+    if (_loadFailed && _records.isEmpty) {
+      return CustomScrollView(
+        slivers: [
+          controls,
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: ErrorState(
+              title: "Couldn't load CVEs",
+              body: 'Check your connection and try again.',
+              onRetry: _load,
+            ),
+          ),
+        ],
       );
     }
 
-    final rows = _visible;
+    final hPad = desktop ? 12.0 : 16.0;
 
     return RefreshIndicator(
       onRefresh: _load,
@@ -248,22 +393,32 @@ class _CveScreenState extends State<CveScreen> {
       child: CustomScrollView(
         controller: _scrollController,
         // Always scrollable so pull-to-refresh works even when the list is
-        // empty or short — otherwise the empty state can't be refreshed.
+        // empty or short.
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
-          SliverToBoxAdapter(child: _buildControls()),
-          if (rows.isEmpty)
-            SliverFillRemaining(
+          controls,
+          if (_isLoading)
+            const SliverFillRemaining(
               hasScrollBody: false,
-              child: _buildEmpty(),
+              child: Center(child: CircularProgressIndicator(color: kRed)),
             )
+          else if (_records.isEmpty)
+            SliverFillRemaining(hasScrollBody: false, child: _buildEmpty())
           else
-            SliverList.separated(
-              itemCount: rows.length,
-              separatorBuilder: (_, __) => const SizedBox(height: 8),
-              itemBuilder: (context, i) => CveRow(
-                article: rows[i],
-                onTap: () => openArticle(context, rows[i]),
+            SliverPadding(
+              padding: EdgeInsets.symmetric(horizontal: hPad),
+              sliver: SliverList.separated(
+                itemCount: _records.length,
+                separatorBuilder: (_, __) => const SizedBox(height: 8),
+                itemBuilder: (context, i) {
+                  final r = _records[i];
+                  return CveRecordRow(
+                    record: r,
+                    sort: _sort,
+                    selected: desktop && r.cveId == _selectedId,
+                    onTap: () => _openDetail(r, desktop: desktop),
+                  );
+                },
               ),
             ),
           if (_isLoadingMore)
@@ -289,7 +444,11 @@ class _CveScreenState extends State<CveScreen> {
   }
 
   Widget _buildEmpty() {
-    final filtered = _severityFilter.isNotEmpty && _articles.isNotEmpty;
+    final filtered = _hasAnyFilter;
+    final buttonStyle = OutlinedButton.styleFrom(
+      foregroundColor: kRed,
+      side: BorderSide(color: kRed.withValues(alpha: 0.5)),
+    );
     return Center(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 48),
@@ -303,32 +462,24 @@ class _CveScreenState extends State<CveScreen> {
             ),
             const SizedBox(height: 16),
             Text(
-              filtered
-                  ? 'No CVEs match this filter'
-                  : 'No CVEs tracked yet',
+              filtered ? 'No CVEs match these filters' : 'No CVEs tracked yet',
               textAlign: TextAlign.center,
               style: TextStyle(color: textSecondaryOf(context)),
             ),
             const SizedBox(height: 16),
             if (filtered)
               OutlinedButton.icon(
-                onPressed: () => setState(_severityFilter.clear),
+                onPressed: _clearFilters,
                 icon: const Icon(Icons.clear, size: 16),
-                label: const Text('Clear filter'),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: kRed,
-                  side: BorderSide(color: kRed.withValues(alpha: 0.5)),
-                ),
+                label: const Text('Clear filters'),
+                style: buttonStyle,
               )
             else
               OutlinedButton.icon(
                 onPressed: _load,
                 icon: const Icon(Icons.refresh, size: 16),
                 label: const Text('Retry'),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: kRed,
-                  side: BorderSide(color: kRed.withValues(alpha: 0.5)),
-                ),
+                style: buttonStyle,
               ),
           ],
         ),
@@ -337,17 +488,16 @@ class _CveScreenState extends State<CveScreen> {
   }
 
   /// The 8dp rhythm governing the whole control block: red rule → sort
-  /// row → filter row → grey divider → first CVE card. One constant so
-  /// the gaps can't drift apart.
+  /// row → filter row → (desktop: inline filter panel) → grey divider →
+  /// first CVE card. One constant so the gaps can't drift apart.
   static const double _gap = 8;
 
   /// Gap between a row's label and its controls.
   static const double _labelGap = 10;
 
-  Widget _buildControls() {
+  Widget _buildControls({required bool desktop}) {
     // textSecondary, not textMuted: muted is #555555, which against the
-    // #0D0D0D dark background is 2.61:1 — the same contrast failure the
-    // old bespoke chips had. Secondary clears 5:1.
+    // #0D0D0D dark background is 2.61:1. Secondary clears 5:1.
     final labelStyle = TextStyle(
       fontSize: 9,
       color: textSecondaryOf(context),
@@ -359,31 +509,55 @@ class _CveScreenState extends State<CveScreen> {
     // hardcoded: 'FILTER' is wider than 'SORT' by an amount that depends
     // on the resolved font and the user's text scale.
     final labelWidth = _labelColumnWidth(context, labelStyle);
+    final hPad = desktop ? 12.0 : 16.0;
+    final count = _selection.activeCount;
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, _gap, 16, _gap),
+      key: const ValueKey('cve-controls'),
+      padding: EdgeInsets.fromLTRB(hPad, _gap, hPad, _gap),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               SizedBox(
                 width: labelWidth,
-                child: Text('SORT', style: labelStyle),
+                height: FilterPill.heightOf(context),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text('SORT', style: labelStyle),
+                ),
               ),
               const SizedBox(width: _labelGap),
-              _sortButton('Date', CveSort.date),
-              const SizedBox(width: 6),
-              _sortButton('Severity', CveSort.severity),
+              // A Wrap, like the FILTER row: three dense buttons don't fit
+              // beside the label on a 384dp phone, and a sideways scroll
+              // would hide "CVE number" with nothing to say it's there.
+              // runSpacing keeps the 8dp rhythm when it wraps.
+              Expanded(
+                child: Wrap(
+                  spacing: 6,
+                  runSpacing: _gap,
+                  children: [
+                    _sortButton('Published', CveSort.published),
+                    _sortButton('Fix date', CveSort.fixDate),
+                    _sortButton('CVE number', CveSort.number),
+                  ],
+                ),
+              ),
             ],
           ),
           const SizedBox(height: _gap),
           Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               SizedBox(
                 width: labelWidth,
-                child: Text('FILTER', style: labelStyle),
+                height: FilterPill.heightOf(context),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text('FILTER', style: labelStyle),
+                ),
               ),
               const SizedBox(width: _labelGap),
               Expanded(
@@ -392,11 +566,36 @@ class _CveScreenState extends State<CveScreen> {
                   runSpacing: 8,
                   children: [
                     for (final s in CveSeverity.values) _severityPill(s),
+                    if (!desktop)
+                      FilterPill(
+                        key: const ValueKey('cve-filters-button'),
+                        label: count == 0 ? 'FILTERS' : 'FILTERS · $count',
+                        selected: count > 0,
+                        leading: Icon(
+                          Icons.tune,
+                          size: 12,
+                          color: count > 0
+                              ? onAccent(kRed)
+                              : textSecondaryOf(context),
+                        ),
+                        onTap: _openFilterSheet,
+                      ),
                   ],
                 ),
               ),
             ],
           ),
+          if (desktop) ...[
+            const SizedBox(height: _gap),
+            CveFilterPanel(
+              key: const ValueKey('cve-inline-filters'),
+              selection: _selection,
+              onChanged: _applySelection,
+              familyFacets: _familyFacets,
+              familyFacetsFailed: _familyFacetsFailed,
+              searchComponents: _repository.searchComponentFacets,
+            ),
+          ],
           const SizedBox(height: _gap),
           Divider(color: borderOf(context), height: 1),
         ],
@@ -405,7 +604,7 @@ class _CveScreenState extends State<CveScreen> {
   }
 
   /// Width of the widest row label, so both rows' controls start at the
-  /// same x. Measures the MERGED style the [Text] will resolve to — the
+  /// same x. Measures the MERGED style the [Text] will resolve to; the
   /// bare style omits the theme's font, which would under-measure and
   /// clip 'FILTER'. Same reasoning as [FilterPill.heightOf].
   double _labelColumnWidth(BuildContext context, TextStyle style) {
@@ -427,194 +626,20 @@ class _CveScreenState extends State<CveScreen> {
     return ToggleButton(
       label: label,
       selected: _sort == value,
-      // Match the severity pills' height — the two rows read as one
-      // control block.
+      // Match the severity pills' height; the two rows read as one block.
       dense: true,
-      onTap: () => setState(() => _sort = value),
+      onTap: () => _setSort(value),
     );
   }
 
   Widget _severityPill(CveSeverity severity) {
     return FilterPill(
       label: severity.label,
-      selected: _severityFilter.contains(severity),
-      // The bucket's own color carries the meaning; onAccent inside
+      selected: _severities.contains(severity),
+      // The bucket's own colour carries the meaning; onAccent inside
       // FilterPill keeps the label readable on it (notably the amber).
       selectedColor: severity.color,
-      onTap: () => setState(() {
-        // Multi-select: empty set means "all", which is why we toggle
-        // rather than replace.
-        if (!_severityFilter.remove(severity)) _severityFilter.add(severity);
-      }),
-    );
-  }
-}
-
-/// One CVE row: a header line carrying the severity badge, CVSS score and
-/// CVE id(s), then the title and source.
-///
-/// Public only so `test/cve_row_layout_test.dart` can render it at a real
-/// phone width — the header's one-line layout is load-bearing (it's what
-/// keeps the card short) and can only break as a render overflow, which
-/// nothing but a widget test catches.
-class CveRow extends StatelessWidget {
-  final Article article;
-  final VoidCallback onTap;
-
-  const CveRow({super.key, required this.article, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    final surface = surfaceOf(context);
-    final border = borderOf(context);
-    final textPrimary = textPrimaryOf(context);
-    final textMuted = textMutedOf(context);
-
-    final severity = CveSeverity.fromTags(article.tags);
-    final cvss = cvssFromTags(article.tags);
-    final ids = cveIdsFromTags(article.tags);
-    // Severity color is spent in exactly two places: the left edge stripe
-    // and the severity badge. Everything else on the row — CVE ids, CVSS
-    // score, title, source — is neutral, so the color means one thing and
-    // the eye isn't asked to decode it four times per card.
-    final accent = severity?.color ?? kRed;
-    final published = article.publishedAt;
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(6),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(6),
-            child: Container(
-              decoration: BoxDecoration(
-                color: surface,
-                border: Border.all(color: border, width: 0.5),
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: IntrinsicHeight(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Container(width: 3, color: accent),
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            // Severity, score and CVE ids share one line:
-                            // they all identify the same vulnerability, and
-                            // folding them together drops a whole row off
-                            // every card.
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Expanded(
-                                  child: Wrap(
-                                    spacing: 6,
-                                    runSpacing: 6,
-                                    crossAxisAlignment:
-                                        WrapCrossAlignment.center,
-                                    // Order: CVE id, then CVSS, then
-                                    // severity. The id is what identifies
-                                    // the row, so it leads and the two
-                                    // badges qualify it.
-                                    children: [
-                                      // One joined Text, not one child per
-                                      // id. The Wrap hands it the full
-                                      // remaining width and Text soft-wraps
-                                      // itself, so a multi-CVE advisory
-                                      // never overflows — and it lands 6dp
-                                      // SHORTER than separate children,
-                                      // which pay this Wrap's runSpacing to
-                                      // break between ids.
-                                      if (ids.isNotEmpty)
-                                        Text(
-                                          ids.join('  '),
-                                          // textPrimary, not a literal white —
-                                          // the same row renders on a light
-                                          // background in light mode.
-                                          style: AppTextStyles.technicalLabel
-                                              .copyWith(color: textPrimary),
-                                        ),
-                                      if (cvss != null)
-                                        // Neutral, not the severity accent:
-                                        // the severity badge sits right
-                                        // beside it, so coloring the number
-                                        // too is redundant.
-                                        _badge(
-                                          'CVSS ${cvss.toStringAsFixed(1)}',
-                                          textPrimary,
-                                        ),
-                                      if (severity != null)
-                                        _badge(
-                                          severity.label,
-                                          severity.color,
-                                        ),
-                                    ],
-                                  ),
-                                ),
-                                if (published != null) ...[
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    timeago.format(published),
-                                    style: AppTextStyles.caption.copyWith(color: textMuted),
-                                  ),
-                                ],
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              article.title,
-                              maxLines: 3,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w600,
-                                color: textPrimary,
-                                height: 1.35,
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              article.source,
-                              style: AppTextStyles.caption.copyWith(color: textMuted),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _badge(String label, Color color) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.15),
-        border: Border.all(color: color, width: 0.5),
-        borderRadius: BorderRadius.circular(3),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          fontSize: 9,
-          color: color,
-          fontWeight: FontWeight.w700,
-          letterSpacing: 1,
-        ),
-      ),
+      onTap: () => _toggleSeverity(severity),
     );
   }
 }
