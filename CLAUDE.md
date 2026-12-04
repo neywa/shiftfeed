@@ -198,6 +198,13 @@ self-healing across offline launches.
 
 **Product labels are a second paired contract.** `cve_product_status.product` is the CPE *token*, so the app carries `kCveProductLabels` in [cve_record.dart](app/lib/models/cve_record.dart), a literal copy of `PRODUCT_LABELS` in [products.py](scraper/sources/vex/products.py). Matching rows back to `cve_records.products[]` labels doesn't work: ACM's `acm` and `multicluster_engine` both have 2.x streams, and an unversioned stream has only its product to show. `TestDartProductLabelsContract` (same file) fails on drift. **Adding a VEX product means a label on both sides.** An unknown token renders as the raw token, not a crash.
 
+**The whole-product marker is a third.** The parser records a status that names a whole product, not a component, with the component `"(product)"` (`PRODUCT_COMPONENT` in [parser.py](scraper/sources/vex/parser.py)). That string lands in `cve_records.components`, `cve_product_status.components` and the `cve_component_facets` view. The app's copy is `kWholeProductComponent` in [cve_record.dart](app/lib/models/cve_record.dart), and it is **never displayed raw**:
+- The row summary skips it as the component name and doesn't count it. A CVE whose only component is the marker shows just its families.
+- The detail lists it last, as "Entire product" in muted italic.
+- `searchComponentFacets` drops it client-side. It fetches `limit + 1` rows so a page stays full, and the SQL is unchanged.
+
+`TestDartWholeProductContract` (same file) fails if the two strings drift.
+
 Severity filtering over `cve_records` uses `CveSeverity.wordsFor(bucket)`, the exact inverse of `fromWord`: HIGH sends `important` **and** `high` (see "Tag conventions" for why dropping `important` empties the bucket).
 
 ### Adding a source

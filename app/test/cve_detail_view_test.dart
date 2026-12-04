@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shiftfeed/models/cve_record.dart';
+import 'package:shiftfeed/theme/app_theme.dart';
 import 'package:shiftfeed/repositories/cve_repository.dart';
 import 'package:shiftfeed/widgets/cve_detail_view.dart';
 import 'package:shiftfeed/widgets/error_state.dart';
@@ -163,6 +164,58 @@ void main() {
       await _pumpDetail(tester, streams: [_s('4.16', components: five)]);
       expect(find.text('5 components'), findsNothing);
       expect(find.text(five.join(', ')), findsOneWidget);
+    });
+  });
+
+  group('the whole-product marker', () {
+    testWidgets('renders as "Entire product", muted italic, last', (
+      tester,
+    ) async {
+      await _pumpDetail(
+        tester,
+        streams: [
+          _s('4.16', components: [kWholeProductComponent, 'runc', 'crun']),
+        ],
+      );
+      expect(find.textContaining(kWholeProductComponent), findsNothing);
+      final line = find.text('runc, crun, Entire product');
+      expect(line, findsOneWidget);
+
+      final rich = tester.widget<Text>(line).textSpan! as TextSpan;
+      final entire = rich.children!.whereType<TextSpan>().last;
+      expect(entire.text, 'Entire product');
+      expect(entire.style!.fontStyle, FontStyle.italic);
+      expect(rich.style!.color, textMutedOf(tester.element(line)));
+    });
+
+    testWidgets('alone, it is the whole list', (tester) async {
+      await _pumpDetail(
+        tester,
+        streams: [_s('4.16', components: [kWholeProductComponent])],
+      );
+      expect(find.text('Entire product'), findsOneWidget);
+      expect(find.textContaining(kWholeProductComponent), findsNothing);
+    });
+
+    testWidgets('collapsed, the toggle does not count it as a component', (
+      tester,
+    ) async {
+      await _pumpDetail(
+        tester,
+        streams: [
+          _s(
+            '4.16',
+            components: [
+              kWholeProductComponent,
+              'a1', 'a2', 'a3', 'a4', 'a5',
+            ],
+          ),
+        ],
+      );
+      expect(find.text('5 components + entire product'), findsOneWidget);
+      await tester.tap(find.text('5 components + entire product'));
+      await tester.pump();
+      expect(find.text('a1, a2, a3, a4, a5, Entire product'), findsOneWidget);
     });
   });
 

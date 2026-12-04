@@ -231,11 +231,19 @@ class CveRepository {
       if (needle.isNotEmpty) {
         q = q.ilike('component', '%$needle%');
       }
+      // One extra row, because kWholeProductComponent ("(product)", the
+      // scraper's whole-product marker) is in the view like any component
+      // and is dropped here, client-side, rather than in phase10's SQL.
+      // It is not a component anyone can search for, and it would match
+      // queries like "prod". The extra row keeps a full page of [limit].
       final rows = await q
           .order('cve_count', ascending: false)
           .order('component', ascending: true)
-          .limit(limit);
-      return _parseFacets(rows as List, 'component');
+          .limit(limit + 1);
+      return _parseFacets(rows as List, 'component')
+          .where((f) => f.value != kWholeProductComponent)
+          .take(limit)
+          .toList();
     } catch (e) {
       debugPrint('searchComponentFacets error: $e');
       throw RepoException('searchComponentFacets', e);

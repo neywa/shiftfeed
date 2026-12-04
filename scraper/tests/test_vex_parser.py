@@ -17,6 +17,7 @@ import pytest
 from scraper.sources.cve_severity import SEVERITY_TOPICS
 from scraper.sources.vex.products import PRODUCT_LABELS
 from scraper.sources.vex.parser import (
+    PRODUCT_COMPONENT,
     Rollup,
     RED_HAT_SEVERITIES,
     StreamStatus,
@@ -648,5 +649,37 @@ class TestDartProductLabelsContract:
         assert self._parse_dart_labels() == PRODUCT_LABELS, (
             "kCveProductLabels (app/lib/models/cve_record.dart) and "
             "PRODUCT_LABELS (scraper/sources/vex/products.py) have drifted; "
+            "update both together."
+        )
+
+
+class TestDartWholeProductContract:
+    """Pins kWholeProductComponent (cve_record.dart) to PRODUCT_COMPONENT.
+
+    The parser writes PRODUCT_COMPONENT as the component of a whole-product
+    status. The app hides it from row summaries and component search, and
+    shows it as "Entire product" in the detail, by comparing against its own
+    copy. If they drift, the raw marker leaks into the UI and nothing errors.
+    Same source-text technique as the other Dart contract tests here.
+    """
+
+    _RE = re.compile(
+        r"^const String kWholeProductComponent = '([^']*)';$", re.MULTILINE
+    )
+
+    def _dart_marker(self) -> str | None:
+        found = self._RE.findall(_DART_CVE_RECORD.read_text())
+        return found[0] if len(found) == 1 else None
+
+    def test_dart_source_is_parseable(self):
+        assert self._dart_marker() is not None, (
+            f"could not parse exactly one kWholeProductComponent from "
+            f"{_DART_CVE_RECORD}"
+        )
+
+    def test_marker_matches_parser(self):
+        assert self._dart_marker() == PRODUCT_COMPONENT, (
+            "kWholeProductComponent (app/lib/models/cve_record.dart) and "
+            "PRODUCT_COMPONENT (scraper/sources/vex/parser.py) have drifted; "
             "update both together."
         )

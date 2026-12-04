@@ -101,6 +101,22 @@ const Map<String, String> kCveProductLabels = {
   'quay': 'Red Hat Quay',
 };
 
+/// The component a status carries when it names a whole product rather
+/// than a specific component: the scraper's `PRODUCT_COMPONENT` in
+/// scraper/sources/vex/parser.py, written into `cve_records.components`,
+/// `cve_product_status.components` and so the `cve_component_facets` view.
+///
+/// **Never display it raw.** The row summary skips it, the detail shows it
+/// as "Entire product", and component search drops it.
+/// `scraper/tests/test_vex_parser.py::TestDartWholeProductContract` parses
+/// this line and fails if it drifts from the parser's marker, so keep it a
+/// single-quoted literal on one line.
+const String kWholeProductComponent = '(product)';
+
+/// [components] without [kWholeProductComponent], order kept.
+List<String> namedComponents(Iterable<String> components) =>
+    [for (final c in components) if (c != kWholeProductComponent) c];
+
 /// One row of `cve_records`: a CVE and its rollup across every in-scope
 /// stream.
 class CveRecord {

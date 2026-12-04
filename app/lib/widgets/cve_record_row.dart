@@ -115,14 +115,21 @@ String familyLabels(List<String> families) => families.take(2).join(', ');
 int familyOverflow(List<String> families) =>
     families.length > 2 ? families.length - 2 : 0;
 
-/// The first component; the rest is [componentOverflow] ("+N more").
+/// The first named component; the rest is [componentOverflow] ("+N more").
+/// [kWholeProductComponent] is not a name: it is skipped here and not
+/// counted, so a record whose only component is the marker shows no
+/// component text, just its families.
 @visibleForTesting
-String componentLabel(List<String> components) =>
-    components.isEmpty ? '' : components.first;
+String componentLabel(List<String> components) {
+  final named = namedComponents(components);
+  return named.isEmpty ? '' : named.first;
+}
 
 @visibleForTesting
-int componentOverflow(List<String> components) =>
-    components.length > 1 ? components.length - 1 : 0;
+int componentOverflow(List<String> components) {
+  final n = namedComponents(components).length;
+  return n > 1 ? n - 1 : 0;
+}
 
 /// The short component signal a narrow row falls back to when the first
 /// component's name doesn't fit: "1 component", "79 components".

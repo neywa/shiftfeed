@@ -434,6 +434,9 @@ class _FamilySection extends StatelessWidget {
   }
 }
 
+/// How [kWholeProductComponent] reads in a stream's component list.
+const String kEntireProductLabel = 'Entire product';
+
 /// One stream: version label, status chip, fixed versions, advisories and
 /// components.
 class CveStreamLine extends StatefulWidget {
@@ -466,9 +469,17 @@ class _CveStreamLineState extends State<CveStreamLine> {
     final caption = AppTextStyles.caption.copyWith(
       color: textSecondaryOf(context),
     );
-    final components = s.components;
-    final collapse =
-        components.length > CveStreamLine.componentCollapseThreshold;
+    // kWholeProductComponent is the scraper's "whole product" marker, never
+    // shown raw: it renders as "Entire product", muted italic, last.
+    final named = namedComponents(s.components);
+    final wholeProduct = s.components.contains(kWholeProductComponent);
+    final entryCount = named.length + (wholeProduct ? 1 : 0);
+    final collapse = entryCount > CveStreamLine.componentCollapseThreshold;
+    final componentStyle = AppTextStyles.technicalLabel.copyWith(
+      color: muted,
+      fontSize: 11,
+      fontWeight: FontWeight.w400,
+    );
 
     return Padding(
       padding: const EdgeInsets.only(top: 10),
@@ -511,7 +522,7 @@ class _CveStreamLineState extends State<CveStreamLine> {
                   ),
               ],
             ),
-          if (components.isNotEmpty) ...[
+          if (entryCount > 0) ...[
             if (collapse)
               InkWell(
                 onTap: () => setState(() => _showComponents = !_showComponents),
@@ -520,7 +531,16 @@ class _CveStreamLineState extends State<CveStreamLine> {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text('${components.length} components', style: caption),
+                      // Flexible: the "+ entire product" label is long
+                      // enough to overflow a narrow pane unconstrained.
+                      Flexible(
+                        child: Text(
+                          wholeProduct
+                              ? '${named.length} components + entire product'
+                              : '${named.length} components',
+                          style: caption,
+                        ),
+                      ),
                       Icon(
                         _showComponents ? Icons.expand_less : Icons.expand_more,
                         size: 16,
@@ -533,12 +553,19 @@ class _CveStreamLineState extends State<CveStreamLine> {
             if (!collapse || _showComponents)
               Padding(
                 padding: const EdgeInsets.only(top: 2),
-                child: Text(
-                  components.join(', '),
-                  style: AppTextStyles.technicalLabel.copyWith(
-                    color: muted,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w400,
+                child: Text.rich(
+                  TextSpan(
+                    style: componentStyle,
+                    children: [
+                      TextSpan(text: named.join(', ')),
+                      if (wholeProduct) ...[
+                        if (named.isNotEmpty) const TextSpan(text: ', '),
+                        TextSpan(
+                          text: kEntireProductLabel,
+                          style: const TextStyle(fontStyle: FontStyle.italic),
+                        ),
+                      ],
+                    ],
                   ),
                 ),
               ),

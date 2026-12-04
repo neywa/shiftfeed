@@ -10,6 +10,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:shiftfeed/models/cve_fix_status.dart';
+import 'package:shiftfeed/models/cve_record.dart';
 import 'package:shiftfeed/models/cve_severity.dart';
 import 'package:shiftfeed/repositories/article_repository.dart';
 import 'package:shiftfeed/repositories/cve_repository.dart';
@@ -317,7 +318,8 @@ void main() {
       final p = fake.paramsFor('cve_component_facets');
       expect(p['component'], 'ilike.%kube%');
       expect(p['order'], 'cve_count.desc.nullslast,component.asc.nullslast');
-      expect(p['limit'], '20');
+      // limit + 1: one spare row for the dropped "(product)" marker.
+      expect(p['limit'], '21');
       expect(facets.single.value, 'openshift4/ose-kube-rbac-proxy');
     });
 
@@ -331,7 +333,31 @@ void main() {
       await repo.searchComponentFacets('   ', limit: 7);
       final p = fake.paramsFor('cve_component_facets');
       expect(p.containsKey('component'), isFalse);
-      expect(p['limit'], '7');
+      expect(p['limit'], '8');
+    });
+
+    test('never returns the whole-product marker', () async {
+      // The view counts "(product)" like any component, and it is the
+      // most common one, so it would lead the empty-query list.
+      fake.responses['cve_component_facets'] = [
+        {'component': kWholeProductComponent, 'cve_count': 4000},
+        for (var i = 0; i < 3; i++) {'component': 'c$i', 'cve_count': 10 - i},
+      ];
+      final facets = await repo.searchComponentFacets('', limit: 3);
+      expect(facets.map((f) => f.value), ['c0', 'c1', 'c2']);
+
+      fake.responses['cve_component_facets'] = [
+        {'component': kWholeProductComponent, 'cve_count': 4000},
+      ];
+      expect(await repo.searchComponentFacets('prod'), isEmpty);
+    });
+
+    test('a full page is still at most limit', () async {
+      fake.responses['cve_component_facets'] = [
+        for (var i = 0; i < 4; i++) {'component': 'c$i', 'cve_count': 10 - i},
+      ];
+      final facets = await repo.searchComponentFacets('', limit: 3);
+      expect(facets, hasLength(3));
     });
   });
 

@@ -202,4 +202,50 @@ void main() {
       });
     }
   });
+
+  group('the whole-product marker', () {
+    test('is skipped as the name and not counted', () {
+      expect(componentLabel([kWholeProductComponent, 'runc']), 'runc');
+      expect(componentOverflow([kWholeProductComponent, 'runc']), 0);
+      expect(componentLabel([kWholeProductComponent]), '');
+      expect(componentOverflow([kWholeProductComponent]), 0);
+      expect(componentOverflow(['a', kWholeProductComponent, 'b']), 1);
+    });
+
+    testWidgets('["(product)", "runc"] shows runc and no count', (
+      tester,
+    ) async {
+      await loadAppFonts();
+      await _pump(
+        tester,
+        record(
+          'CVE-2026-1',
+          families: const ['OpenShift Container Platform'],
+          components: const [kWholeProductComponent, 'runc'],
+        ),
+      );
+      expect(tester.takeException(), isNull);
+      expect(find.text('runc'), findsOneWidget);
+      expect(find.textContaining('more'), findsNothing);
+      expect(find.textContaining('component'), findsNothing);
+      expect(find.textContaining(kWholeProductComponent), findsNothing);
+    });
+
+    testWidgets('only ["(product)"] shows only the families', (tester) async {
+      await loadAppFonts();
+      await _pump(
+        tester,
+        record(
+          'CVE-2016-2183',
+          families: const ['OpenShift Container Platform'],
+          components: const [kWholeProductComponent],
+        ),
+      );
+      expect(tester.takeException(), isNull);
+      expect(find.text('OpenShift Container Platform'), findsOneWidget);
+      expect(find.text(' · '), findsNothing);
+      expect(find.textContaining('component'), findsNothing);
+      expect(find.textContaining(kWholeProductComponent), findsNothing);
+    });
+  });
 }
