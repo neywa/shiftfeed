@@ -6,7 +6,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shiftfeed/models/cve_fix_status.dart';
 import 'package:shiftfeed/repositories/cve_repository.dart';
 import 'package:shiftfeed/screens/cve_screen.dart';
+import 'package:shiftfeed/theme/app_theme.dart';
 import 'package:shiftfeed/widgets/cve_filter_panel.dart';
+import 'package:shiftfeed/widgets/cve_record_row.dart';
 import 'package:shiftfeed/widgets/filter_pill.dart';
 
 import 'cve_test_support.dart';
@@ -156,5 +158,73 @@ void main() {
       await tester.pump();
       expect(find.byType(InputChip), findsNothing);
     });
+  });
+
+  group('selected fix-status pills', () {
+    for (final theme in [appTheme(), lightTheme()]) {
+      testWidgets('fill with their own colour, onAccent text '
+          '(${theme.brightness.name})', (tester) async {
+        setSurface(tester, 384);
+        await tester.pumpWidget(
+          host(
+            Scaffold(
+              body: CveFilterPanel(
+                selection: CveFilterSelection(
+                  fixStatuses: CveFixStatus.values.toSet(),
+                ),
+                onChanged: (_) {},
+                familyFacets: const [],
+                searchComponents: (_) async => const [],
+                showRest: false,
+              ),
+            ),
+            theme: theme,
+          ),
+        );
+        for (final s in CveFixStatus.values) {
+          final pill = find.widgetWithText(FilterPill, s.label.toUpperCase());
+          final ctx = tester.element(pill);
+          final fill = tester
+              .widget<Material>(
+                find.descendant(of: pill, matching: find.byType(Material)),
+              )
+              .color!;
+          final text = tester
+              .widget<Text>(
+                find.descendant(
+                  of: pill,
+                  matching: find.text(s.label.toUpperCase()),
+                ),
+              )
+              .style!
+              .color!;
+          final dot = tester.widget<CveDot>(
+            find.descendant(of: pill, matching: find.byType(CveDot)),
+          );
+
+          expect(fill, s.colorOf(ctx), reason: '${s.wire} not its own colour');
+          expect(fill, isNot(kRed));
+          expect(text, onAccent(fill));
+          expect(dot.color, text, reason: 'dot must read on the fill');
+          expect(dot.ring, text);
+
+          final ratio = contrast(text, fill);
+          // ignore: avoid_print
+          print(
+            '${theme.brightness.name} ${s.wire}: '
+            '${ratio.toStringAsFixed(2)}:1',
+          );
+          if (theme.brightness == Brightness.dark && s == CveFixStatus.none) {
+            // Known exception, kept by decision (2026-12-04): #FF5C5C is
+            // under onAccent's 0.40 luminance threshold, so the text is
+            // white at 3.03:1. Black would be 6.94:1. Pinned so a palette
+            // or threshold change shows up here.
+            expect(ratio, closeTo(3.03, 0.01));
+          } else {
+            expect(ratio, greaterThanOrEqualTo(4.5), reason: s.wire);
+          }
+        }
+      });
+    }
   });
 }

@@ -367,7 +367,7 @@ class _ExpandableTextState extends State<_ExpandableText> {
               TextButton(
                 onPressed: () => setState(() => _expanded = !_expanded),
                 style: TextButton.styleFrom(
-                  foregroundColor: kRed,
+                  foregroundColor: linkOf(context),
                   padding: EdgeInsets.zero,
                   minimumSize: const Size(0, 32),
                 ),
@@ -501,10 +501,10 @@ class _CveStreamLineState extends State<CveStreamLine> {
                       child: Text(
                         advisoryText(id, widget.advisories[id]),
                         style: AppTextStyles.technicalLabel.copyWith(
-                          color: kRed,
+                          color: linkOf(context),
                           fontSize: 11,
                           decoration: TextDecoration.underline,
-                          decorationColor: kRed,
+                          decorationColor: linkOf(context),
                         ),
                       ),
                     ),

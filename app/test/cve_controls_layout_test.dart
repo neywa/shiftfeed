@@ -184,6 +184,56 @@ void main() {
       );
     });
 
+    testWidgets('all three sort options fit one line at 384dp, scale 1.0', (
+      tester,
+    ) async {
+      // Measured with real fonts, as arithmetic over the laid-out pieces.
+      // The buttons can't simply be pumped: ToggleButton's text style has
+      // no fontFamily (a ButtonStyle.textStyle replaces the theme's
+      // labelLarge), which Android renders in Roboto but flutter_test
+      // renders in its square-glyph font, and that can't be overridden.
+      // So the label column and button positions come from the real layout,
+      // and each label is measured in Roboto with ToggleButton's own style.
+      // The device screenshot is the final check.
+      await loadAppFonts();
+      await pumpScreen(tester);
+      final buttons = find.byType(ToggleButton);
+      expect(buttons, findsNWidgets(3));
+      final firstLeft = tester.getRect(buttons.first).left;
+      const contentRight = 384.0 - 16; // the block's right padding
+
+      const style = TextStyle(
+        fontFamily: 'Roboto',
+        fontSize: 12,
+        fontWeight: FontWeight.w600,
+        letterSpacing: 1.0,
+      );
+      const buttonPadding = 16.0 * 2; // ToggleButton's horizontal padding
+      const spacing = 6.0; // the sort Wrap's spacing
+      var width = 0.0;
+      final labels = ['PUBLISHED', 'FIXED', 'CVE ID'];
+      for (final label in labels) {
+        expect(find.widgetWithText(ToggleButton, label), findsOneWidget);
+        final painter = TextPainter(
+          text: TextSpan(text: label, style: style),
+          textDirection: TextDirection.ltr,
+        )..layout();
+        width += painter.width + buttonPadding;
+      }
+      width += spacing * (labels.length - 1);
+      final room = contentRight - firstLeft;
+      // ignore: avoid_print
+      print(
+        'sort row: ${width.toStringAsFixed(1)}dp of '
+        '${room.toStringAsFixed(1)}dp',
+      );
+      expect(
+        width,
+        lessThanOrEqualTo(room),
+        reason: 'sort row would wrap at 384dp / 1.0',
+      );
+    });
+
     testWidgets('row labels never wrap', (tester) async {
       // On web 'FILTER' rendered fractionally wider than measured and
       // wrapped to 'FILTE / R'. The test font can't reproduce that, so pin

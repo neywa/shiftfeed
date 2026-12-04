@@ -15,6 +15,7 @@ import 'package:shiftfeed/repositories/cve_repository.dart';
 import 'package:shiftfeed/screens/cve_screen.dart';
 import 'package:shiftfeed/widgets/cve_record_row.dart';
 import 'package:shiftfeed/widgets/filter_pill.dart';
+import 'package:shiftfeed/widgets/toggle_button.dart';
 
 import 'cve_test_support.dart';
 
@@ -54,12 +55,12 @@ void main() {
   ) async {
     final repo = FakeCveRepository();
     await _pump(tester, CveScreen(repository: repo));
-    await tester.tap(find.text('FIX DATE'));
+    await tester.tap(find.widgetWithText(ToggleButton, 'FIXED'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('CVE NUMBER'));
+    await tester.tap(find.widgetWithText(ToggleButton, 'CVE ID'));
     await tester.pumpAndSettle();
     // Re-tapping the active sort does nothing.
-    await tester.tap(find.text('CVE NUMBER'));
+    await tester.tap(find.widgetWithText(ToggleButton, 'CVE ID'));
     await tester.pumpAndSettle();
     expect(repo.calls.map((c) => c.sort), [
       CveSort.published,

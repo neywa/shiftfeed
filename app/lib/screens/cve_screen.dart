@@ -81,6 +81,10 @@ class _CveScreenState extends State<CveScreen> {
   bool _familyFacetsFailed = false;
   bool _familyFacetsRequested = false;
 
+  /// Desktop's "More filters" section. Session-only state: never persisted,
+  /// collapsed again on the next launch.
+  bool _moreFiltersExpanded = false;
+
   @override
   void initState() {
     super.initState();
@@ -539,9 +543,11 @@ class _CveScreenState extends State<CveScreen> {
                   spacing: 6,
                   runSpacing: _gap,
                   children: [
+                    // Short labels so all three fit one line at 384dp and
+                    // text scale 1.0; the Wrap only engages above that.
                     _sortButton('Published', CveSort.published),
-                    _sortButton('Fix date', CveSort.fixDate),
-                    _sortButton('CVE number', CveSort.number),
+                    _sortButton('Fixed', CveSort.fixDate),
+                    _sortButton('CVE ID', CveSort.number),
                   ],
                 ),
               ),
@@ -594,12 +600,47 @@ class _CveScreenState extends State<CveScreen> {
               familyFacets: _familyFacets,
               familyFacetsFailed: _familyFacetsFailed,
               searchComponents: _repository.searchComponentFacets,
+              showRest: false,
             ),
+            const SizedBox(height: _gap),
+            _moreFiltersToggle(),
+            // Family, component and RHCOS sit behind the toggle, collapsed
+            // by default: shown inline they put ~490px of controls above
+            // the first row at 1280dp, and the family pills arriving after
+            // the list pushed it down.
+            if (_moreFiltersExpanded) ...[
+              const SizedBox(height: _gap * 2),
+              CveFilterPanel(
+                key: const ValueKey('cve-more-filters'),
+                selection: _selection,
+                onChanged: _applySelection,
+                familyFacets: _familyFacets,
+                familyFacetsFailed: _familyFacetsFailed,
+                searchComponents: _repository.searchComponentFacets,
+                showFixStatus: false,
+              ),
+            ],
           ],
           const SizedBox(height: _gap),
           Divider(color: borderOf(context), height: 1),
         ],
       ),
+    );
+  }
+
+  Widget _moreFiltersToggle() {
+    final count = _selection.moreCount;
+    final active = count > 0;
+    return FilterPill(
+      key: const ValueKey('cve-more-filters-toggle'),
+      label: active ? 'MORE FILTERS · $count' : 'MORE FILTERS',
+      selected: active,
+      leading: Icon(
+        _moreFiltersExpanded ? Icons.expand_less : Icons.expand_more,
+        size: 14,
+        color: active ? onAccent(kRed) : textSecondaryOf(context),
+      ),
+      onTap: () => setState(() => _moreFiltersExpanded = !_moreFiltersExpanded),
     );
   }
 

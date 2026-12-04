@@ -1,8 +1,10 @@
 // Shared fakes and hosts for the CVE screen tests. Not a test file itself
 // (no `_test.dart` suffix), so `flutter test` doesn't run it on its own.
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shiftfeed/models/cve_fix_status.dart';
@@ -56,7 +58,11 @@ class FakeCveRepository extends CveRepository {
     this.manual = false,
     this.detail,
     this.families = const [CveFacet('OpenShift Container Platform', 120)],
+    this.familiesCompleter,
   });
+
+  /// When set, fetchFamilyFacets waits on it (to test the loading state).
+  final Completer<List<CveFacet>>? familiesCompleter;
 
   List<CveRecord> Function(RecordsCall call)? pageFor;
   final bool manual;
@@ -96,7 +102,8 @@ class FakeCveRepository extends CveRepository {
   }
 
   @override
-  Future<List<CveFacet>> fetchFamilyFacets() async => families;
+  Future<List<CveFacet>> fetchFamilyFacets() async =>
+      familiesCompleter?.future ?? families;
 
   @override
   Future<List<CveFacet>> searchComponentFacets(
@@ -142,3 +149,55 @@ Widget host(
     home: child,
   ),
 );
+
+/// Loads the app's bundled IBM Plex fonts, so widths measured in a test
+/// match the device. Without this, flutter_test renders every glyph as a
+/// full-em square, which is far wider than Plex.
+///
+/// Also loads Roboto from the Flutter SDK cache. Text with no fontFamily
+/// renders in the platform default, which is Roboto on Android. The dense
+/// ToggleButton's labels are such text: a ButtonStyle.textStyle replaces
+/// the theme's labelLarge instead of merging with it, so they never pick up
+/// IBM Plex.
+Future<void> loadAppFonts() async {
+  Future<void> load(
+    String family,
+    List<String> files, {
+    String dir = 'assets/fonts',
+  }) async {
+    final loader = FontLoader(family);
+    for (final f in files) {
+      final bytes = File('$dir/$f').readAsBytesSync();
+      loader.addFont(Future.value(ByteData.sublistView(bytes)));
+    }
+    await loader.load();
+  }
+
+  await load('IBM Plex Sans', [
+    'IBMPlexSans-Regular.ttf',
+    'IBMPlexSans-Medium.ttf',
+    'IBMPlexSans-Bold.ttf',
+  ]);
+  await load('IBM Plex Mono', [
+    'IBMPlexMono-Regular.ttf',
+    'IBMPlexMono-SemiBold.ttf',
+  ]);
+  final root = Platform.environment['FLUTTER_ROOT'];
+  if (root != null) {
+    await load('Roboto', [
+      'Roboto-Regular.ttf',
+      'Roboto-Medium.ttf',
+      'Roboto-Bold.ttf',
+    ], dir: '$root/bin/cache/artifacts/material_fonts');
+  }
+}
+
+/// WCAG 2.x contrast ratio, re-derived here rather than imported so a
+/// broken app-side helper can't agree with itself.
+double contrast(Color a, Color b) {
+  final la = a.computeLuminance();
+  final lb = b.computeLuminance();
+  final hi = la > lb ? la : lb;
+  final lo = la > lb ? lb : la;
+  return (hi + 0.05) / (lo + 0.05);
+}

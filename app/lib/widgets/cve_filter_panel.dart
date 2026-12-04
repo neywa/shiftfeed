@@ -37,6 +37,11 @@ class CveFilterSelection {
 
   bool get isEmpty => activeCount == 0;
 
+  /// The filters behind desktop's "More filters" toggle: everything except
+  /// fix status, which desktop shows inline.
+  int get moreCount =>
+      families.length + components.length + (hideNodeOsOnly ? 1 : 0);
+
   CveFilterSelection copyWith({
     Set<CveFixStatus>? fixStatuses,
     Set<String>? families,
@@ -88,6 +93,12 @@ class CveFilterPanel extends StatefulWidget {
 
   final Future<List<CveFacet>> Function(String query) searchComponents;
 
+  /// Which sections to show. The mobile sheet shows both; the desktop
+  /// control block shows fix status always and the rest behind its
+  /// "More filters" toggle.
+  final bool showFixStatus;
+  final bool showRest;
+
   /// How long typing must pause before a component search is sent.
   static const Duration debounce = Duration(milliseconds: 300);
 
@@ -98,6 +109,8 @@ class CveFilterPanel extends StatefulWidget {
     required this.familyFacets,
     required this.searchComponents,
     this.familyFacetsFailed = false,
+    this.showFixStatus = true,
+    this.showRest = true,
   });
 
   @override
@@ -172,62 +185,87 @@ class _CveFilterPanelState extends State<CveFilterPanel> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        heading('FIX STATUS'),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final s in CveFixStatus.values)
-              FilterPill(
-                label: s.label.toUpperCase(),
-                selected: sel.fixStatuses.contains(s),
-                leading: CveDot(
-                  s.colorOf(context),
-                  // On the solid red fill the dot needs a ring to read as
-                  // a separate mark.
-                  ring: sel.fixStatuses.contains(s) ? onAccent(kRed) : null,
-                ),
-                onTap: () => widget.onChanged(
-                  sel.copyWith(fixStatuses: _toggled(sel.fixStatuses, s)),
-                ),
-              ),
-          ],
-        ),
-        const SizedBox(height: 16),
-        heading('PRODUCT FAMILY'),
-        _buildFamilies(sel),
-        const SizedBox(height: 16),
-        heading('COMPONENT'),
-        _buildComponentSearch(sel),
-        const SizedBox(height: 8),
-        SwitchListTile.adaptive(
-          contentPadding: EdgeInsets.zero,
-          dense: true,
-          title: Text(
-            'Hide RHCOS-only',
-            style: TextStyle(color: textPrimaryOf(context), fontSize: 13),
+        if (widget.showFixStatus) ...[
+          heading('FIX STATUS'),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [for (final s in CveFixStatus.values) _fixPill(s, sel)],
           ),
-          subtitle: Text(
-            'CVEs whose only exposure is the node OS',
-            style: AppTextStyles.caption.copyWith(color: textMutedOf(context)),
-          ),
-          value: sel.hideNodeOsOnly,
-          activeTrackColor: kRed,
-          onChanged: (v) => widget.onChanged(sel.copyWith(hideNodeOsOnly: v)),
-        ),
+        ],
+        if (widget.showFixStatus && widget.showRest) const SizedBox(height: 16),
+        if (widget.showRest) ..._buildRest(sel, heading),
       ],
     );
+  }
+
+  /// A fix-status pill. Selected, it fills with the status's OWN colour
+  /// (never the default red, which made "Fixed" read as an alarm), and the
+  /// label and dot take [onAccent] of that fill. The dot keeps a ring so it
+  /// still reads as a mark on the solid fill.
+  ///
+  /// Known exception, measured: dark-theme "Not fixed" fills #FF5C5C,
+  /// onAccent picks white, 3.03:1. Kept as is by decision (2026-12-04);
+  /// `cve_filter_panel_test.dart` pins it.
+  Widget _fixPill(CveFixStatus s, CveFilterSelection sel) {
+    final selected = sel.fixStatuses.contains(s);
+    final fill = s.colorOf(context);
+    final fg = onAccent(fill);
+    return FilterPill(
+      label: s.label.toUpperCase(),
+      selected: selected,
+      selectedColor: fill,
+      leading: CveDot(selected ? fg : fill, ring: selected ? fg : null),
+      onTap: () => widget.onChanged(
+        sel.copyWith(fixStatuses: _toggled(sel.fixStatuses, s)),
+      ),
+    );
+  }
+
+  List<Widget> _buildRest(
+    CveFilterSelection sel,
+    Widget Function(String) heading,
+  ) {
+    return [
+      heading('PRODUCT FAMILY'),
+      _buildFamilies(sel),
+      const SizedBox(height: 16),
+      heading('COMPONENT'),
+      _buildComponentSearch(sel),
+      const SizedBox(height: 8),
+      SwitchListTile.adaptive(
+        contentPadding: EdgeInsets.zero,
+        dense: true,
+        title: Text(
+          'Hide RHCOS-only',
+          style: TextStyle(color: textPrimaryOf(context), fontSize: 13),
+        ),
+        subtitle: Text(
+          'CVEs whose only exposure is the node OS',
+          style: AppTextStyles.caption.copyWith(color: textMutedOf(context)),
+        ),
+        value: sel.hideNodeOsOnly,
+        activeTrackColor: kRed,
+        onChanged: (v) => widget.onChanged(sel.copyWith(hideNodeOsOnly: v)),
+      ),
+    ];
   }
 
   Widget _buildFamilies(CveFilterSelection sel) {
     final facets = widget.familyFacets;
     if (facets == null) {
-      return const Align(
-        alignment: Alignment.centerLeft,
-        child: SizedBox(
-          width: 16,
-          height: 16,
-          child: CircularProgressIndicator(strokeWidth: 2, color: kRed),
+      // One placeholder row exactly one pill high, so the controls below
+      // don't jump by the spinner/pill difference when the facets land.
+      return SizedBox(
+        key: const ValueKey('cve-family-placeholder'),
+        height: FilterPill.heightOf(context),
+        child: const Align(
+          alignment: Alignment.centerLeft,
+          child: SizedBox(
+            width: 16,
+            height: 16,
+            child: CircularProgressIndicator(strokeWidth: 2, color: kRed),
+          ),
         ),
       );
     }
