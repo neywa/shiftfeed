@@ -614,3 +614,98 @@ def test_cache_ignores_rows_with_a_null_cvss() -> None:
     client = FakeClient(rows=[{"cve_id": "CVE-1", "cvss": None, "severity": None}])
 
     assert load_cached_scores(client, ["CVE-1"]) == {}
+
+
+# ---------------------------------------------------------------------------
+# VEX articles: VEX is authoritative for Red Hat severity. Enrichment may add
+# one cvss: tag to a "vex" article, but never a severity word.
+# ---------------------------------------------------------------------------
+
+
+def _enrich_with(monkeypatch, articles, score: CveScore):
+    from scraper.sources.cve_enrichment import enrich_articles
+
+    calls: list[str] = []
+
+    def _lookup(cve_id):
+        calls.append(cve_id)
+        return score
+
+    monkeypatch.setattr(cve_enrichment, "load_cached_scores", lambda *_: {})
+    monkeypatch.setattr(cve_enrichment, "lookup_cve", _lookup)
+    keep, dropped = enrich_articles(articles, supabase_client=None)
+    return keep, dropped, calls
+
+
+def _art(tags, url="https://access.redhat.com/security/cve/CVE-2026-1"):
+    from scraper.models import Article
+
+    return Article("t", url, "Red Hat Security", list(tags), None, None)
+
+
+_SEVERITY_WORDS = {"low", "moderate", "important", "critical", "high", "medium"}
+
+
+@pytest.mark.parametrize(
+    "lookup_severity", ["moderate", "critical", "high", "medium", None]
+)
+def test_vex_article_never_gains_a_severity_word(monkeypatch, lookup_severity):
+    article = _art(["security", "advisory", "cve", "vex", "important",
+                    "CVE-2026-1"])
+    keep, _, _ = _enrich_with(
+        monkeypatch, [article],
+        CveScore(cvss_score=8.1, severity=lookup_severity, source="hydra"),
+    )
+    (out,) = keep
+    assert [t for t in out.tags if t in _SEVERITY_WORDS] == ["important"]
+    assert [t for t in out.tags if t.startswith("cvss:")] == ["cvss:8.1"]
+
+
+def test_vex_article_without_severity_stays_without_one(monkeypatch):
+    article = _art(["security", "advisory", "cve", "vex", "CVE-2026-1"])
+    keep, _, _ = _enrich_with(
+        monkeypatch, [article],
+        CveScore(cvss_score=5.3, severity="medium", source="nvd"),
+    )
+    (out,) = keep
+    assert not [t for t in out.tags if t in _SEVERITY_WORDS]
+    assert [t for t in out.tags if t.startswith("cvss:")] == ["cvss:5.3"]
+
+
+def test_vex_article_unscorable_gains_no_cvss_tag(monkeypatch):
+    article = _art(["security", "advisory", "cve", "vex", "important",
+                    "CVE-2026-1"])
+    keep, _, _ = _enrich_with(monkeypatch, [article], CveScore())
+    assert keep[0].tags == article.tags
+
+
+def test_scored_vex_article_is_untouched(monkeypatch):
+    article = _art(["security", "advisory", "cve", "vex", "important",
+                    "CVE-2026-1", "cvss:7.5"])
+    keep, dropped, calls = _enrich_with(
+        monkeypatch, [article],
+        CveScore(cvss_score=9.9, severity="critical", source="hydra"),
+    )
+    assert keep == [article] and dropped == []
+    assert calls == [], "a scored article is never looked up"
+
+
+def test_non_vex_article_still_gains_severity_as_before(monkeypatch):
+    article = _art(["security", "cve", "CVE-2026-1"],
+                   url="https://istio.io/news/security/x")
+    keep, _, _ = _enrich_with(
+        monkeypatch, [article],
+        CveScore(cvss_score=7.5, severity="high", source="nvd"),
+    )
+    assert keep[0].tags == ["security", "cve", "CVE-2026-1", "cvss:7.5", "high"]
+
+
+def test_non_vex_article_with_a_severity_can_still_gain_a_second(monkeypatch):
+    # Unchanged pre-existing behaviour for Hydra/regex articles: pinned so
+    # the vex rule is visibly scoped to vex articles only.
+    article = _art(["security", "advisory", "cve", "moderate", "CVE-2026-1"])
+    keep, _, _ = _enrich_with(
+        monkeypatch, [article],
+        CveScore(cvss_score=8.1, severity="important", source="hydra"),
+    )
+    assert keep[0].tags[-2:] == ["cvss:8.1", "important"]

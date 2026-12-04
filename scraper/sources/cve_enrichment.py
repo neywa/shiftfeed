@@ -369,12 +369,18 @@ class ArticleDecision:
 
 
 def decide(
-    url: str, tags: list[str], resolved: dict[str, CveScore]
+    url: str,
+    tags: list[str],
+    resolved: dict[str, CveScore],
+    add_severity: bool = True,
 ) -> ArticleDecision:
     """Decide what to do with one cve-tagged article.
 
     ``resolved`` maps CVE id -> CveScore for (at least) this article's ids.
     Unknown ids are treated as unresolved, never as rejected.
+
+    ``add_severity=False`` adds the ``cvss:`` tag only, never a severity
+    word. :func:`enrich_articles` passes it for ``vex``-tagged articles.
     """
     ids = cve_ids_from_tags(tags)
     if not ids or has_score(tags):
@@ -417,7 +423,7 @@ def decide(
         )
 
     new_tags.append(f"cvss:{best.cvss_score:.1f}")
-    if best.severity and best.severity not in new_tags:
+    if add_severity and best.severity and best.severity not in new_tags:
         new_tags.append(best.severity)
 
     return ArticleDecision(
@@ -521,7 +527,16 @@ def enrich_articles(articles: list, supabase_client) -> tuple[list, list]:
     decisions = {}
     for article in targets:
         try:
-            decisions[article.url] = decide(article.url, article.tags, resolved)
+            # VEX is authoritative for Red Hat severity: a "vex" article may
+            # gain one cvss: tag here, never a severity word. A second word
+            # (Hydra disagreeing, or NVD's high/medium) would break the
+            # at-most-one-severity invariant announce.py checks.
+            decisions[article.url] = decide(
+                article.url,
+                article.tags,
+                resolved,
+                add_severity="vex" not in article.tags,
+            )
         except Exception:
             _logger.exception("Failed to enrich %s", article.url)
 
