@@ -307,8 +307,10 @@ class CveRecordRow extends StatelessWidget {
 ///   ellipsised string used to cut "+N" off after a long family name.
 /// - Family and component names share what's left in proportion to their
 ///   natural widths, and only ellipsise when both can't fit.
-/// - When the component part would get less than [minComponentWidth], its
-///   name is dropped and replaced by the short form " · N components"
+/// - A component name narrower than [minComponentWidth] ("runc") is shown
+///   whole, as long as the families keep at least that much.
+/// - When a longer component name would get less than [minComponentWidth],
+///   it is dropped and replaced by the short form " · N components"
 ///   ([componentCountLabel]), reserved like the counts, so the families
 ///   ellipsise first and the row never silently loses the component signal
 ///   (CVE-2016-2183: 2 families, 79 components, at 384dp). Only if even the
@@ -379,7 +381,17 @@ class CveRowSummary extends StatelessWidget {
           if (famW + compW > rest) {
             // Proportional split, then drop the component if it's too thin.
             compAlloc = rest * compW / (famW + compW);
-            if (compAlloc < minComponentWidth && families.isNotEmpty) {
+            // A short token ("runc", "crit") can never get a 48dp share,
+            // yet it is cheaper whole than any summary of it. Give it its
+            // full width while the families keep at least as much.
+            if (compAlloc < compW &&
+                compW < minComponentWidth &&
+                rest - compW >= minComponentWidth) {
+              compAlloc = compW;
+            }
+            if (compAlloc < minComponentWidth &&
+                compAlloc < compW &&
+                families.isNotEmpty) {
               showComponent = false;
             } else {
               famAlloc = rest - compAlloc;

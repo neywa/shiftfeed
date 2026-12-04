@@ -157,4 +157,45 @@ void main() {
     expect(componentCountLabel(1), '1 component');
     expect(componentCountLabel(79), '79 components');
   });
+
+  // Found on the S22: the first cut of the fallback replaced a short single
+  // component with "· 1 component". "runc" is ~40dp, so its proportional
+  // share is always under 48dp, and the count is longer than the name.
+  for (final scale in [1.0, 1.3]) {
+    testWidgets('a short component name is shown whole, not counted '
+        '(scale $scale)', (tester) async {
+      await loadAppFonts();
+      await _rowHeight(
+        tester,
+        record(
+          'CVE-2026-119101',
+          title: 'runc: github.com/opencontainers/runc: runc: CRIU external '
+              'mount key delimiter injection',
+          severity: 'important',
+          cvss: 7.9,
+          fix: CveFixStatus.none,
+          families: const ['OpenShift Container Platform'],
+          components: const ['runc'],
+        ),
+        textScale: scale,
+      );
+      expect(tester.takeException(), isNull);
+      expect(find.text('runc'), findsOneWidget);
+      expect(find.textContaining('component'), findsNothing);
+      final box = find.ancestor(
+        of: find.text('runc'),
+        matching: find.byType(SizedBox),
+      );
+      final natural = (TextPainter(
+        text: TextSpan(
+          text: 'runc',
+          style: tester.widget<Text>(find.text('runc')).style,
+        ),
+        textDirection: TextDirection.ltr,
+        textScaler: TextScaler.linear(scale),
+      )..layout()).width;
+      // Not ellipsised: the slot is at least the measured width.
+      expect(tester.getSize(box.first).width, greaterThanOrEqualTo(natural - 1));
+    });
+  }
 }
