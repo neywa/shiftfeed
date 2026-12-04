@@ -1,0 +1,606 @@
+{
+  "document": {
+    "aggregate_severity": {
+      "namespace": "https://access.redhat.com/security/updates/classification/",
+      "text": "Important"
+    },
+    "category": "csaf_security_advisory",
+    "csaf_version": "2.0",
+    "distribution": {
+      "text": "Copyright © Red Hat, Inc. All rights reserved.",
+      "tlp": {
+        "label": "WHITE",
+        "url": "https://www.first.org/tlp/"
+      }
+    },
+    "lang": "en",
+    "notes": [
+      {
+        "category": "summary",
+        "text": "The 1.17.2 GA release of Red Hat OpenShift Pipelines Operator.. For more details see [product documentation](https://docs.redhat.com/en/documentation/red_hat_openshift_pipelines).",
+        "title": "Topic"
+      },
+      {
+        "category": "general",
+        "text": "The 1.17.2 release of Red Hat OpenShift Pipelines Operator.",
+        "title": "Details"
+      },
+      {
+        "category": "legal_disclaimer",
+        "text": "This content is licensed under the Creative Commons Attribution 4.0 International License (https://creativecommons.org/licenses/by/4.0/). If you distribute this content, or a modified version of it, you must provide attribution to Red Hat Inc. and provide a link to the original.",
+        "title": "Terms of Use"
+      }
+    ],
+    "publisher": {
+      "category": "vendor",
+      "contact_details": "https://access.redhat.com/security/team/contact/",
+      "issuing_authority": "Red Hat Product Security is responsible for vulnerability handling across all Red Hat products and services.",
+      "name": "Red Hat Product Security",
+      "namespace": "https://www.redhat.com"
+    },
+    "references": [
+      {
+        "category": "self",
+        "summary": "https://access.redhat.com/errata/RHSA-2025:9294",
+        "url": "https://access.redhat.com/errata/RHSA-2025:9294"
+      },
+      {
+        "category": "external",
+        "summary": "https://docs.redhat.com/en/documentation/red_hat_openshift_pipelines",
+        "url": "https://docs.redhat.com/en/documentation/red_hat_openshift_pipelines"
+      },
+      {
+        "category": "external",
+        "summary": "https://access.redhat.com/security/updates/classification/",
+        "url": "https://access.redhat.com/security/updates/classification/"
+      },
+      {
+        "category": "external",
+        "summary": "https://access.redhat.com/security/cve/cve-2024-21536",
+        "url": "https://access.redhat.com/security/cve/cve-2024-21536"
+      },
+      {
+        "category": "external",
+        "summary": "https://access.redhat.com/security/cve/cve-2024-11831",
+        "url": "https://access.redhat.com/security/cve/cve-2024-11831"
+      },
+      {
+        "category": "external",
+        "summary": "https://access.redhat.com/security/cve/cve-2024-48949",
+        "url": "https://access.redhat.com/security/cve/cve-2024-48949"
+      },
+      {
+        "category": "self",
+        "summary": "Canonical URL",
+        "url": "https://security.access.redhat.com/data/csaf/v2/advisories/2025/rhsa-2025_9294.json"
+      }
+    ],
+    "title": "Red Hat Security Advisory: Red Hat OpenShift Pipelines Release 1.17.2",
+    "tracking": {
+      "current_release_date": "2026-12-01T02:27:11+00:00",
+      "generator": {
+        "date": "2026-12-01T02:27:11+00:00",
+        "engine": {
+          "name": "Red Hat SDEngine",
+          "version": "5.4.9"
+        }
+      },
+      "id": "RHSA-2025:9294",
+      "initial_release_date": "2025-06-19T13:39:23+00:00",
+      "revision_history": [
+        {
+          "date": "2025-06-19T13:39:23+00:00",
+          "number": "1",
+          "summary": "Initial version"
+        },
+        {
+          "date": "2026-09-04T00:36:24+00:00",
+          "number": "2",
+          "summary": "Last updated version"
+        },
+        {
+          "date": "2026-12-01T02:27:11+00:00",
+          "number": "3",
+          "summary": "Last generated version"
+        }
+      ],
+      "status": "final",
+      "version": "3"
+    }
+  },
+  "product_tree": {
+    "branches": [
+      {
+        "branches": [
+          {
+            "branches": [
+              {
+                "category": "product_name",
+                "name": "Red Hat OpenShift Pipelines 1.17",
+                "product": {
+                  "name": "Red Hat OpenShift Pipelines 1.17",
+                  "product_id": "Red Hat OpenShift Pipelines 1.17",
+                  "product_identification_helper": {
+                    "cpe": "cpe:/a:redhat:openshift_pipelines:1.17::el8"
+                  }
+                }
+              }
+            ],
+            "category": "product_family",
+            "name": "Red Hat OpenShift Pipelines"
+          },
+          {
+            "branches": [
+              {
+                "category": "product_version",
+                "name": "registry.redhat.io/openshift-pipelines/pipelines-chains-controller-rhel8@sha256:101ecb47e3f0b40279d1aec3a78b5d7f8be96b24239336c51a9565fde0532eda_arm64",
+                "product": {
+                  "name": "registry.redhat.io/openshift-pipelines/pipelines-chains-controller-rhel8@sha256:101ecb47e3f0b40279d1aec3a78b5d7f8be96b24239336c51a9565fde0532eda_arm64",
+                  "product_id": "registry.redhat.io/openshift-pipelines/pipelines-chains-controller-rhel8@sha256:101ecb47e3f0b40279d1aec3a78b5d7f8be96b24239336c51a9565fde0532eda_arm64",
+                  "product_identification_helper": {
+                    "purl": "pkg:oci/pipelines-chains-controller-rhel8@sha256%3A101ecb47e3f0b40279d1aec3a78b5d7f8be96b24239336c51a9565fde0532eda?arch=arm64&repository_url=registry.redhat.io/openshift-pipelines&tag=v1.17.2-1749367282"
+                  }
+                }
+              }
+            ],
+            "category": "architecture",
+            "name": "arm64"
+          },
+          {
+            "branches": [
+              {
+                "category": "product_version",
+                "name": "registry.redhat.io/openshift-pipelines/pipelines-chains-controller-rhel8@sha256:3bc62443688ad0965d39ff4fb7353c1fbec9f3207a498b9543894c949b8cd37b_ppc64le",
+                "product": {
+                  "name": "registry.redhat.io/openshift-pipelines/pipelines-chains-controller-rhel8@sha256:3bc62443688ad0965d39ff4fb7353c1fbec9f3207a498b9543894c949b8cd37b_ppc64le",
+                  "product_id": "registry.redhat.io/openshift-pipelines/pipelines-chains-controller-rhel8@sha256:3bc62443688ad0965d39ff4fb7353c1fbec9f3207a498b9543894c949b8cd37b_ppc64le",
+                  "product_identification_helper": {
+                    "purl": "pkg:oci/pipelines-chains-controller-rhel8@sha256%3A3bc62443688ad0965d39ff4fb7353c1fbec9f3207a498b9543894c949b8cd37b?arch=ppc64le&repository_url=registry.redhat.io/openshift-pipelines&tag=v1.17.2-1749367282"
+                  }
+                }
+              }
+            ],
+            "category": "architecture",
+            "name": "ppc64le"
+          },
+          {
+            "branches": [
+              {
+                "category": "product_version",
+                "name": "registry.redhat.io/openshift-pipelines/pipelines-chains-controller-rhel8@sha256:1f5d9be6bbd83415f10cb8921ad43c952c71c13e754b5852e0aefd4bb4d69d4d_s390x",
+                "product": {
+                  "name": "registry.redhat.io/openshift-pipelines/pipelines-chains-controller-rhel8@sha256:1f5d9be6bbd83415f10cb8921ad43c952c71c13e754b5852e0aefd4bb4d69d4d_s390x",
+                  "product_id": "registry.redhat.io/openshift-pipelines/pipelines-chains-controller-rhel8@sha256:1f5d9be6bbd83415f10cb8921ad43c952c71c13e754b5852e0aefd4bb4d69d4d_s390x",
+                  "product_identification_helper": {
+                    "purl": "pkg:oci/pipelines-chains-controller-rhel8@sha256%3A1f5d9be6bbd83415f10cb8921ad43c952c71c13e754b5852e0aefd4bb4d69d4d?arch=s390x&repository_url=registry.redhat.io/openshift-pipelines&tag=v1.17.2-1749367282"
+                  }
+                }
+              }
+            ],
+            "category": "architecture",
+            "name": "s390x"
+          }
+        ],
+        "category": "vendor",
+        "name": "Red Hat"
+      }
+    ],
+    "relationships": [
+      {
+        "category": "default_component_of",
+        "full_product_name": {
+          "name": "registry.redhat.io/openshift-pipelines/pipelines-chains-controller-rhel8@sha256:101ecb47e3f0b40279d1aec3a78b5d7f8be96b24239336c51a9565fde0532eda_arm64 as a component of Red Hat OpenShift Pipelines 1.17",
+          "product_id": "Red Hat OpenShift Pipelines 1.17:registry.redhat.io/openshift-pipelines/pipelines-chains-controller-rhel8@sha256:101ecb47e3f0b40279d1aec3a78b5d7f8be96b24239336c51a9565fde0532eda_arm64"
+        },
+        "product_reference": "registry.redhat.io/openshift-pipelines/pipelines-chains-controller-rhel8@sha256:101ecb47e3f0b40279d1aec3a78b5d7f8be96b24239336c51a9565fde0532eda_arm64",
+        "relates_to_product_reference": "Red Hat OpenShift Pipelines 1.17"
+      },
+      {
+        "category": "default_component_of",
+        "full_product_name": {
+          "name": "registry.redhat.io/openshift-pipelines/pipelines-chains-controller-rhel8@sha256:1f5d9be6bbd83415f10cb8921ad43c952c71c13e754b5852e0aefd4bb4d69d4d_s390x as a component of Red Hat OpenShift Pipelines 1.17",
+          "product_id": "Red Hat OpenShift Pipelines 1.17:registry.redhat.io/openshift-pipelines/pipelines-chains-controller-rhel8@sha256:1f5d9be6bbd83415f10cb8921ad43c952c71c13e754b5852e0aefd4bb4d69d4d_s390x"
+        },
+        "product_reference": "registry.redhat.io/openshift-pipelines/pipelines-chains-controller-rhel8@sha256:1f5d9be6bbd83415f10cb8921ad43c952c71c13e754b5852e0aefd4bb4d69d4d_s390x",
+        "relates_to_product_reference": "Red Hat OpenShift Pipelines 1.17"
+      },
+      {
+        "category": "default_component_of",
+        "full_product_name": {
+          "name": "registry.redhat.io/openshift-pipelines/pipelines-chains-controller-rhel8@sha256:3bc62443688ad0965d39ff4fb7353c1fbec9f3207a498b9543894c949b8cd37b_ppc64le as a component of Red Hat OpenShift Pipelines 1.17",
+          "product_id": "Red Hat OpenShift Pipelines 1.17:registry.redhat.io/openshift-pipelines/pipelines-chains-controller-rhel8@sha256:3bc62443688ad0965d39ff4fb7353c1fbec9f3207a498b9543894c949b8cd37b_ppc64le"
+        },
+        "product_reference": "registry.redhat.io/openshift-pipelines/pipelines-chains-controller-rhel8@sha256:3bc62443688ad0965d39ff4fb7353c1fbec9f3207a498b9543894c949b8cd37b_ppc64le",
+        "relates_to_product_reference": "Red Hat OpenShift Pipelines 1.17"
+      }
+    ]
+  },
+  "vulnerabilities": [
+    {
+      "cve": "CVE-2024-11831",
+      "cwe": {
+        "id": "CWE-79",
+        "name": "Improper Neutralization of Input During Web Page Generation"
+      },
+      "discovery_date": "2024-09-16T16:43:32.021000+00:00",
+      "flags": [
+        {
+          "label": "vulnerable_code_not_present",
+          "product_ids": [
+            "Red Hat OpenShift Pipelines 1.17:registry.redhat.io/openshift-pipelines/pipelines-chains-controller-rhel8@sha256:101ecb47e3f0b40279d1aec3a78b5d7f8be96b24239336c51a9565fde0532eda_arm64",
+            "Red Hat OpenShift Pipelines 1.17:registry.redhat.io/openshift-pipelines/pipelines-chains-controller-rhel8@sha256:1f5d9be6bbd83415f10cb8921ad43c952c71c13e754b5852e0aefd4bb4d69d4d_s390x",
+            "Red Hat OpenShift Pipelines 1.17:registry.redhat.io/openshift-pipelines/pipelines-chains-controller-rhel8@sha256:3bc62443688ad0965d39ff4fb7353c1fbec9f3207a498b9543894c949b8cd37b_ppc64le"
+          ]
+        }
+      ],
+      "ids": [
+        {
+          "system_name": "Red Hat Bugzilla ID",
+          "text": "2312579"
+        }
+      ],
+      "notes": [
+        {
+          "category": "description",
+          "text": "A flaw was found in npm-serialize-javascript. The vulnerability occurs because the serialize-javascript module does not properly sanitize certain inputs, such as regex or other JavaScript object types, allowing an attacker to inject malicious code. This code could be executed when deserialized by a web browser, causing Cross-site scripting (XSS) attacks. This issue is critical in environments where serialized data is sent to web clients, potentially compromising the security of the website or web application using this package.",
+          "title": "Vulnerability description"
+        },
+        {
+          "category": "summary",
+          "text": "npm-serialize-javascript: Cross-site Scripting (XSS) in serialize-javascript",
+          "title": "Vulnerability summary"
+        },
+        {
+          "category": "general",
+          "text": "The CVSS score(s) listed for this vulnerability do not reflect the associated product's status, and are included for informational purposes to better understand the severity of this vulnerability.",
+          "title": "CVSS score applicability"
+        }
+      ],
+      "product_status": {
+        "known_not_affected": [
+          "Red Hat OpenShift Pipelines 1.17:registry.redhat.io/openshift-pipelines/pipelines-chains-controller-rhel8@sha256:101ecb47e3f0b40279d1aec3a78b5d7f8be96b24239336c51a9565fde0532eda_arm64",
+          "Red Hat OpenShift Pipelines 1.17:registry.redhat.io/openshift-pipelines/pipelines-chains-controller-rhel8@sha256:1f5d9be6bbd83415f10cb8921ad43c952c71c13e754b5852e0aefd4bb4d69d4d_s390x",
+          "Red Hat OpenShift Pipelines 1.17:registry.redhat.io/openshift-pipelines/pipelines-chains-controller-rhel8@sha256:3bc62443688ad0965d39ff4fb7353c1fbec9f3207a498b9543894c949b8cd37b_ppc64le"
+        ]
+      },
+      "references": [
+        {
+          "category": "self",
+          "summary": "Canonical URL",
+          "url": "https://access.redhat.com/security/cve/CVE-2024-11831"
+        },
+        {
+          "category": "external",
+          "summary": "RHBZ#2312579",
+          "url": "https://bugzilla.redhat.com/show_bug.cgi?id=2312579"
+        },
+        {
+          "category": "external",
+          "summary": "https://www.cve.org/CVERecord?id=CVE-2024-11831",
+          "url": "https://www.cve.org/CVERecord?id=CVE-2024-11831"
+        },
+        {
+          "category": "external",
+          "summary": "https://nvd.nist.gov/vuln/detail/CVE-2024-11831",
+          "url": "https://nvd.nist.gov/vuln/detail/CVE-2024-11831"
+        },
+        {
+          "category": "external",
+          "summary": "https://github.com/yahoo/serialize-javascript/commit/f27d65d3de42affe2aac14607066c293891cec4e",
+          "url": "https://github.com/yahoo/serialize-javascript/commit/f27d65d3de42affe2aac14607066c293891cec4e"
+        },
+        {
+          "category": "external",
+          "summary": "https://github.com/yahoo/serialize-javascript/pull/173",
+          "url": "https://github.com/yahoo/serialize-javascript/pull/173"
+        }
+      ],
+      "release_date": "2024-09-16T00:00:00+00:00",
+      "remediations": [
+        {
+          "category": "workaround",
+          "details": "Mitigation for this issue is either not available or the currently available options do not meet the Red Hat Product Security criteria comprising ease of use and deployment, applicability to widespread installation base or stability.",
+          "product_ids": [
+            "Red Hat OpenShift Pipelines 1.17:registry.redhat.io/openshift-pipelines/pipelines-chains-controller-rhel8@sha256:101ecb47e3f0b40279d1aec3a78b5d7f8be96b24239336c51a9565fde0532eda_arm64",
+            "Red Hat OpenShift Pipelines 1.17:registry.redhat.io/openshift-pipelines/pipelines-chains-controller-rhel8@sha256:1f5d9be6bbd83415f10cb8921ad43c952c71c13e754b5852e0aefd4bb4d69d4d_s390x",
+            "Red Hat OpenShift Pipelines 1.17:registry.redhat.io/openshift-pipelines/pipelines-chains-controller-rhel8@sha256:3bc62443688ad0965d39ff4fb7353c1fbec9f3207a498b9543894c949b8cd37b_ppc64le"
+          ]
+        }
+      ],
+      "scores": [
+        {
+          "cvss_v3": {
+            "attackComplexity": "LOW",
+            "attackVector": "NETWORK",
+            "availabilityImpact": "NONE",
+            "baseScore": 5.4,
+            "baseSeverity": "MEDIUM",
+            "confidentialityImpact": "LOW",
+            "integrityImpact": "LOW",
+            "privilegesRequired": "LOW",
+            "scope": "CHANGED",
+            "userInteraction": "REQUIRED",
+            "vectorString": "CVSS:3.1/AV:N/AC:L/PR:L/UI:R/S:C/C:L/I:L/A:N",
+            "version": "3.1"
+          },
+          "products": [
+            "Red Hat OpenShift Pipelines 1.17:registry.redhat.io/openshift-pipelines/pipelines-chains-controller-rhel8@sha256:101ecb47e3f0b40279d1aec3a78b5d7f8be96b24239336c51a9565fde0532eda_arm64",
+            "Red Hat OpenShift Pipelines 1.17:registry.redhat.io/openshift-pipelines/pipelines-chains-controller-rhel8@sha256:1f5d9be6bbd83415f10cb8921ad43c952c71c13e754b5852e0aefd4bb4d69d4d_s390x",
+            "Red Hat OpenShift Pipelines 1.17:registry.redhat.io/openshift-pipelines/pipelines-chains-controller-rhel8@sha256:3bc62443688ad0965d39ff4fb7353c1fbec9f3207a498b9543894c949b8cd37b_ppc64le"
+          ]
+        }
+      ],
+      "threats": [
+        {
+          "category": "impact",
+          "details": "Moderate"
+        }
+      ],
+      "title": "npm-serialize-javascript: Cross-site Scripting (XSS) in serialize-javascript"
+    },
+    {
+      "cve": "CVE-2024-21536",
+      "cwe": {
+        "id": "CWE-400",
+        "name": "Uncontrolled Resource Consumption"
+      },
+      "discovery_date": "2024-10-19T06:00:36.846953+00:00",
+      "flags": [
+        {
+          "label": "vulnerable_code_not_present",
+          "product_ids": [
+            "Red Hat OpenShift Pipelines 1.17:registry.redhat.io/openshift-pipelines/pipelines-chains-controller-rhel8@sha256:101ecb47e3f0b40279d1aec3a78b5d7f8be96b24239336c51a9565fde0532eda_arm64",
+            "Red Hat OpenShift Pipelines 1.17:registry.redhat.io/openshift-pipelines/pipelines-chains-controller-rhel8@sha256:1f5d9be6bbd83415f10cb8921ad43c952c71c13e754b5852e0aefd4bb4d69d4d_s390x",
+            "Red Hat OpenShift Pipelines 1.17:registry.redhat.io/openshift-pipelines/pipelines-chains-controller-rhel8@sha256:3bc62443688ad0965d39ff4fb7353c1fbec9f3207a498b9543894c949b8cd37b_ppc64le"
+          ]
+        }
+      ],
+      "ids": [
+        {
+          "system_name": "Red Hat Bugzilla ID",
+          "text": "2319884"
+        }
+      ],
+      "notes": [
+        {
+          "category": "description",
+          "text": "A flaw was found in the http-proxy-middleware package. Affected versions of this package are vulnerable to denial of service (DoS) due to an UnhandledPromiseRejection error thrown by micromatch. This flaw allows an attacker to kill the Node.js process and crash the server by requesting certain paths.",
+          "title": "Vulnerability description"
+        },
+        {
+          "category": "summary",
+          "text": "http-proxy-middleware: http-proxy-middleware: Denial of Service via unhandled error during path matching",
+          "title": "Vulnerability summary"
+        },
+        {
+          "category": "other",
+          "text": "This vulnerability is rated with a Moderate impact for Red Hat products because an unauthenticated remote request can terminate the backend Node.js process, yet it does not compromise data confidentiality or system integrity. In typical Red Hat environments such as OpenShift container platforms and web consoles, orchestrators automatically restart crashed application pods, which limits the blast radius to transient service disruption. Furthermore, the flaw only causes service termination without enabling arbitrary code execution or privilege escalation.",
+          "title": "Statement"
+        },
+        {
+          "category": "general",
+          "text": "The CVSS score(s) listed for this vulnerability do not reflect the associated product's status, and are included for informational purposes to better understand the severity of this vulnerability.",
+          "title": "CVSS score applicability"
+        }
+      ],
+      "product_status": {
+        "known_not_affected": [
+          "Red Hat OpenShift Pipelines 1.17:registry.redhat.io/openshift-pipelines/pipelines-chains-controller-rhel8@sha256:101ecb47e3f0b40279d1aec3a78b5d7f8be96b24239336c51a9565fde0532eda_arm64",
+          "Red Hat OpenShift Pipelines 1.17:registry.redhat.io/openshift-pipelines/pipelines-chains-controller-rhel8@sha256:1f5d9be6bbd83415f10cb8921ad43c952c71c13e754b5852e0aefd4bb4d69d4d_s390x",
+          "Red Hat OpenShift Pipelines 1.17:registry.redhat.io/openshift-pipelines/pipelines-chains-controller-rhel8@sha256:3bc62443688ad0965d39ff4fb7353c1fbec9f3207a498b9543894c949b8cd37b_ppc64le"
+        ]
+      },
+      "references": [
+        {
+          "category": "self",
+          "summary": "Canonical URL",
+          "url": "https://access.redhat.com/security/cve/CVE-2024-21536"
+        },
+        {
+          "category": "external",
+          "summary": "RHBZ#2319884",
+          "url": "https://bugzilla.redhat.com/show_bug.cgi?id=2319884"
+        },
+        {
+          "category": "external",
+          "summary": "https://www.cve.org/CVERecord?id=CVE-2024-21536",
+          "url": "https://www.cve.org/CVERecord?id=CVE-2024-21536"
+        },
+        {
+          "category": "external",
+          "summary": "https://nvd.nist.gov/vuln/detail/CVE-2024-21536",
+          "url": "https://nvd.nist.gov/vuln/detail/CVE-2024-21536"
+        },
+        {
+          "category": "external",
+          "summary": "https://gist.github.com/mhassan1/28be67266d82a53708ed59ce5dc3c94a",
+          "url": "https://gist.github.com/mhassan1/28be67266d82a53708ed59ce5dc3c94a"
+        },
+        {
+          "category": "external",
+          "summary": "https://github.com/chimurai/http-proxy-middleware/commit/0b4274e8cc9e9a2c5a06f35fbf456ccfcebc55a5",
+          "url": "https://github.com/chimurai/http-proxy-middleware/commit/0b4274e8cc9e9a2c5a06f35fbf456ccfcebc55a5"
+        },
+        {
+          "category": "external",
+          "summary": "https://github.com/chimurai/http-proxy-middleware/commit/788b21e4aff38332d6319557d4a5b1b13b1f9a22",
+          "url": "https://github.com/chimurai/http-proxy-middleware/commit/788b21e4aff38332d6319557d4a5b1b13b1f9a22"
+        },
+        {
+          "category": "external",
+          "summary": "https://security.snyk.io/vuln/SNYK-JS-HTTPPROXYMIDDLEWARE-8229906",
+          "url": "https://security.snyk.io/vuln/SNYK-JS-HTTPPROXYMIDDLEWARE-8229906"
+        }
+      ],
+      "release_date": "2024-10-19T05:00:04.056000+00:00",
+      "remediations": [
+        {
+          "category": "workaround",
+          "details": "Red Hat Product Security does not have any mitigation recommendations at this time.",
+          "product_ids": [
+            "Red Hat OpenShift Pipelines 1.17:registry.redhat.io/openshift-pipelines/pipelines-chains-controller-rhel8@sha256:101ecb47e3f0b40279d1aec3a78b5d7f8be96b24239336c51a9565fde0532eda_arm64",
+            "Red Hat OpenShift Pipelines 1.17:registry.redhat.io/openshift-pipelines/pipelines-chains-controller-rhel8@sha256:1f5d9be6bbd83415f10cb8921ad43c952c71c13e754b5852e0aefd4bb4d69d4d_s390x",
+            "Red Hat OpenShift Pipelines 1.17:registry.redhat.io/openshift-pipelines/pipelines-chains-controller-rhel8@sha256:3bc62443688ad0965d39ff4fb7353c1fbec9f3207a498b9543894c949b8cd37b_ppc64le"
+          ]
+        }
+      ],
+      "scores": [
+        {
+          "cvss_v3": {
+            "attackComplexity": "LOW",
+            "attackVector": "NETWORK",
+            "availabilityImpact": "HIGH",
+            "baseScore": 7.5,
+            "baseSeverity": "HIGH",
+            "confidentialityImpact": "NONE",
+            "integrityImpact": "NONE",
+            "privilegesRequired": "NONE",
+            "scope": "UNCHANGED",
+            "userInteraction": "NONE",
+            "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+            "version": "3.1"
+          },
+          "products": [
+            "Red Hat OpenShift Pipelines 1.17:registry.redhat.io/openshift-pipelines/pipelines-chains-controller-rhel8@sha256:101ecb47e3f0b40279d1aec3a78b5d7f8be96b24239336c51a9565fde0532eda_arm64",
+            "Red Hat OpenShift Pipelines 1.17:registry.redhat.io/openshift-pipelines/pipelines-chains-controller-rhel8@sha256:1f5d9be6bbd83415f10cb8921ad43c952c71c13e754b5852e0aefd4bb4d69d4d_s390x",
+            "Red Hat OpenShift Pipelines 1.17:registry.redhat.io/openshift-pipelines/pipelines-chains-controller-rhel8@sha256:3bc62443688ad0965d39ff4fb7353c1fbec9f3207a498b9543894c949b8cd37b_ppc64le"
+          ]
+        }
+      ],
+      "threats": [
+        {
+          "category": "impact",
+          "details": "Moderate"
+        }
+      ],
+      "title": "http-proxy-middleware: http-proxy-middleware: Denial of Service via unhandled error during path matching"
+    },
+    {
+      "cve": "CVE-2024-48949",
+      "cwe": {
+        "id": "CWE-347",
+        "name": "Improper Verification of Cryptographic Signature"
+      },
+      "discovery_date": "2024-10-10T01:00:37.956974+00:00",
+      "flags": [
+        {
+          "label": "vulnerable_code_not_present",
+          "product_ids": [
+            "Red Hat OpenShift Pipelines 1.17:registry.redhat.io/openshift-pipelines/pipelines-chains-controller-rhel8@sha256:101ecb47e3f0b40279d1aec3a78b5d7f8be96b24239336c51a9565fde0532eda_arm64",
+            "Red Hat OpenShift Pipelines 1.17:registry.redhat.io/openshift-pipelines/pipelines-chains-controller-rhel8@sha256:1f5d9be6bbd83415f10cb8921ad43c952c71c13e754b5852e0aefd4bb4d69d4d_s390x",
+            "Red Hat OpenShift Pipelines 1.17:registry.redhat.io/openshift-pipelines/pipelines-chains-controller-rhel8@sha256:3bc62443688ad0965d39ff4fb7353c1fbec9f3207a498b9543894c949b8cd37b_ppc64le"
+          ]
+        }
+      ],
+      "ids": [
+        {
+          "system_name": "Red Hat Bugzilla ID",
+          "text": "2317724"
+        }
+      ],
+      "notes": [
+        {
+          "category": "description",
+          "text": "A flaw was found in the Elliptic package. This vulnerability allows attackers to bypass EDDSA signature validation via improper handling of signature values where the S() component of the signature is not properly checked for being non-negative or smaller than the curve order.",
+          "title": "Vulnerability description"
+        },
+        {
+          "category": "summary",
+          "text": "elliptic: Missing Validation in Elliptic's EDDSA Signature Verification",
+          "title": "Vulnerability summary"
+        },
+        {
+          "category": "other",
+          "text": "Thunderbird is not supported in Red Hat Enterprise Linux 7 ELS.",
+          "title": "Statement"
+        },
+        {
+          "category": "general",
+          "text": "The CVSS score(s) listed for this vulnerability do not reflect the associated product's status, and are included for informational purposes to better understand the severity of this vulnerability.",
+          "title": "CVSS score applicability"
+        }
+      ],
+      "product_status": {
+        "known_not_affected": [
+          "Red Hat OpenShift Pipelines 1.17:registry.redhat.io/openshift-pipelines/pipelines-chains-controller-rhel8@sha256:101ecb47e3f0b40279d1aec3a78b5d7f8be96b24239336c51a9565fde0532eda_arm64",
+          "Red Hat OpenShift Pipelines 1.17:registry.redhat.io/openshift-pipelines/pipelines-chains-controller-rhel8@sha256:1f5d9be6bbd83415f10cb8921ad43c952c71c13e754b5852e0aefd4bb4d69d4d_s390x",
+          "Red Hat OpenShift Pipelines 1.17:registry.redhat.io/openshift-pipelines/pipelines-chains-controller-rhel8@sha256:3bc62443688ad0965d39ff4fb7353c1fbec9f3207a498b9543894c949b8cd37b_ppc64le"
+        ]
+      },
+      "references": [
+        {
+          "category": "self",
+          "summary": "Canonical URL",
+          "url": "https://access.redhat.com/security/cve/CVE-2024-48949"
+        },
+        {
+          "category": "external",
+          "summary": "RHBZ#2317724",
+          "url": "https://bugzilla.redhat.com/show_bug.cgi?id=2317724"
+        },
+        {
+          "category": "external",
+          "summary": "https://www.cve.org/CVERecord?id=CVE-2024-48949",
+          "url": "https://www.cve.org/CVERecord?id=CVE-2024-48949"
+        },
+        {
+          "category": "external",
+          "summary": "https://nvd.nist.gov/vuln/detail/CVE-2024-48949",
+          "url": "https://nvd.nist.gov/vuln/detail/CVE-2024-48949"
+        },
+        {
+          "category": "external",
+          "summary": "https://github.com/indutny/elliptic/commit/7ac5360118f74eb02da73bdf9f24fd0c72ff5281",
+          "url": "https://github.com/indutny/elliptic/commit/7ac5360118f74eb02da73bdf9f24fd0c72ff5281"
+        },
+        {
+          "category": "external",
+          "summary": "https://github.com/indutny/elliptic/compare/v6.5.5...v6.5.6",
+          "url": "https://github.com/indutny/elliptic/compare/v6.5.5...v6.5.6"
+        }
+      ],
+      "release_date": "2024-10-10T00:00:00+00:00",
+      "remediations": [
+        {
+          "category": "workaround",
+          "details": "Mitigation for this issue is either not available or the currently available options do not meet the Red Hat Product Security criteria comprising ease of use and deployment, applicability to widespread installation base or stability.",
+          "product_ids": [
+            "Red Hat OpenShift Pipelines 1.17:registry.redhat.io/openshift-pipelines/pipelines-chains-controller-rhel8@sha256:101ecb47e3f0b40279d1aec3a78b5d7f8be96b24239336c51a9565fde0532eda_arm64",
+            "Red Hat OpenShift Pipelines 1.17:registry.redhat.io/openshift-pipelines/pipelines-chains-controller-rhel8@sha256:1f5d9be6bbd83415f10cb8921ad43c952c71c13e754b5852e0aefd4bb4d69d4d_s390x",
+            "Red Hat OpenShift Pipelines 1.17:registry.redhat.io/openshift-pipelines/pipelines-chains-controller-rhel8@sha256:3bc62443688ad0965d39ff4fb7353c1fbec9f3207a498b9543894c949b8cd37b_ppc64le"
+          ]
+        }
+      ],
+      "scores": [
+        {
+          "cvss_v3": {
+            "attackComplexity": "LOW",
+            "attackVector": "NETWORK",
+            "availabilityImpact": "NONE",
+            "baseScore": 8.2,
+            "baseSeverity": "HIGH",
+            "confidentialityImpact": "HIGH",
+            "integrityImpact": "LOW",
+            "privilegesRequired": "NONE",
+            "scope": "UNCHANGED",
+            "userInteraction": "NONE",
+            "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:L/A:N",
+            "version": "3.1"
+          },
+          "products": [
+            "Red Hat OpenShift Pipelines 1.17:registry.redhat.io/openshift-pipelines/pipelines-chains-controller-rhel8@sha256:101ecb47e3f0b40279d1aec3a78b5d7f8be96b24239336c51a9565fde0532eda_arm64",
+            "Red Hat OpenShift Pipelines 1.17:registry.redhat.io/openshift-pipelines/pipelines-chains-controller-rhel8@sha256:1f5d9be6bbd83415f10cb8921ad43c952c71c13e754b5852e0aefd4bb4d69d4d_s390x",
+            "Red Hat OpenShift Pipelines 1.17:registry.redhat.io/openshift-pipelines/pipelines-chains-controller-rhel8@sha256:3bc62443688ad0965d39ff4fb7353c1fbec9f3207a498b9543894c949b8cd37b_ppc64le"
+          ]
+        }
+      ],
+      "threats": [
+        {
+          "category": "impact",
+          "details": "Important"
+        }
+      ],
+      "title": "elliptic: Missing Validation in Elliptic's EDDSA Signature Verification"
+    }
+  ]
+}

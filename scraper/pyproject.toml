@@ -24,6 +24,12 @@ dependencies = [
 dev = [
     "pytest>=8",
 ]
+# Local-only. Deliberately NOT added to the pip install line in
+# .github/workflows/scrape.yml: only scraper/backfill_vex.py imports it, to
+# stream Red Hat's weekly VEX .tar.zst archive. The hourly job never does.
+backfill = [
+    "zstandard>=0.22",
+]
 
 [tool.setuptools.packages.find]
 where = ["."]
