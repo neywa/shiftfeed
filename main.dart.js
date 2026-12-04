@@ -100726,7 +100726,7 @@ if(q!=null){A.cw().$1("[About] PackageInfo.fromPlatform failed: "+A.j(q))
 return B.az}q=b.b
 s=q==null?r:q.c
 if(s==null)return A.a0(" ",r,r,r,r,r,this.a.c,r,r)
-return A.a0("v"+B.c.gZ(s.split("+"))+" \xb7 Taint Toleration",r,r,r,r,r,this.a.c,r,r)},
+return A.a0("v"+B.c.gZ(s.split("+"))+" \xb7 Uncordon Upgrade",r,r,r,r,r,this.a.c,r,r)},
 $S:639}
 A.Jo.prototype={
 ag(){return new A.a05()}}
