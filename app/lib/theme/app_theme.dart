@@ -42,6 +42,15 @@ Color textSecondaryOf(BuildContext context) =>
 Color textMutedOf(BuildContext context) =>
     isDark(context) ? kTextMuted : kLightTextMuted;
 
+/// Link text on [surfaceOf]: the CVE detail's advisory links and its
+/// "Show more". [kRed] fails as text there, at 3.84:1 on the dark surface
+/// and 4.16:1 on the light one, so links get a per-theme red. Measured:
+/// #FF6B6B on #1A1A1A is 6.27:1, #C62828 on #F5F5F5 is 5.16:1.
+/// `test/link_color_test.dart` pins both at >= 4.5.
+const kLinkDark = Color(0xFFFF6B6B);
+const kLinkLight = Color(0xFFC62828);
+Color linkOf(BuildContext context) => isDark(context) ? kLinkDark : kLinkLight;
+
 /// Luminance above which text on an accent fill must be black, not white.
 ///
 /// **This is 0.40 and not the conventional 0.5 on purpose.** The severity

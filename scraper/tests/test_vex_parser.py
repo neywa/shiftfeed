@@ -7,13 +7,18 @@ values below were read from the JSON, not produced by the parser.
 import copy
 import json
 import logging
+import re
+import typing
 from datetime import date, datetime, timezone
 from pathlib import Path
 
 import pytest
 
 from scraper.sources.cve_severity import SEVERITY_TOPICS
+from scraper.sources.vex.products import PRODUCT_LABELS
 from scraper.sources.vex.parser import (
+    PRODUCT_COMPONENT,
+    Rollup,
     RED_HAT_SEVERITIES,
     StreamStatus,
     VexParseError,
@@ -539,3 +544,142 @@ def test_stream_label_on_parsed_fixtures():
         if s.product == "multicluster_engine"
     )
     assert stream_label(mce) == "Multicluster Engine"
+
+
+# ------------------------------------------------------- Dart contracts
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+_DART_FIX_STATUS = _REPO_ROOT / "app" / "lib" / "models" / "cve_fix_status.dart"
+_DART_CVE_RECORD = _REPO_ROOT / "app" / "lib" / "models" / "cve_record.dart"
+_PHASE9_SQL = _REPO_ROOT / "app" / "lib" / "sql" / "phase9_cve_vex.sql"
+
+
+class TestDartFixStatusContract:
+    """Pins rollup()'s wire words against the app's CveFixStatus.
+
+    rollup() writes cve_records.fix_status; CveFixStatus.fromWire reads it.
+    app/ and scraper/ never import from each other, so this parses the Dart
+    source text, the same technique as test_cve_severity.py::TestDartContract.
+    If the parser breaks, fix it: deleting it retires the only check.
+    """
+
+    def _dart_source(self) -> str:
+        return _DART_FIX_STATUS.read_text()
+
+    def _dart_from_wire_words(self) -> set[str]:
+        body = self._dart_source().split("static CveFixStatus? fromWire(")[1]
+        body = body.split("String get wire")[0]
+        return set(re.findall(r"^\s*case '([a-z_]+)':$", body, re.MULTILINE))
+
+    def _dart_wire_getter_words(self) -> set[str]:
+        body = self._dart_source().split("String get wire")[1]
+        body = body.split("};")[0]
+        return set(
+            re.findall(r"CveFixStatus\.[a-z]+ => '([a-z_]+)',", body)
+        )
+
+    def _rollup_outputs(self) -> set[str]:
+        return {
+            rollup([]),
+            rollup([_stream("fixed")]),
+            rollup([_stream("fixed"), _stream("affected", stream="4.17")]),
+        }
+
+    def _sql_check_words(self) -> set[str]:
+        match = re.search(
+            r"fix_status\s+text not null check \(fix_status in \(([^)]*)\)\)",
+            _PHASE9_SQL.read_text(),
+        )
+        assert match, f"fix_status check constraint not found in {_PHASE9_SQL}"
+        return set(re.findall(r"'([a-z_]+)'", match.group(1)))
+
+    def test_dart_source_is_parseable(self):
+        assert len(self._dart_from_wire_words()) == 3, (
+            "could not parse the three case lines of CveFixStatus.fromWire in "
+            f"{_DART_FIX_STATUS}: fix the parser, don't delete the test"
+        )
+        assert len(self._dart_wire_getter_words()) == 3, (
+            f"could not parse CveFixStatus.wire in {_DART_FIX_STATUS}"
+        )
+
+    def test_dart_parse_and_wire_agree(self):
+        assert self._dart_from_wire_words() == self._dart_wire_getter_words()
+
+    def test_rollup_type_matches_what_rollup_returns(self):
+        assert set(typing.get_args(Rollup)) == self._rollup_outputs()
+
+    def test_python_and_dart_agree(self):
+        python = set(typing.get_args(Rollup))
+        dart = self._dart_from_wire_words()
+        assert python == dart, (
+            "rollup() and CveFixStatus.fromWire have drifted. They are a "
+            "paired contract: a word the app doesn't know renders as no fix "
+            f"status at all. python={sorted(python)} dart={sorted(dart)}"
+        )
+
+    def test_sql_check_constraint_agrees(self):
+        assert self._sql_check_words() == set(typing.get_args(Rollup))
+
+
+class TestDartProductLabelsContract:
+    """Pins kCveProductLabels (cve_record.dart) to PRODUCT_LABELS.
+
+    cve_product_status.product holds the CPE token; the app maps it to a
+    label with its own copy of this table. A missing token shows the raw
+    token, and a differing label disagrees with cve_records.products, which
+    the scraper fills from PRODUCT_LABELS.
+    """
+
+    def _parse_dart_labels(self) -> dict[str, str]:
+        src = _DART_CVE_RECORD.read_text()
+        body = src.split("const Map<String, String> kCveProductLabels = {")[1]
+        body = body.split("\n};")[0]
+        return dict(
+            re.findall(r"^\s*'([a-z0-9_]+)': '([^']*)',$", body, re.MULTILINE)
+        )
+
+    def test_dart_source_is_parseable(self):
+        parsed = self._parse_dart_labels()
+        assert len(parsed) >= len(PRODUCT_LABELS) // 2, (
+            f"could not parse kCveProductLabels from {_DART_CVE_RECORD}: "
+            "fix the parser, don't delete the test"
+        )
+
+    def test_labels_match_product_labels(self):
+        assert self._parse_dart_labels() == PRODUCT_LABELS, (
+            "kCveProductLabels (app/lib/models/cve_record.dart) and "
+            "PRODUCT_LABELS (scraper/sources/vex/products.py) have drifted; "
+            "update both together."
+        )
+
+
+class TestDartWholeProductContract:
+    """Pins kWholeProductComponent (cve_record.dart) to PRODUCT_COMPONENT.
+
+    The parser writes PRODUCT_COMPONENT as the component of a whole-product
+    status. The app hides it from row summaries and component search, and
+    shows it as "Entire product" in the detail, by comparing against its own
+    copy. If they drift, the raw marker leaks into the UI and nothing errors.
+    Same source-text technique as the other Dart contract tests here.
+    """
+
+    _RE = re.compile(
+        r"^const String kWholeProductComponent = '([^']*)';$", re.MULTILINE
+    )
+
+    def _dart_marker(self) -> str | None:
+        found = self._RE.findall(_DART_CVE_RECORD.read_text())
+        return found[0] if len(found) == 1 else None
+
+    def test_dart_source_is_parseable(self):
+        assert self._dart_marker() is not None, (
+            f"could not parse exactly one kWholeProductComponent from "
+            f"{_DART_CVE_RECORD}"
+        )
+
+    def test_marker_matches_parser(self):
+        assert self._dart_marker() == PRODUCT_COMPONENT, (
+            "kWholeProductComponent (app/lib/models/cve_record.dart) and "
+            "PRODUCT_COMPONENT (scraper/sources/vex/parser.py) have drifted; "
+            "update both together."
+        )

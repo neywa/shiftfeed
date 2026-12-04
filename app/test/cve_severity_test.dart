@@ -44,6 +44,53 @@ void main() {
     });
   });
 
+  group('CveSeverity.wordsFor', () {
+    // Literal on purpose: every raw word from both vocabularies. If
+    // fromWord gains a word, the scraper's TestDartContract (which pins
+    // fromWord at six words) fails first.
+    const allWords = [
+      'critical',
+      'important', // Red Hat
+      'high', // NVD
+      'moderate', // Red Hat
+      'medium', // NVD
+      'low',
+    ];
+
+    test('is the exact inverse of fromWord over all six words', () {
+      for (final bucket in CveSeverity.values) {
+        final expected =
+            allWords.where((w) => CveSeverity.fromWord(w) == bucket).toSet();
+        expect(CveSeverity.wordsFor(bucket).toSet(), expected,
+            reason: bucket.name);
+        expect(CveSeverity.wordsFor(bucket).length, expected.length,
+            reason: '${bucket.name} lists a word twice');
+      }
+      final union = {
+        for (final b in CveSeverity.values) ...CveSeverity.wordsFor(b),
+      };
+      expect(union, allWords.toSet());
+    });
+
+    test('HIGH includes Red Hat important, not just NVD high', () {
+      // Red Hat's words carry ~93% of the traffic (CLAUDE.md "Tag
+      // conventions"). A HIGH filter sending only 'high' looks right and
+      // silently empties most of the bucket.
+      expect(CveSeverity.wordsFor(CveSeverity.high),
+          unorderedEquals(['important', 'high']));
+    });
+
+    test('MEDIUM includes Red Hat moderate, not just NVD medium', () {
+      expect(CveSeverity.wordsFor(CveSeverity.medium),
+          unorderedEquals(['moderate', 'medium']));
+    });
+
+    test('critical and low are shared words', () {
+      expect(CveSeverity.wordsFor(CveSeverity.critical), ['critical']);
+      expect(CveSeverity.wordsFor(CveSeverity.low), ['low']);
+    });
+  });
+
   group('CveSeverity badge styling', () {
     test('every display bucket has a distinct styled color', () {
       // The regression this guards: a bucket with no case in the switch
@@ -104,54 +151,6 @@ void main() {
 
     test('returns null for an empty tag list', () {
       expect(CveSeverity.fromTags(const []), isNull);
-    });
-  });
-
-  group('cvssFromTags', () {
-    test('parses the cvss:X.X contract', () {
-      expect(cvssFromTags(['cve', 'cvss:8.1', 'important']), 8.1);
-    });
-
-    test('parses an integer-valued score', () {
-      expect(cvssFromTags(['cvss:10']), 10.0);
-    });
-
-    test('returns null when unscored', () {
-      expect(cvssFromTags(['cve', 'security']), isNull);
-    });
-
-    test('is deterministic if the one-tag invariant is ever violated', () {
-      // The scraper promises exactly one cvss: tag per article, enforced
-      // write-side. alert_rule_matcher.py iterates a SET and keeps the
-      // last it sees, so a second tag makes ITS score vary run to run. We
-      // take the max instead: same answer every render, regardless.
-      expect(cvssFromTags(['cvss:4.3', 'cvss:9.8']), 9.8);
-      expect(cvssFromTags(['cvss:9.8', 'cvss:4.3']), 9.8);
-    });
-
-    test('ignores a malformed score rather than throwing', () {
-      expect(cvssFromTags(['cvss:none']), isNull);
-      expect(cvssFromTags(['cvss:none', 'cvss:7.5']), 7.5);
-    });
-  });
-
-  group('cveIdsFromTags', () {
-    test('extracts and uppercases every CVE id', () {
-      expect(
-        cveIdsFromTags(['cve', 'CVE-2026-25679', 'cve-2026-1', 'security']),
-        ['CVE-2026-25679', 'CVE-2026-1'],
-      );
-    });
-
-    test('does not mistake the bare cve marker tag for an id', () {
-      expect(cveIdsFromTags(['cve', 'security']), isEmpty);
-    });
-
-    test('de-duplicates', () {
-      expect(
-        cveIdsFromTags(['CVE-2026-1', 'cve-2026-1']),
-        ['CVE-2026-1'],
-      );
     });
   });
 }

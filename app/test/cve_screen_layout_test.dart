@@ -1,0 +1,192 @@
+// Layout selection: list + pushed detail below 900dp, master-detail at or
+// above it. Pinned at the phone's 384dp and a 1280dp desktop window.
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shiftfeed/models/cve_record.dart';
+import 'package:shiftfeed/repositories/cve_repository.dart';
+import 'package:shiftfeed/screens/cve_screen.dart';
+import 'package:shiftfeed/widgets/cve_detail_view.dart';
+import 'package:shiftfeed/widgets/cve_filter_panel.dart';
+import 'package:shiftfeed/widgets/cve_record_row.dart';
+import 'package:shiftfeed/widgets/filter_pill.dart';
+
+import 'cve_test_support.dart';
+
+class _PushCounter extends NavigatorObserver {
+  int pushes = 0;
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) => pushes++;
+}
+
+FakeCveRepository _repo() => FakeCveRepository(
+  pageFor: (_) => [record('CVE-2026-1'), record('CVE-2026-2')],
+  detail: CveDetail(
+    record: record('CVE-2026-1'),
+    streams: const [
+      CveStreamStatus(
+        cveId: 'CVE-2026-1',
+        family: 'OpenShift Container Platform',
+        product: 'openshift',
+        stream: '4.16',
+        status: CveStreamState.affected,
+      ),
+    ],
+    advisories: const {},
+  ),
+);
+
+void main() {
+  // isTab: false is the desktop sidebar's pushed route and the plain
+  // screen; the tab case differs only in its app bar.
+  {
+    testWidgets('384dp: list only; a tap pushes the detail route', (
+      tester,
+    ) async {
+      final pushes = _PushCounter();
+      setSurface(tester, 384);
+      await tester.pumpWidget(
+        host(CveScreen(repository: _repo()), observers: [pushes]),
+      );
+      await tester.pumpAndSettle();
+      final before = pushes.pushes;
+
+      expect(find.byType(CveDetailView), findsNothing);
+      expect(find.text('Select a CVE'), findsNothing);
+      expect(find.byKey(const ValueKey('cve-filters-button')), findsOneWidget);
+      expect(find.byKey(const ValueKey('cve-inline-filters')), findsNothing);
+
+      await tester.tap(find.byType(CveRecordRow).first);
+      await tester.pumpAndSettle();
+      expect(pushes.pushes, before + 1);
+      expect(find.byType(CveDetailView), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('1280dp: master-detail; a tap fills the pane, no route', (
+      tester,
+    ) async {
+      final pushes = _PushCounter();
+      setSurface(tester, 1280, heightDp: 800);
+      await tester.pumpWidget(
+        host(CveScreen(repository: _repo()), observers: [pushes]),
+      );
+      await tester.pumpAndSettle();
+      final before = pushes.pushes;
+
+      expect(find.text('Select a CVE'), findsOneWidget);
+      expect(find.byKey(const ValueKey('cve-filters-button')), findsNothing);
+      expect(find.byType(CveFilterPanel), findsOneWidget);
+
+      await tester.tap(find.byType(CveRecordRow).first);
+      await tester.pumpAndSettle();
+      expect(pushes.pushes, before, reason: 'desktop must not push a route');
+      expect(find.text('Select a CVE'), findsNothing);
+      expect(find.byType(CveDetailView), findsOneWidget);
+
+      // The selected row is highlighted.
+      final rows = tester.widgetList<CveRecordRow>(find.byType(CveRecordRow));
+      expect(rows.map((r) => r.selected), [true, false]);
+
+      // Selecting another row swaps the pane in place.
+      await tester.tap(find.byType(CveRecordRow).last);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<CveDetailView>(find.byType(CveDetailView)).cveId,
+        'CVE-2026-2',
+      );
+      expect(pushes.pushes, before);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('899dp is still mobile, 900dp is desktop', (tester) async {
+    setSurface(tester, 899);
+    await tester.pumpWidget(host(CveScreen(repository: _repo())));
+    await tester.pumpAndSettle();
+    expect(find.text('Select a CVE'), findsNothing);
+
+    setSurface(tester, 900);
+    await tester.pumpWidget(host(CveScreen(repository: _repo())));
+    await tester.pumpAndSettle();
+    expect(find.text('Select a CVE'), findsOneWidget);
+    expect(kCveDesktopBreakpoint, 900);
+  });
+
+  group('desktop filters', () {
+    testWidgets('the first row does not move when facets load', (tester) async {
+      final facets = Completer<List<CveFacet>>();
+      final repo = FakeCveRepository(
+        pageFor: (_) => [record('CVE-2026-1')],
+        familiesCompleter: facets,
+      );
+      setSurface(tester, 1280, heightDp: 900);
+      await tester.pumpWidget(host(CveScreen(repository: repo)));
+      await tester.pumpAndSettle();
+      final before = tester.getRect(find.byType(CveRecordRow).first).top;
+
+      facets.complete(const [CveFacet('OpenShift Container Platform', 7289)]);
+      await tester.pumpAndSettle();
+      final after = tester.getRect(find.byType(CveRecordRow).first).top;
+      expect(after, before);
+      // ignore: avoid_print
+      print(
+        '1280dp controls top -> first row: '
+        '${before - tester.getRect(find.byKey(const ValueKey('cve-controls'))).top}dp',
+      );
+    });
+
+    testWidgets('More filters is collapsed by default and holds the rest', (
+      tester,
+    ) async {
+      setSurface(tester, 1280, heightDp: 900);
+      await tester.pumpWidget(host(CveScreen(repository: _repo())));
+      await tester.pumpAndSettle();
+
+      // Inline: sort, severity, fix status. Not: family, component, RHCOS.
+      expect(find.text('FIX STATUS'), findsOneWidget);
+      expect(find.text('PRODUCT FAMILY'), findsNothing);
+      expect(find.byType(SwitchListTile), findsNothing);
+      expect(find.text('MORE FILTERS'), findsOneWidget);
+
+      await tester.tap(find.text('MORE FILTERS'));
+      await tester.pumpAndSettle();
+      expect(find.text('PRODUCT FAMILY'), findsOneWidget);
+      expect(find.byType(SwitchListTile), findsOneWidget);
+      expect(find.text('FIX STATUS'), findsOneWidget, reason: 'not twice');
+
+      // The toggle counts the filters behind it, like the mobile button.
+      await tester.tap(find.text('OpenShift Container Platform  120'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(SwitchListTile));
+      await tester.pumpAndSettle();
+      expect(find.text('MORE FILTERS · 2'), findsOneWidget);
+
+      // Fix status is inline, so it doesn't count toward the toggle.
+      await tester.tap(find.text('FIXED').last);
+      await tester.pumpAndSettle();
+      expect(find.text('MORE FILTERS · 2'), findsOneWidget);
+    });
+
+    testWidgets('expanded while loading: one pill-high placeholder', (
+      tester,
+    ) async {
+      final repo = FakeCveRepository(
+        pageFor: (_) => [record('CVE-2026-1')],
+        familiesCompleter: Completer<List<CveFacet>>(),
+      );
+      setSurface(tester, 1280, heightDp: 900);
+      await tester.pumpWidget(host(CveScreen(repository: repo)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('MORE FILTERS'));
+      await tester.pump();
+      final placeholder = find.byKey(const ValueKey('cve-family-placeholder'));
+      expect(placeholder, findsOneWidget);
+      expect(
+        tester.getSize(placeholder).height,
+        FilterPill.heightOf(tester.element(placeholder)),
+      );
+    });
+  });
+}

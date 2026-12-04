@@ -80,12 +80,18 @@ class FilterPill extends StatelessWidget {
   /// chips that carry meaning (release green, severity red/amber/…).
   final Color? selectedColor;
 
+  /// Optional widget before the label — the CVE filter's fix-status dot.
+  /// Must be no taller than the label's line box, or the pill outgrows
+  /// [heightOf] (and with it every height pinned to it).
+  final Widget? leading;
+
   const FilterPill({
     super.key,
     required this.label,
     required this.selected,
     required this.onTap,
     this.selectedColor,
+    this.leading,
   });
 
   @override
@@ -107,18 +113,31 @@ class FilterPill extends StatelessWidget {
             horizontal: 14,
             vertical: verticalPadding,
           ),
-          child: Text(
-            label,
-            // Must stay in sync with [_labelStyle], which [heightOf]
-            // measures — only the color varies with selection.
-            style: _labelStyle.copyWith(
-              // Not a hardcoded white: the severity amber would render at
-              // 1.91:1 against it. See [kAccentLuminanceThreshold].
-              color: selected ? onAccent(activeColor) : textSecondaryOf(context),
+          child: _withLeading(
+            Text(
+              label,
+              // Must stay in sync with [_labelStyle], which [heightOf]
+              // measures — only the color varies with selection.
+              style: _labelStyle.copyWith(
+                // Not a hardcoded white: the severity amber would render at
+                // 1.91:1 against it. See [kAccentLuminanceThreshold].
+                color: selected
+                    ? onAccent(activeColor)
+                    : textSecondaryOf(context),
+              ),
             ),
           ),
         ),
       ),
+    );
+  }
+
+  Widget _withLeading(Widget text) {
+    final lead = leading;
+    if (lead == null) return text;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [lead, const SizedBox(width: 6), text],
     );
   }
 }

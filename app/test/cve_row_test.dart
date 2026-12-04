@@ -1,55 +1,67 @@
-// Widget tests for the CVE row's badge rendering.
+// Widget tests for the CVE row's severity badge.
 //
 // The gap these close: `article_card.dart` styles only critical/important/
 // moderate, so an NVD-sourced `high` or `medium` renders as a plain
 // SECURITY badge and the user can't see the severity at all. The CVE
-// screen must style all four normalized buckets.
+// screen's row must style all four buckets, from every raw word of both
+// vocabularies. Rewritten for CveRecordRow (was CveRow over articles): it
+// now pumps the real row instead of a stand-in container.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shiftfeed/models/cve_severity.dart';
+import 'package:shiftfeed/widgets/cve_record_row.dart';
+
+import 'cve_test_support.dart';
 
 void main() {
-  group('every normalized bucket renders a styled badge', () {
-    // Drives the same mapping the row widget uses. Building the real
-    // _CveRow needs an Article + a Navigator + google_fonts; the mapping
-    // is where the bug lives, so pin that directly.
+  group('every raw severity word renders its bucket badge on the row', () {
     for (final raw in [
       // Red Hat vocabulary
       'critical', 'important', 'moderate', 'low',
       // NVD vocabulary
       'high', 'medium',
     ]) {
-      testWidgets('"$raw" gets a severity badge, not a generic fallback',
-          (tester) async {
-        final severity = CveSeverity.fromWord(raw);
+      testWidgets('"$raw"', (tester) async {
+        final r = record('CVE-2026-1', severity: raw);
         expect(
-          severity,
+          r.severity,
           isNotNull,
-          reason: '"$raw" fell through to the unstyled generic badge',
+          reason: '"$raw" fell through to no badge',
         );
-
         await tester.pumpWidget(
-          MaterialApp(
-            home: Scaffold(
-              body: Center(
-                child: Container(
-                  color: severity!.color.withValues(alpha: 0.15),
-                  child: Text(severity.label),
-                ),
-              ),
+          host(
+            Scaffold(
+              body: CveRecordRow(record: r, onTap: () {}),
             ),
           ),
         );
-
-        expect(find.text(severity.label), findsOneWidget);
+        final badge = find.byType(CveSeverityBadge);
+        expect(badge, findsOneWidget);
+        expect(
+          find.descendant(of: badge, matching: find.text(r.severity!.label)),
+          findsOneWidget,
+        );
       });
     }
   });
 
-  testWidgets('the two vocabularies collapse to one badge per bucket',
-      (tester) async {
+  testWidgets('an unrated record shows no severity badge', (tester) async {
+    await tester.pumpWidget(
+      host(
+        Scaffold(
+          body: CveRecordRow(
+            record: record('CVE-2026-1', severity: null),
+            onTap: () {},
+          ),
+        ),
+      ),
+    );
+    expect(find.byType(CveSeverityBadge), findsNothing);
+  });
+
+  test('the two vocabularies collapse to one badge per bucket', () {
     // 'important' (Red Hat) and 'high' (NVD) must be indistinguishable
-    // once displayed — that's the whole point of the normalization.
+    // once displayed: that's the whole point of the normalization.
     expect(
       CveSeverity.fromWord('important')!.label,
       CveSeverity.fromWord('high')!.label,
