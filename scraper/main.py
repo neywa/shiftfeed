@@ -28,6 +28,7 @@ from scraper.sources.user_rss import (
     fetch_user_sources,
     update_source_error,
 )
+from scraper.sources.vex.sync import sync_vex
 from scraper.supabase_client import SupabaseClient
 
 
@@ -301,6 +302,14 @@ def main(dry_run_push: bool = False) -> None:
                 user_source.source_id,
                 "No articles fetched — check the feed URL",
             )
+
+    # VEX CVE catalogue (phase9 tables): no articles, no pushes. Its own
+    # guard, like the lifecycle sync: a failure here must never block the
+    # article upsert below, and its budget (12 min / 1.5 GB) bounds the delay.
+    try:
+        sync_vex(client.client)
+    except Exception as e:
+        print(f"VEX sync failed: {e}")
 
     print(f"RSS articles: {len(rss_articles)}")
     print(f"GitHub release articles: {len(github_articles)}")

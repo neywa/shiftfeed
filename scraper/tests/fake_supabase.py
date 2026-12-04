@@ -1,6 +1,6 @@
 """In-memory stand-in for the supabase client, enough for the VEX store.
 
-Supports ``table(t).select(cols).eq().in_().range().execute()``,
+Supports ``table(t).select(cols).eq().neq().in_().range().execute()``,
 ``upsert(rows, on_conflict=..., returning=...)`` and ``delete().eq()``, with
 the phase9 primary keys and the cve_product_status cascade. No network.
 """
@@ -15,6 +15,7 @@ PRIMARY_KEYS = {
     "cve_product_status": ("cve_id", "family", "product", "stream"),
     "rh_advisories": ("advisory_id",),
     "vex_sync_state": ("id",),
+    "vex_sync_failures": ("path",),
 }
 
 
@@ -47,6 +48,14 @@ class _Query:
 
     def eq(self, column, value):
         self.filters.append(lambda r: r.get(column) == value)
+        return self
+
+    def neq(self, column, value):
+        # PostgREST's array literal "{}" means an empty array
+        if value == "{}":
+            self.filters.append(lambda r: bool(r.get(column)))
+        else:
+            self.filters.append(lambda r: r.get(column) != value)
         return self
 
     def in_(self, column, values):

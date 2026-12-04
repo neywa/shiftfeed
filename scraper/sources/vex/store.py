@@ -40,7 +40,7 @@ from typing import Any
 from scraper.sources.vex.advisories import AdvisoryInfo
 from scraper.sources.vex.node_os import node_os_only
 from scraper.sources.vex.parser import RED_HAT_SEVERITIES, VexResult, rollup
-from scraper.sources.vex.products import PRODUCT_LABELS
+from scraper.sources.vex.products import FAMILY_CPE_PREFIXES, PRODUCT_LABELS
 
 _logger = logging.getLogger(__name__)
 
@@ -48,6 +48,7 @@ RECORDS = "cve_records"
 STREAMS = "cve_product_status"
 ADVISORIES = "rh_advisories"
 SYNC_STATE = "vex_sync_state"
+FAILURES = "vex_sync_failures"
 
 STREAM_KEY = ("cve_id", "family", "product", "stream")
 _STREAM_CONFLICT = ",".join(STREAM_KEY)
@@ -57,6 +58,14 @@ PAGE_SIZE = 1000  # PostgREST's default max rows per select
 _IN_CHUNK = 50  # ids per in_() filter (each CVE can have ~50 stream rows)
 
 PENDING_HASH = "pending"
+
+# CPE token -> family, e.g. "multicluster_engine" -> "Advanced Cluster
+# Management". Stored advisory versions are keyed by product only.
+PRODUCT_FAMILIES: dict[str, str] = {
+    prefix.split(":")[-2]: family
+    for family, prefixes in FAMILY_CPE_PREFIXES.items()
+    for prefix in prefixes
+}
 
 _CVE_ID_RE = re.compile(r"^CVE-[0-9]{4}-[0-9]+$")
 
@@ -287,10 +296,6 @@ def write_results(
     hashes = fetch_hashes(client) if stored_hashes is None else stored_hashes
     stamp = (now or datetime.now(timezone.utc)).isoformat()
 
-    def fail(cve_id: str) -> None:
-        counts.failed += 1
-        counts.failed_ids.append(cve_id)
-
     changed: list[tuple[Row, list[Row]]] = []
     for result in results:
         try:
@@ -305,8 +310,22 @@ def write_results(
             continue
         record["updated_at"] = stamp
         changed.append((record, streams))
+    _write_changed(client, changed, counts)
+    return counts
+
+
+def _write_changed(
+    client, changed: list[tuple[Row, list[Row]]], counts: WriteCounts
+) -> None:
+    """Steps 1-4 of the write protocol (module doc) for rows whose hash
+    differs from the stored one. Each record already carries its real
+    ``content_hash`` and ``updated_at``. Adds to ``counts`` in place."""
     if not changed:
-        return counts
+        return
+
+    def fail(cve_id: str) -> None:
+        counts.failed += 1
+        counts.failed_ids.append(cve_id)
 
     by_id = lambda row: row["cve_id"]  # noqa: E731
     bad: set[str] = set()
@@ -320,7 +339,7 @@ def write_results(
     # 2. stream rows of the records that landed
     stream_rows = [s for r, ss in changed if r["cve_id"] not in bad for s in ss]
     bad |= upsert_chunked(client, STREAMS, stream_rows, _STREAM_CONFLICT, by_id)
-    counts.stream_rows_written = sum(
+    counts.stream_rows_written += sum(
         1 for s in stream_rows if s["cve_id"] not in bad
     )
     # 3. stale stream rows
@@ -348,7 +367,6 @@ def write_results(
             fail(record["cve_id"])
         else:
             counts.written += 1
-    return counts
 
 
 def write_result(
@@ -502,3 +520,226 @@ def set_sync_state(
     if watermark is not None:
         row["changes_watermark"] = watermark.isoformat()
     _upsert(client, SYNC_STATE, [row], "id")
+
+
+def get_sync_state(client) -> Row | None:
+    rows = (
+        client.table(SYNC_STATE)
+        .select("id,changes_watermark,deletions_checked_at")
+        .eq("id", 1)
+        .execute()
+        .data
+        or []
+    )
+    return rows[0] if rows else None
+
+
+def update_sync_state(client, **fields: Any) -> None:
+    """Set only the given vex_sync_state columns; the others are kept."""
+    _upsert(client, SYNC_STATE, [{"id": 1, **fields}], "id")
+
+
+# ------------------------------------------------------------ sync helpers
+
+
+def load_failures(client) -> dict[str, Row]:
+    """{path: row} of the per-file retry ledger."""
+    return {
+        r["path"]: r
+        for r in _select_all(client, FAILURES, "path,attempts,last_error")
+    }
+
+
+def record_failure(
+    client, path: str, error: str, attempts: int, now: datetime | None = None
+) -> None:
+    """Write one failed attempt. ``first_failed_at`` is never sent, so the
+    column default set on insert survives every later attempt."""
+    _upsert(client, FAILURES, [{
+        "path": path,
+        "attempts": attempts,
+        "last_failed_at": (now or datetime.now(timezone.utc)).isoformat(),
+        "last_error": error[:500],
+    }], "path")
+
+
+def clear_failure(client, path: str) -> None:
+    client.table(FAILURES).delete(returning="minimal").eq(
+        "path", path
+    ).execute()
+
+
+def stored_cve(client, cve_id: str) -> Row | None:
+    """(cve_id, vex_modified) of a stored CVE, or None."""
+    rows = (
+        client.table(RECORDS)
+        .select("cve_id,vex_modified")
+        .eq("cve_id", cve_id)
+        .execute()
+        .data
+        or []
+    )
+    return rows[0] if rows else None
+
+
+def stored_vex_modified(client) -> dict[str, str]:
+    """{cve_id: vex_modified} for every stored record."""
+    return {
+        r["cve_id"]: r["vex_modified"]
+        for r in _select_all(client, RECORDS, "cve_id,vex_modified")
+    }
+
+
+def stream_advisory_refs(client) -> dict[str, set[str]]:
+    """{cve_id: advisory ids} over every stream row that names one."""
+    refs: dict[str, set[str]] = {}
+    rows = _select_all(
+        client, STREAMS, "cve_id,family,product,stream,advisories",
+        lambda q: q.neq("advisories", "{}"),
+    )
+    for row in rows:
+        if row.get("advisories"):
+            refs.setdefault(row["cve_id"], set()).update(row["advisories"])
+    return refs
+
+
+def load_advisory_infos(
+    client,
+) -> tuple[dict[str, AdvisoryInfo], dict[str, str | None]]:
+    """Stored advisories as ({id: AdvisoryInfo} for good rows,
+    {id: fetched_at} for error rows)."""
+    infos: dict[str, AdvisoryInfo] = {}
+    errors: dict[str, str | None] = {}
+    rows = _select_all(
+        client, ADVISORIES,
+        "advisory_id,title,release_date,versions,fetch_error,fetched_at",
+    )
+    for row in rows:
+        if row.get("fetch_error") or not row.get("release_date"):
+            errors[row["advisory_id"]] = row.get("fetched_at")
+            continue
+        versions: dict[tuple[str, str, str], list[str]] = {}
+        for product, streams in (row.get("versions") or {}).items():
+            family = PRODUCT_FAMILIES.get(product)
+            if family is None:
+                continue
+            for stream, found in streams.items():
+                versions[(family, product, stream)] = list(found)
+        infos[row["advisory_id"]] = AdvisoryInfo(
+            row["advisory_id"],
+            row.get("title") or "",
+            datetime.fromisoformat(row["release_date"]),
+            versions,
+        )
+    return infos, errors
+
+
+def write_advisory_errors(
+    client, errors: Mapping[str, str], now: datetime | None = None
+) -> WriteCounts:
+    """Error rows with a fresh ``fetched_at``, which is what the 7-day retry
+    backoff reads. Unlike ``upsert_advisories`` an unchanged error row is
+    rewritten (to move the stamp), but a stored good row is never touched."""
+    counts = WriteCounts()
+    if not errors:
+        return counts
+    good = {
+        r["advisory_id"]
+        for chunk in _chunks(sorted(errors), _IN_CHUNK)
+        for r in _select_all(
+            client, ADVISORIES, "advisory_id,fetch_error",
+            lambda q, ids=list(chunk): q.in_("advisory_id", ids),
+        )
+        if not r.get("fetch_error")
+    }
+    stamp = (now or datetime.now(timezone.utc)).isoformat()
+    todo = [
+        advisory_error_row(i, e) | {"fetched_at": stamp}
+        for i, e in sorted(errors.items())
+        if i not in good
+    ]
+    counts.skipped = len(errors) - len(todo)
+    failed = upsert_chunked(
+        client, ADVISORIES, todo, "advisory_id", lambda r: r["advisory_id"]
+    )
+    counts.failed = len(failed)
+    counts.failed_ids = sorted(failed)
+    counts.written = len(todo) - len(failed)
+    return counts
+
+
+_RECORD_COLUMNS = (
+    "cve_id", "title", "description", "severity", "cvss_score",
+    "cvss_vector", "cwe", "public_date", "vex_modified", "fix_status",
+    "first_fix_date", "last_fix_date", "families", "products", "components",
+    "node_os_only", "content_hash",
+)
+_STREAM_COLUMNS = (
+    "cve_id", "family", "product", "stream", "major_only", "status",
+    "components", "fixed_components", "advisories", "fixed_in", "fix_date",
+)
+
+
+def _as_written(record: Row) -> Row:
+    """A record read back from PostgREST, with its timestamps spelled the way
+    ``to_rows`` spells them (``.137+00:00`` comes back for ``.137000+00:00``),
+    so the recomputed hash matches what a fresh parse of the file gives."""
+    for column in ("public_date", "vex_modified"):
+        if record.get(column):
+            record[column] = datetime.fromisoformat(record[column]).isoformat()
+    return record
+
+
+def refresh_fixed_in(
+    client,
+    cve_ids: Iterable[str],
+    advisories_by_id: Mapping[str, AdvisoryInfo],
+    now: datetime | None = None,
+) -> WriteCounts:
+    """Recompute ``fixed_in`` of stored CVEs from their stream rows'
+    advisories (after new advisories landed), through the same pending-hash
+    protocol as ``write_results``. A CVE whose ``fixed_in`` comes out the
+    same is skipped, so this never rewrites a row for representation-only
+    differences between what PostgREST returns and what ``to_rows`` built."""
+    counts = WriteCounts()
+    ids = sorted(set(cve_ids))
+    if not ids:
+        return counts
+    stamp = (now or datetime.now(timezone.utc)).isoformat()
+    changed: list[tuple[Row, list[Row]]] = []
+    for chunk in _chunks(ids, _IN_CHUNK):
+        records = _select_all(
+            client, RECORDS, ",".join(_RECORD_COLUMNS),
+            lambda q, c=list(chunk): q.in_("cve_id", c),
+        )
+        streams = _select_all(
+            client, STREAMS, ",".join(_STREAM_COLUMNS),
+            lambda q, c=list(chunk): q.in_("cve_id", c),
+        )
+        by_cve: dict[str, list[Row]] = {}
+        for row in streams:
+            by_cve.setdefault(row["cve_id"], []).append(row)
+        for record in records:
+            rows = by_cve.get(record["cve_id"], [])
+            moved = False
+            new_rows: list[Row] = []
+            for row in rows:
+                key = (row["family"], row["product"], row["stream"])
+                fixed_in: set[str] = set()
+                for advisory_id in row.get("advisories") or ():
+                    info = advisories_by_id.get(advisory_id)
+                    if info is not None:
+                        fixed_in.update(info.versions.get(key, ()))
+                new = sorted(fixed_in, key=_version_key)
+                if new != list(row.get("fixed_in") or []):
+                    moved = True
+                new_rows.append(row | {"fixed_in": new})
+            if not moved:
+                counts.skipped += 1
+                continue
+            new_record = _as_written({k: record.get(k) for k in _RECORD_COLUMNS})
+            new_record["content_hash"] = content_hash(new_record, new_rows)
+            new_record["updated_at"] = stamp
+            changed.append((new_record, new_rows))
+    _write_changed(client, changed, counts)
+    return counts
