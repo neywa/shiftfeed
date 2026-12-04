@@ -526,7 +526,7 @@ class _CveScreenState extends State<CveScreen> {
                 height: FilterPill.heightOf(context),
                 child: Align(
                   alignment: Alignment.centerLeft,
-                  child: Text('SORT', style: labelStyle),
+                  child: Text('SORT', style: labelStyle, softWrap: false),
                 ),
               ),
               const SizedBox(width: _labelGap),
@@ -556,7 +556,7 @@ class _CveScreenState extends State<CveScreen> {
                 height: FilterPill.heightOf(context),
                 child: Align(
                   alignment: Alignment.centerLeft,
-                  child: Text('FILTER', style: labelStyle),
+                  child: Text('FILTER', style: labelStyle, softWrap: false),
                 ),
               ),
               const SizedBox(width: _labelGap),
@@ -619,7 +619,10 @@ class _CveScreenState extends State<CveScreen> {
       )..layout();
       if (painter.width > widest) widest = painter.width;
     }
-    return widest;
+    // Rounded up: on web the rendered glyphs come out a fraction wider than
+    // the TextPainter measures, and at the exact width 'FILTER' wrapped to
+    // 'FILTE / R'. softWrap: false on the labels backs this up.
+    return widest.ceilToDouble();
   }
 
   Widget _sortButton(String label, CveSort value) {

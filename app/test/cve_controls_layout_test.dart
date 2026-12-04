@@ -184,6 +184,23 @@ void main() {
       );
     });
 
+    testWidgets('row labels never wrap', (tester) async {
+      // On web 'FILTER' rendered fractionally wider than measured and
+      // wrapped to 'FILTE / R'. The test font can't reproduce that, so pin
+      // the two guards instead: no soft wrap, and a whole-pixel column.
+      await pumpScreen(tester);
+      for (final label in ['SORT', 'FILTER']) {
+        final text = tester.widget<Text>(find.text(label));
+        expect(text.softWrap, isFalse, reason: label);
+        final column = find
+            .ancestor(of: find.text(label), matching: find.byType(SizedBox))
+            .first;
+        final w = tester.getSize(column).width;
+        expect(w, w.ceilToDouble(), reason: '$label column not rounded up');
+        expect(w, greaterThanOrEqualTo(tester.getSize(find.text(label)).width));
+      }
+    });
+
     test('the control block is not hosted in MainAppBar.bottom', () {
       // MainAppBar.preferredSize is read before `bottom` is laid out, so a
       // block moved into the app bar needs a measured bottomHeight >= its
