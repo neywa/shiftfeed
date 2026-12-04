@@ -33,6 +33,12 @@ Loads `.env` from CWD (root `.env`). Required: `SUPABASE_URL`, `SUPABASE_SECRET_
 # NOT part of the hourly job — the ingest hook keeps new articles scored.
 python -m scraper.backfill_cve_scores            # dry run (default, writes nothing)
 python -m scraper.backfill_cve_scores --commit   # apply
+
+# Measure Red Hat's full CSAF VEX set (weekly ~430 MB archive, streamed, cached
+# in ~/.cache/shiftfeed/). Read-only: writes nothing to Supabase, has no
+# --commit. Needs the optional extra: pip install -e "scraper/[backfill]".
+python -m scraper.backfill_vex --limit 2000              # smoke run
+python -m scraper.backfill_vex --json-out vex_report.json
 ```
 
 ### Flutter app (from `app/`)
