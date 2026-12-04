@@ -200,22 +200,23 @@ class _CveFilterPanelState extends State<CveFilterPanel> {
   }
 
   /// A fix-status pill. Selected, it fills with the status's OWN colour
-  /// (never the default red, which made "Fixed" read as an alarm), and the
-  /// label and dot take [onAccent] of that fill. The dot keeps a ring so it
-  /// still reads as a mark on the solid fill.
-  ///
-  /// Known exception, measured: dark-theme "Not fixed" fills #FF5C5C,
-  /// onAccent picks white, 3.03:1. Kept as is by decision (2026-12-04);
-  /// `cve_filter_panel_test.dart` pins it.
+  /// ([CveFixStatus.selectedFillOf]; never the default red, which made
+  /// "Fixed" read as an alarm), and the label and dot take [onAccent] of
+  /// that fill, >= 4.5:1 in both themes. The dot keeps a ring so it still
+  /// reads as a mark on the solid fill. Unselected, the dot is
+  /// [CveFixStatus.colorOf], tuned for 3:1 against the surface.
   Widget _fixPill(CveFixStatus s, CveFilterSelection sel) {
     final selected = sel.fixStatuses.contains(s);
-    final fill = s.colorOf(context);
+    final fill = s.selectedFillOf(context);
     final fg = onAccent(fill);
     return FilterPill(
       label: s.label.toUpperCase(),
       selected: selected,
       selectedColor: fill,
-      leading: CveDot(selected ? fg : fill, ring: selected ? fg : null),
+      leading: CveDot(
+        selected ? fg : s.colorOf(context),
+        ring: selected ? fg : null,
+      ),
       onTap: () => widget.onChanged(
         sel.copyWith(fixStatuses: _toggled(sel.fixStatuses, s)),
       ),

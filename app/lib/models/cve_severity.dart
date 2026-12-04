@@ -101,36 +101,3 @@ enum CveSeverity {
         CveSeverity.low => const ['low'],
       };
 }
-
-/// Parses the `cvss:X.X` tag into a score.
-///
-/// The scraper's contract is exactly one `cvss:` tag per article (see
-/// CLAUDE.md) — but that invariant is enforced on the write side, and a
-/// regression there would silently make this vary between renders. So we
-/// take the max of whatever we find: deterministic regardless, and it
-/// matches [CveSeverity.fromTags] picking the worst severity.
-double? cvssFromTags(Iterable<String> tags) {
-  double? best;
-  for (final tag in tags) {
-    final lower = tag.toLowerCase();
-    if (!lower.startsWith('cvss:')) continue;
-    final value = double.tryParse(lower.substring(5).trim());
-    if (value == null) continue;
-    if (best == null || value > best) best = value;
-  }
-  return best;
-}
-
-/// Every `CVE-YYYY-N` id on the article, uppercased, in tag order.
-///
-/// The scraper writes these uppercase; we match case-insensitively and
-/// normalize because the id is rendered verbatim.
-List<String> cveIdsFromTags(Iterable<String> tags) {
-  final ids = <String>[];
-  for (final tag in tags) {
-    if (!tag.toLowerCase().startsWith('cve-')) continue;
-    final id = tag.toUpperCase();
-    if (!ids.contains(id)) ids.add(id);
-  }
-  return ids;
-}

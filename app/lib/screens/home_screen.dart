@@ -6,12 +6,12 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timeago/timeago.dart' as timeago;
-import 'package:url_launcher/url_launcher.dart';
 
 import '../models/article.dart';
-import '../models/cve_alert.dart';
+import '../models/cve_record.dart';
 import '../models/ocp_version.dart';
 import '../repositories/article_repository.dart';
+import '../repositories/cve_repository.dart';
 import '../services/bookmark_service.dart';
 import '../services/entitlement_service.dart';
 import '../theme/app_theme.dart';
@@ -67,7 +67,8 @@ class _HomeScreenState extends State<HomeScreen> {
   List<String> _sources = [];
   Map<String, int> _stableSourceCounts = {};
   List<OcpVersion> _ocpVersions = [];
-  List<CveAlert> _cveAlerts = [];
+  List<CveRecord> _latestCves = [];
+  final CveRepository _cveRepository = CveRepository();
   List<String> _topTags = [];
   Map<String, bool> _bookmarkStates = {};
   DateTime? _lastScrapedAt;
@@ -117,7 +118,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _loadSources();
     _loadSourceCounts();
     _loadOcpVersions();
-    _loadCveAlerts();
+    _loadLatestCves();
     _loadTopTags();
     _loadScraperStatus();
     _bootstrapEntitlement();
@@ -311,10 +312,17 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Future<void> _loadCveAlerts() async {
-    final alerts = await _repository.fetchCveAlerts(limit: 4);
-    if (!mounted) return;
-    setState(() => _cveAlerts = alerts);
+  Future<void> _loadLatestCves() async {
+    // fetchLatestCveRecords throws (unlike the old cve_alerts read, which
+    // swallowed errors). A failure keeps the list empty, which hides the
+    // sidebar block, as an empty catalogue does.
+    try {
+      final records = await _cveRepository.fetchLatestCveRecords(limit: 4);
+      if (!mounted) return;
+      setState(() => _latestCves = records);
+    } on RepoException catch (e) {
+      debugPrint('HomeScreen: latest CVEs load failed: $e');
+    }
   }
 
   Future<void> _loadBookmarkStates() async {
@@ -599,7 +607,7 @@ class _HomeScreenState extends State<HomeScreen> {
   /// same screen through the bottom-nav tab at index 2; the desktop shell
   /// has no bottom nav, so this pushes it as a route (isTab: false → own
   /// title + back arrow). Reached from the left sidebar and from the
-  /// "LATEST CVES" right-sidebar header.
+  /// "LATEST CVES" right-sidebar header ([LatestCvesSidebar]).
   void _openCves() {
     Navigator.push(
       context,
@@ -1701,50 +1709,9 @@ class _HomeScreenState extends State<HomeScreen> {
               Divider(color: _border),
               const SizedBox(height: 24),
             ],
-            if (_cveAlerts.isNotEmpty) ...[
-              // The desktop/web entry point to the full CVE screen: this
-              // header is the counterpart of the mobile bottom-nav tab.
-              // The rows below still deep-link to their own article, so
-              // only the header itself navigates.
-              Material(
-                color: Colors.transparent,
-                child: InkWell(
-                  onTap: _openCves,
-                  child: Row(
-                    children: [
-                      Text(
-                        'LATEST CVES',
-                        style: AppTextStyles.sectionLabel.copyWith(color: _textMuted),
-                      ),
-                      const SizedBox(width: 6),
-                      Icon(
-                        Icons.arrow_forward,
-                        size: 11,
-                        color: _textMuted,
-                      ),
-                      const Spacer(),
-                      const Text(
-                        'VIEW ALL',
-                        style: TextStyle(
-                          fontSize: 9,
-                          color: kRed,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 1,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              for (final alert in _cveAlerts) ...[
-                _cveAlertRow(alert),
-                const SizedBox(height: 10),
-              ],
-              const SizedBox(height: 12),
-              Divider(color: _border),
-              const SizedBox(height: 24),
-            ],
+            // The desktop/web entry point to the CVE catalogue: the
+            // counterpart of the mobile bottom-nav tab. Hidden when empty.
+            LatestCvesSidebar(records: _latestCves, onViewAll: _openCves),
             if (_latestReleases.isNotEmpty) ...[
               Text(
                 'LATEST RELEASES',
@@ -1898,46 +1865,6 @@ class _HomeScreenState extends State<HomeScreen> {
                 timeago.format(version.updatedAt),
                 style: AppTextStyles.caption.copyWith(color: _textMuted),
               ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _cveAlertRow(CveAlert alert) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: () => launchUrl(
-          Uri.parse(alert.articleUrl),
-          mode: LaunchMode.externalApplication,
-        ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 2),
-          child: Row(
-            children: [
-              const Icon(
-                Icons.shield,
-                size: 12,
-                color: _kSecurityOrange,
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  alert.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11, color: _textPrimary),
-                ),
-              ),
-              if (alert.detectedAt != null) ...[
-                const SizedBox(width: 4),
-                Text(
-                  timeago.format(alert.detectedAt!),
-                  style: AppTextStyles.caption.copyWith(color: _textMuted),
-                ),
-              ],
             ],
           ),
         ),
@@ -2183,3 +2110,144 @@ class _ToggleBtn extends StatelessWidget {
   }
 }
 
+
+/// The desktop right sidebar's "LATEST CVES" block: the four newest
+/// `cve_records` by publication date, from
+/// [CveRepository.fetchLatestCveRecords].
+///
+/// The header (and VIEW ALL) calls [onViewAll], which opens the CVE screen.
+/// A row opens the same screen with that CVE pre-selected
+/// ([CveScreen.initialCveId]). Renders nothing when [records] is empty.
+///
+/// Its own widget, not a HomeScreen method, so it can be tested without
+/// HomeScreen's Supabase-backed state.
+class LatestCvesSidebar extends StatelessWidget {
+  final List<CveRecord> records;
+  final VoidCallback onViewAll;
+
+  /// Test seam, handed to the pushed [CveScreen].
+  final CveRepository? repository;
+
+  const LatestCvesSidebar({
+    super.key,
+    required this.records,
+    required this.onViewAll,
+    @visibleForTesting this.repository,
+  });
+
+  void _open(BuildContext context, String cveId) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => CveScreen(initialCveId: cveId, repository: repository),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (records.isEmpty) return const SizedBox.shrink();
+    final muted = textMutedOf(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: onViewAll,
+            child: Row(
+              children: [
+                Text(
+                  'LATEST CVES',
+                  style: AppTextStyles.sectionLabel.copyWith(color: muted),
+                ),
+                const SizedBox(width: 6),
+                Icon(Icons.arrow_forward, size: 11, color: muted),
+                const Spacer(),
+                const Text(
+                  'VIEW ALL',
+                  style: TextStyle(
+                    fontSize: 9,
+                    color: kRed,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        for (final r in records) ...[
+          _row(context, r),
+          const SizedBox(height: 10),
+        ],
+        const SizedBox(height: 12),
+        Divider(color: borderOf(context)),
+        const SizedBox(height: 24),
+      ],
+    );
+  }
+
+  Widget _row(BuildContext context, CveRecord r) {
+    final primary = textPrimaryOf(context);
+    final muted = textMutedOf(context);
+    final fix = r.fixStatus;
+    final published = r.publicDate;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () => _open(context, r.cveId),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Row(
+            children: [
+              // Fix-status light. An unknown status gets a hollow muted
+              // ring rather than a guessed colour.
+              Tooltip(
+                message: fix?.label ?? 'Fix status unknown',
+                child: Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: fix?.colorOf(context),
+                    border: fix == null
+                        ? Border.all(color: muted, width: 1)
+                        : null,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                r.cveId,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: primary,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  r.title,
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11, color: primary),
+                ),
+              ),
+              if (published != null) ...[
+                const SizedBox(width: 4),
+                Text(
+                  timeago.format(published),
+                  style: AppTextStyles.caption.copyWith(color: muted),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

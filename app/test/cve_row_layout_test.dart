@@ -102,4 +102,59 @@ void main() {
       expect(long, twoLine);
     });
   }
+
+  // CVE-2016-2183 (SWEET32): 2 families and 79 components at 384dp. The
+  // family names already fill most of line 3, so the first component's name
+  // can't get a usable width. The row must still say there ARE components:
+  // either the name (with "+78 more") or the short "79 components".
+  group('a narrow row keeps the component signal', () {
+    final sweet32 = record(
+      'CVE-2016-2183',
+      title: 'SSL/TLS: Birthday attack against 64-bit block ciphers (SWEET32)',
+      severity: 'moderate',
+      fix: CveFixStatus.partial,
+      families: const [
+        'OpenShift Container Platform',
+        'Other Red Hat operators',
+      ],
+      components: [
+        'openshift3/ose-cluster-monitoring-operator',
+        for (var i = 1; i < 79; i++) 'openshift3/ose-component-$i',
+      ],
+    );
+
+    for (final scale in [1.0, 1.3]) {
+      testWidgets('at text scale $scale', (tester) async {
+        await loadAppFonts();
+        await _rowHeight(tester, sweet32, textScale: scale);
+        expect(tester.takeException(), isNull);
+
+        final short = find.text(' · 79 components');
+        final name = find.text('openshift3/ose-cluster-monitoring-operator');
+        // Measured with IBM Plex loaded: at 1.0 the name gets a usable
+        // width; at 1.3 it drops to the short form. Before the fallback,
+        // 1.3 showed the families and nothing about components.
+        if (scale > 1.0) {
+          expect(short, findsOneWidget);
+          final card = tester.getRect(find.byType(CveRecordRow));
+          final r = tester.getRect(short);
+          expect(r.width, greaterThan(0));
+          expect(r.right, lessThanOrEqualTo(card.right));
+          expect(name, findsNothing);
+        } else {
+          // The name is shown at a usable width, with its count.
+          expect(name, findsOneWidget);
+          expect(find.text(' +78 more'), findsOneWidget);
+          final box = find.ancestor(of: name, matching: find.byType(SizedBox));
+          expect(tester.getSize(box.first).width,
+              greaterThanOrEqualTo(CveRowSummary.minComponentWidth));
+        }
+      });
+    }
+  });
+
+  test('componentCountLabel singular and plural', () {
+    expect(componentCountLabel(1), '1 component');
+    expect(componentCountLabel(79), '79 components');
+  });
 }

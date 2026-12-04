@@ -124,6 +124,11 @@ String componentLabel(List<String> components) =>
 int componentOverflow(List<String> components) =>
     components.length > 1 ? components.length - 1 : 0;
 
+/// The short component signal a narrow row falls back to when the first
+/// component's name doesn't fit: "1 component", "79 components".
+@visibleForTesting
+String componentCountLabel(int n) => n == 1 ? '1 component' : '$n components';
+
 /// The trailing meta text, which follows the active sort: the fix date
 /// under [CveSort.fixDate], otherwise the publication date.
 @visibleForTesting
@@ -302,8 +307,12 @@ class CveRecordRow extends StatelessWidget {
 ///   ellipsised string used to cut "+N" off after a long family name.
 /// - Family and component names share what's left in proportion to their
 ///   natural widths, and only ellipsise when both can't fit.
-/// - When the component part would get less than [minComponentWidth], it's
-///   dropped. The families and their "+N" matter more than half a token.
+/// - When the component part would get less than [minComponentWidth], its
+///   name is dropped and replaced by the short form " · N components"
+///   ([componentCountLabel]), reserved like the counts, so the families
+///   ellipsise first and the row never silently loses the component signal
+///   (CVE-2016-2183: 2 families, 79 components, at 384dp). Only if even the
+///   short form can't fit (a degenerate text scale) does it go too.
 class CveRowSummary extends StatelessWidget {
   final String families;
   final int familyRest;
@@ -377,7 +386,19 @@ class CveRowSummary extends StatelessWidget {
             }
           }
         }
+        var short = '';
+        double shortW = 0;
         if (!showComponent) {
+          if (component.isNotEmpty) {
+            final candidate = '${families.isNotEmpty ? ' · ' : ''}'
+                '${componentCountLabel(componentRest + 1)}';
+            final cw = w(candidate);
+            if (fixed + cw <= maxW) {
+              short = candidate;
+              shortW = cw;
+              fixed += cw;
+            }
+          }
           famAlloc = (maxW - fixed).clamp(0, famW).toDouble();
         }
         if (famAlloc < 0) famAlloc = 0;
@@ -391,6 +412,7 @@ class CveRowSummary extends StatelessWidget {
             text(component, compAlloc.clamp(0, compW).toDouble()),
             if (compCount.isNotEmpty) text(compCount, compCountW),
           ],
+          if (short.isNotEmpty) text(short, shortW),
         ];
         // The allocations above already fit maxW in every normal case. The
         // non-scrolling scroll view is the last guard for degenerate ones

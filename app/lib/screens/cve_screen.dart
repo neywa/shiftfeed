@@ -39,14 +39,24 @@ class CveScreen extends StatefulWidget {
   /// descriptive title and back arrow.
   final bool isTab;
 
-  /// Test seam. Production passes nothing and gets a [CveRepository].
+  /// Production passes nothing and gets a [CveRepository]. Tests inject a
+  /// fake; `LatestCvesSidebar` (home_screen.dart) forwards its own seam here, which is why this
+  /// one isn't `@visibleForTesting`.
   final CveRepository? repository;
+
+  /// A CVE to open on arrival: the desktop sidebar's LATEST CVES rows pass
+  /// their id. At desktop width it is pre-selected in the detail pane; below
+  /// [kCveDesktopBreakpoint] its detail route is pushed once after the first
+  /// frame. It need not be on the first page of the list: the detail view
+  /// fetches by id.
+  final String? initialCveId;
 
   const CveScreen({
     super.key,
     this.isActive = true,
     this.isTab = false,
-    @visibleForTesting this.repository,
+    this.initialCveId,
+    this.repository,
   });
 
   @override
@@ -85,9 +95,15 @@ class _CveScreenState extends State<CveScreen> {
   /// collapsed again on the next launch.
   bool _moreFiltersExpanded = false;
 
+  /// True until a narrow layout has pushed [CveScreen.initialCveId]'s
+  /// detail route, so it is pushed at most once.
+  bool _initialRoutePending = false;
+
   @override
   void initState() {
     super.initState();
+    _selectedId = widget.initialCveId;
+    _initialRoutePending = widget.initialCveId != null;
     _scrollController.addListener(_onScroll);
     _load();
   }
@@ -272,20 +288,24 @@ class _CveScreenState extends State<CveScreen> {
       setState(() => _selectedId = r.cveId);
       return;
     }
+    _pushDetail(r.cveId);
+  }
+
+  void _pushDetail(String cveId) {
     Navigator.push(
       context,
       MaterialPageRoute(
         builder: (context) => Scaffold(
           backgroundColor: bgOf(context),
           appBar: AppBar(
-            title: Text(r.cveId, style: AppTextStyles.screenTitle),
+            title: Text(cveId, style: AppTextStyles.screenTitle),
             backgroundColor: bgOf(context),
             bottom: PreferredSize(
               preferredSize: const Size.fromHeight(1),
               child: Container(height: 1, color: kRed),
             ),
           ),
-          body: CveDetailView(cveId: r.cveId, repository: _repository),
+          body: CveDetailView(cveId: cveId, repository: _repository),
         ),
       ),
     );
@@ -320,7 +340,19 @@ class _CveScreenState extends State<CveScreen> {
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final desktop = constraints.maxWidth >= kCveDesktopBreakpoint;
-                if (!desktop) return _buildList(desktop: false);
+                if (!desktop) {
+                  final initial = widget.initialCveId;
+                  if (_initialRoutePending && initial != null) {
+                    _initialRoutePending = false;
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      if (mounted) _pushDetail(initial);
+                    });
+                  }
+                  return _buildList(desktop: false);
+                }
+                // Desktop shows it in the pane already; don't push it later
+                // if the window is narrowed.
+                _initialRoutePending = false;
                 _ensureFamilyFacets();
                 final listWidth = (constraints.maxWidth * 0.4).clamp(
                   380.0,

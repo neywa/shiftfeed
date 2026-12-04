@@ -96,8 +96,8 @@ class CveRepository {
 
   /// A page of CVEs matching [filters], ordered by [sort].
   ///
-  /// **The trailing `cve_id` order is load-bearing**, for the same reason as
-  /// the `url` tiebreak in [ArticleRepository.fetchCveArticles]. Every sort
+  /// **The trailing `cve_id` order is load-bearing**: it is the unique
+  /// tiebreak that makes `range()` pagination deterministic. Every sort
   /// key ties heavily: one Red Hat batch publishes dozens of CVEs with the
   /// same `public_date`, `last_fix_date` is a plain date, and many rows have
   /// neither. Postgres gives no stable order among rows that tie on every

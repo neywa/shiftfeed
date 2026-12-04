@@ -73,4 +73,17 @@ enum CveFixStatus {
         dark ? const Color(0xFF3DDC84) : const Color(0xFF2E7D32),
     };
   }
+
+  /// Fill for a SELECTED fix-status pill, whose label and dot then take
+  /// `onAccent` of it. Differs from [colorOf] for one case only: dark-theme
+  /// "Not fixed". Its [colorOf] red #FF5C5C is bright enough for 3:1 against
+  /// the dark surface (an unselected dot needs that), but white text on it
+  /// is only 3.03:1. So the selected fill borrows the light theme's #C62828,
+  /// 5.62:1 with white. The rest keep [colorOf]; measured text-on-fill:
+  /// dark partial 11.48, full 11.77; light none 5.62, partial 4.67,
+  /// full 5.13. `test/cve_filter_panel_test.dart` asserts >= 4.5 for all six.
+  Color selectedFillOf(BuildContext context) => switch (this) {
+        CveFixStatus.none => const Color(0xFFC62828),
+        _ => colorOf(context),
+      };
 }

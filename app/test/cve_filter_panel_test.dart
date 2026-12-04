@@ -223,7 +223,11 @@ void main() {
             find.descendant(of: pill, matching: find.byType(CveDot)),
           );
 
-          expect(fill, s.colorOf(ctx), reason: '${s.wire} not its own colour');
+          expect(
+            fill,
+            s.selectedFillOf(ctx),
+            reason: '${s.wire} not its own colour',
+          );
           expect(fill, isNot(kRed));
           expect(text, onAccent(fill));
           expect(dot.color, text, reason: 'dot must read on the fill');
@@ -235,15 +239,36 @@ void main() {
             '${theme.brightness.name} ${s.wire}: '
             '${ratio.toStringAsFixed(2)}:1',
           );
-          if (theme.brightness == Brightness.dark && s == CveFixStatus.none) {
-            // Known exception, kept by decision (2026-12-04): #FF5C5C is
-            // under onAccent's 0.40 luminance threshold, so the text is
-            // white at 3.03:1. Black would be 6.94:1. Pinned so a palette
-            // or threshold change shows up here.
-            expect(ratio, closeTo(3.03, 0.01));
-          } else {
-            expect(ratio, greaterThanOrEqualTo(4.5), reason: s.wire);
-          }
+          // All six, dark "Not fixed" included: it once filled #FF5C5C
+          // with white text at 3.03:1, now #C62828 at 5.62:1.
+          expect(ratio, greaterThanOrEqualTo(4.5), reason: s.wire);
+        }
+      });
+
+      testWidgets('unselected dots keep the surface-tuned colorOf '
+          '(${theme.brightness.name})', (tester) async {
+        setSurface(tester, 384);
+        await tester.pumpWidget(
+          host(
+            Scaffold(
+              body: CveFilterPanel(
+                selection: const CveFilterSelection(),
+                onChanged: (_) {},
+                familyFacets: const [],
+                searchComponents: (_) async => const [],
+                showRest: false,
+              ),
+            ),
+            theme: theme,
+          ),
+        );
+        for (final s in CveFixStatus.values) {
+          final pill = find.widgetWithText(FilterPill, s.label.toUpperCase());
+          final dot = tester.widget<CveDot>(
+            find.descendant(of: pill, matching: find.byType(CveDot)),
+          );
+          expect(dot.color, s.colorOf(tester.element(pill)), reason: s.wire);
+          expect(dot.ring, isNull);
         }
       });
     }
