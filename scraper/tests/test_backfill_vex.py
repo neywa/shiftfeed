@@ -97,7 +97,7 @@ def test_rollup_both_ways(report):
     assert d["include_major_only_false"] == {"full": 3, "none": 3}
     assert d["cves_with_only_major_only_rows"] == 1  # 91782
     assert d["stream_status"] == {
-        "investigating": 12, "fixed": 6, "affected": 4, "will_not_fix": 1,
+        "investigating": 12, "fixed": 7, "affected": 4, "will_not_fix": 1,
     }
 
 
@@ -111,9 +111,9 @@ def test_major_only(report):
 
 def test_sizes(report):
     f = report["f_sizes"]
-    assert f["stream_rows"] == 23
+    assert f["stream_rows"] == 24  # incl. 14456 cert_manager 1.20
     assert f["streams_per_cve_max"] == 10  # 58187
-    assert f["distinct_rhsa_ids"] == 6  # 1 + 2 + 3 from the fixed rows
+    assert f["distinct_rhsa_ids"] == 12  # 1 + 2 + 3, + 6 on cert_manager 1.20
 
 
 def test_push_volume(report):
@@ -197,17 +197,6 @@ def test_node_os_only_other_components_are_rhel(report):
     assert not any(name.startswith("rhcos ") for name in others)
 
 
-def test_is_node_os():
-    from scraper.backfill_vex import is_node_os
-
-    for name in ("rhcos", "openshift/ose-rhel-coreos",
-                 "openshift/ose-rhel-coreos-10", "rhcos-aarch64"):
-        assert is_node_os(name), name
-    for name in ("openshift/ose-rhel-coreos-extensions", "jenkins",
-                 "(product)", "openshift/rhcos"):
-        assert not is_node_os(name), name
-
-
 def test_push_candidate_rule(report):
     # the only critical/important CVE is 14456 (2026-08), not node-OS-only
     l = report["l_push_candidate_rule"]
@@ -266,3 +255,133 @@ def test_bandwidth_report():
             days["2026-11-29"]["in_scope_known_bytes"],
             days["2026-11-29"]["largest_path"]) == (40, 40, "2026/b.json")
     assert sum(d["changed_files"] for d in days.values()) == 3
+
+
+# ------------------------------------------------------------ --commit path
+
+ADVISORY_FIXTURES = Path(__file__).parent / "fixtures" / "advisories"
+SNAPSHOT = datetime(2026, 11, 29, 10, 0, 52, tzinfo=timezone.utc)
+
+
+def _tar_zst(members: dict[str, bytes], mtime: int = 0) -> io.BytesIO:
+    raw = io.BytesIO()
+    with tarfile.open(fileobj=raw, mode="w") as tar:
+        for name, data in members.items():
+            info = tarfile.TarInfo(name)
+            info.size, info.mtime = len(data), mtime
+            tar.addfile(info, io.BytesIO(data))
+    return io.BytesIO(zstandard.ZstdCompressor().compress(raw.getvalue()))
+
+
+def _vex_report():
+    members = {
+        f"{f.stem.split('-')[1]}/{f.name}": f.read_bytes()
+        for f in sorted(FIXTURES.glob("*.json"))
+    }
+    return scan(_tar_zst(members, int(SNAPSHOT.timestamp())))
+
+
+def _advisories_archive():
+    # Two of the twelve referenced ids are in the archive, plus one that is
+    # not referenced and must not be parsed or stored.
+    return _tar_zst({
+        f"2026/{name}": (ADVISORY_FIXTURES / name).read_bytes()
+        for name in ("rhsa-2026_107028.json", "rhsa-2026_89197.json",
+                     "rhsa-2025_0048.json")
+    })
+
+
+class _Resp:
+    def __init__(self, status, body=None):
+        self.status_code, self._body = status, body
+
+    def json(self):
+        return self._body
+
+
+def _http_get(url):
+    return _Resp(404)
+
+
+def test_commit_writes_then_is_idempotent():
+    from scraper.backfill_vex import commit
+    from scraper.tests.fake_supabase import FakeClient
+
+    report = _vex_report()
+    client = FakeClient()
+    # a stored CVE whose VEX file is in the archive but out of scope
+    client.tables["cve_records"] = {("CVE-2023-40188",): {
+        "cve_id": "CVE-2023-40188", "content_hash": "x"}}
+    # a stored CVE not in the archive at all: must survive
+    client.tables["cve_records"][("CVE-2026-999999",)] = {
+        "cve_id": "CVE-2026-999999", "content_hash": "y"}
+
+    first = commit(client, report, _advisories_archive(), _http_get)
+    a, v = first["advisories"], first["vex"]
+    assert a["referenced"] == 12 and a["in_archive"] == 2
+    assert a["missing_from_archive"] == 10
+    assert len(a["fetch_errors"]) == 10  # all 404 here
+    assert {r["advisory_id"] for r in client.rows("rh_advisories")} >= {
+        "RHSA-2026:107028", "RHSA-2026:89197"}
+    assert "RHSA-2025:0048" not in {
+        r["advisory_id"] for r in client.rows("rh_advisories")}
+    assert (v["written"], v["skipped"], v["failed"]) == (6, 0, 0)
+    assert v["removed_out_of_scope"] == 1
+    ids = {r["cve_id"] for r in client.rows("cve_records")}
+    assert "CVE-2023-40188" not in ids and "CVE-2026-999999" in ids
+    assert first["watermark"] == SNAPSHOT.isoformat()
+    state = client.rows("vex_sync_state")[0]
+    assert state["changes_watermark"] == SNAPSHOT.isoformat()
+    assert state["last_error"] is None
+
+    client.calls.clear()
+    second = commit(client, report, _advisories_archive(), _http_get)
+    assert (second["vex"]["written"], second["vex"]["skipped"]) == (0, 6)
+    assert second["advisories"]["written"] == 0
+    writes = [c for c in client.writes() if c[1] != "vex_sync_state"]
+    assert writes == []
+
+
+def test_commit_with_write_errors_leaves_watermark_unset():
+    from scraper.backfill_vex import commit
+    from scraper.tests.fake_supabase import FakeClient
+
+    client = FakeClient()
+    client.tables["vex_sync_state"] = {(1,): {
+        "id": 1, "changes_watermark": "2026-01-01T00:00:00+00:00"}}
+    client.fail = lambda q: (
+        q.table == "cve_product_status" and q.op == "upsert"
+    )
+    summary = commit(client, _vex_report(), _advisories_archive(), _http_get)
+    assert summary["vex"]["failed"] == 6
+    assert summary["watermark"] is None
+    assert summary["watermark_note"].startswith("NOT set")
+    state = client.rows("vex_sync_state")[0]
+    assert state["changes_watermark"] == "2026-01-01T00:00:00+00:00"
+    assert "write error" in state["last_error"]
+
+
+@pytest.fixture
+def _restore_vex_log_level():
+    # main() quiets the parser's logger; other tests rely on its warnings.
+    import logging
+
+    logger = logging.getLogger("scraper.sources.vex")
+    level = logger.level
+    yield
+    logger.setLevel(level)
+
+
+def test_dry_run_writes_nothing(capsys, tmp_path, _restore_vex_log_level):
+    from scraper import backfill_vex
+
+    path = tmp_path / "vex.tar.zst"
+    path.write_bytes(_tar_zst({
+        f"{f.stem.split('-')[1]}/{f.name}": f.read_bytes()
+        for f in sorted(FIXTURES.glob("*.json"))
+    }).getvalue())
+    backfill_vex.main(["--archive", str(path), "--changes-csv",
+                       str(tmp_path / "missing.csv")])
+    out = capsys.readouterr().out
+    assert "Would write: 6 cve_records" in out
+    assert "Dry run: nothing written" in out

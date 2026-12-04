@@ -31,6 +31,7 @@ FAMILY_CPE_PREFIXES: dict[str, tuple[str, ...]] = {
     "Advanced Cluster Management": (
         "cpe:/a:redhat:acm:",
         "cpe:/a:redhat:multicluster_engine:",
+        "cpe:/a:redhat:multicluster_globalhub:",
     ),
     "Advanced Cluster Security": ("cpe:/a:redhat:advanced_cluster_security:",),
     "OpenShift GitOps": ("cpe:/a:redhat:openshift_gitops:",),
@@ -42,10 +43,62 @@ FAMILY_CPE_PREFIXES: dict[str, tuple[str, ...]] = {
     "Logging and Observability": (
         "cpe:/a:redhat:logging:",
         "cpe:/a:redhat:cluster_observability_operator:",
+        "cpe:/a:redhat:openshift_distributed_tracing:",
+        "cpe:/a:redhat:network_observ_optr:",
+        "cpe:/a:redhat:openshift_power_monitoring:",
+    ),
+    "Other Red Hat operators": tuple(
+        f"cpe:/a:redhat:{token}:"
+        for token in (
+            "openshift_data_foundation",
+            "openshift_container_storage",
+            "serverless",
+            "openshift_serverless",
+            "openshift_api_data_protection",
+            "openshift_builds",
+            "openshift_sandboxed_containers",
+            "cert_manager",
+            "external_secrets_operator",
+            "openshift_compliance_operator",
+            "openshift_file_integrity_operator",
+            "openshift_security_profiles_operator",
+            "openshift_custom_metrics_autoscaler",
+            "kube_descheduler_operator",
+            "openshift_update_service",
+            "multiarch_tuning_operator",
+            "openshift_secondary_scheduler",
+            "kueue_operator",
+            "run_once_duration_override_operator",
+            # Every workload_availability_* token seen in the 2026-11-29
+            # archive (report section q). A new one stays out until added.
+            "workload_availability_nhc",
+            "workload_availability_far",
+            "workload_availability_nmo",
+            "workload_availability_mdr",
+            "workload_availability_snr",
+            "workload_availability_sbr",
+            "workload_availability_node_healthcheck",
+            "connectivity_link",
+            "quay",
+        )
     ),
 }
 
-# Display name per product token, used where a stream has no version to show.
+# Deliberately NOT in scope (no prefix, so classify_cpe gives None):
+#   openshift_ai, openshift_devspaces   separate products with their own
+#                                       release trains and huge CVE volume
+#                                       (openshift_ai alone: 3,263 CVEs)
+#   openshift_lightspeed, lightspeed_*  AI assistants, not cluster software
+#   openshift_service_on_aws            ROSA: a managed service Red Hat
+#                                       patches, nothing a user acts on
+#   hummingbird                         "Red Hat Hardened Images": base images,
+#                                       not an OpenShift product
+# The trailing colon on every prefix is what keeps these out:
+# "cpe:/a:redhat:openshift:" can never match "openshift_ai".
+
+# Display name per product token: stored in cve_records.products and used
+# where a stream has no version to show. Two tokens may share a name
+# (serverless / openshift_serverless); the stored array is distinct.
 PRODUCT_LABELS: dict[str, str] = {
     "openshift": "OpenShift Container Platform",
     "acm": "Advanced Cluster Management",
@@ -57,6 +110,43 @@ PRODUCT_LABELS: dict[str, str] = {
     "container_native_virtualization": "OpenShift Virtualization",
     "logging": "OpenShift Logging",
     "cluster_observability_operator": "Cluster Observability Operator",
+    "openshift_distributed_tracing": "OpenShift distributed tracing",
+    "network_observ_optr": "Network Observability Operator",
+    "openshift_power_monitoring": "Power monitoring for OpenShift",
+    "multicluster_globalhub": "Multicluster Global Hub",
+    "openshift_data_foundation": "OpenShift Data Foundation",
+    "openshift_container_storage": (
+        "OpenShift Container Storage (legacy name of OpenShift Data "
+        "Foundation)"
+    ),
+    "serverless": "OpenShift Serverless",
+    "openshift_serverless": "OpenShift Serverless",
+    "openshift_api_data_protection": "OpenShift API for Data Protection",
+    "openshift_builds": "Builds for OpenShift",
+    "openshift_sandboxed_containers": "OpenShift sandboxed containers",
+    "cert_manager": "cert-manager Operator",
+    "external_secrets_operator": "External Secrets Operator",
+    "openshift_compliance_operator": "Compliance Operator",
+    "openshift_file_integrity_operator": "File Integrity Operator",
+    "openshift_security_profiles_operator": "Security Profiles Operator",
+    "openshift_custom_metrics_autoscaler": "Custom Metrics Autoscaler",
+    "kube_descheduler_operator": "Kube Descheduler Operator",
+    "openshift_update_service": "OpenShift Update Service",
+    "multiarch_tuning_operator": "Multiarch Tuning Operator",
+    "openshift_secondary_scheduler": "Secondary Scheduler Operator",
+    "kueue_operator": "Red Hat build of Kueue",
+    "run_once_duration_override_operator": (
+        "Run Once Duration Override Operator"
+    ),
+    "workload_availability_nhc": "Node Health Check Operator",
+    "workload_availability_far": "Fence Agents Remediation Operator",
+    "workload_availability_nmo": "Node Maintenance Operator",
+    "workload_availability_mdr": "Machine Deletion Remediation Operator",
+    "workload_availability_snr": "Self Node Remediation Operator",
+    "workload_availability_sbr": "Storage Based Remediation Operator",
+    "workload_availability_node_healthcheck": "Node Health Check Operator",
+    "connectivity_link": "Red Hat Connectivity Link",
+    "quay": "Red Hat Quay",
 }
 
 

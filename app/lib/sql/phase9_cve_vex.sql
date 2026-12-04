@@ -121,6 +121,14 @@ drop policy if exists "rh_advisories_public_read" on public.rh_advisories;
 create policy "rh_advisories_public_read" on public.rh_advisories
   for select to anon, authenticated using (true);
 
+-- ===== grants (defense in depth) =====
+-- RLS already blocks writes (no write policies), but Supabase grants anon and
+-- authenticated full table privileges by default. Revoking them means a future
+-- permissive policy still can't open a write path. Run on the live DB
+-- 2026-12-04.
+revoke insert, update, delete, truncate on public.cve_records, public.cve_product_status, public.rh_advisories from anon, authenticated;
+revoke all on public.vex_sync_state, public.vex_sync_failures from anon, authenticated;
+
 -- ===== verification (run separately after the script) =====
 -- select tablename, policyname, cmd, roles, qual, with_check
 --   from pg_policies
@@ -133,3 +141,12 @@ create policy "rh_advisories_public_read" on public.rh_advisories
 -- select relname, relrowsecurity from pg_class
 --  where relname in ('cve_records','cve_product_status','rh_advisories','vex_sync_state','vex_sync_failures');
 -- Expected: relrowsecurity = true on all five.
+--
+-- select t,
+--        has_table_privilege('anon', 'public.' || t, 'select') as anon_select,
+--        has_table_privilege('anon', 'public.' || t, 'insert') as anon_insert
+--   from unnest(array['cve_records','cve_product_status','rh_advisories',
+--                     'vex_sync_state','vex_sync_failures']) as t;
+-- Expected: anon_select = true, anon_insert = false on cve_records,
+-- cve_product_status and rh_advisories; anon_select = false (and
+-- anon_insert = false) on vex_sync_state and vex_sync_failures.

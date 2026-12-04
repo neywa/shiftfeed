@@ -1,16 +1,31 @@
 """
-Measure Red Hat's full CSAF VEX set: stream the weekly archive through the VEX
-parser and print a report.
+Measure Red Hat's full CSAF VEX set, and optionally write it to Supabase:
+stream the weekly archive through the VEX parser, print a report, and with
+``--commit`` fill the phase9 tables.
 
-Local-only and read-only. It writes NOTHING to Supabase and imports no
-Supabase client. There is deliberately no ``--commit`` flag in this phase:
-the report exists to decide the schema, the rollup rule, the operator list and
-the push volume from real data, before anything is stored.
+Dry run by default: it writes NOTHING to Supabase and imports no Supabase
+client.
 
     python -m scraper.backfill_vex                         # latest archive
     python -m scraper.backfill_vex --limit 2000            # quick smoke run
     python -m scraper.backfill_vex --json-out vex_report.json
     python -m scraper.backfill_vex --archive PATH          # a local .tar.zst
+    python -m scraper.backfill_vex --commit                # write to Supabase
+
+``--commit`` runs two passes after the scan, all writes through
+``scraper/sources/vex/store.py``:
+
+  1. advisories: stream the CSAF advisories archive (~130 MB, cached and
+     sha256-checked like the VEX one), parse only the RHSA/RHBA/RHEA ids that
+     in-scope VEX results reference, and upsert them into rh_advisories. Ids
+     missing from the archive are fetched one by one (at most 200).
+  2. VEX: write every in-scope CVE to cve_records + cve_product_status, and
+     remove stored CVEs whose VEX file in this archive is now out of scope.
+
+Only if neither pass had a write error is vex_sync_state.changes_watermark set
+to the archive's snapshot time (its newest member mtime). Re-running is
+idempotent: unchanged CVEs (content_hash) and advisories are skipped.
+Credentials: SUPABASE_URL / SUPABASE_SECRET_KEY from the root .env.
 
 Without ``--archive`` it reads ``archive_latest.txt``, downloads the named
 archive (~430 MB) into ``~/.cache/shiftfeed/``, checks it against the
@@ -32,7 +47,6 @@ import logging
 import csv
 import io
 import os
-import re
 import resource
 import statistics
 import sys
@@ -47,14 +61,20 @@ from typing import IO, Any
 from scraper.sources.vex.parser import (
     StreamStatus,
     VexParseError,
+    VexResult,
     _component_name,
     _walk_products,
     parse_vex_or_raise,
     rollup,
 )
+from scraper.sources.vex.node_os import is_node_os, node_os_only
 from scraper.sources.vex.products import FAMILY_CPE_PREFIXES
 
 VEX_BASE_URL = "https://security.access.redhat.com/data/csaf/v2/vex/"
+ADVISORIES_BASE_URL = (
+    "https://security.access.redhat.com/data/csaf/v2/advisories/"
+)
+_MAX_INDIVIDUAL_FETCHES = 200
 OCP_FAMILY = "OpenShift Container Platform"
 _REDHAT_CPE = "cpe:/a:redhat:"
 # Product tokens (the CPE part after cpe:/a:redhat:) the products table covers.
@@ -75,9 +95,6 @@ _MB = 1024 * 1024
 _SIZE_BUCKETS_MB = (10, 50, 100)
 _SEVERE = ("critical", "important")
 _BANDWIDTH_DAYS = 7
-
-# Node OS images: the RHCOS build itself and the ose-rhel-coreos-N images.
-_NODE_OS_RE = re.compile(r"^(rhcos|openshift/ose-rhel-coreos(-\d+)?|rhcos-.*)$")
 
 # Section q: product tokens being considered for scope.
 CANDIDATE_TOKENS: tuple[str, ...] = (
@@ -129,17 +146,18 @@ def _sha256_of(path: Path) -> str:
     return digest.hexdigest()
 
 
-def ensure_archive(cache_dir: Path) -> Path:
-    """The latest archive in the cache, downloaded and verified if needed."""
+def ensure_archive(cache_dir: Path, base_url: str = VEX_BASE_URL) -> Path:
+    """The latest archive under ``base_url`` in the cache, downloaded and
+    verified if needed."""
     import httpx
 
     with httpx.Client(timeout=60, follow_redirects=True) as client:
-        name = client.get(VEX_BASE_URL + "archive_latest.txt").raise_for_status()
+        name = client.get(base_url + "archive_latest.txt").raise_for_status()
         name = name.text.strip()
         if "/" in name or not name.endswith(".tar.zst"):
             raise RuntimeError(f"unexpected archive name {name!r}")
         expected = (
-            client.get(VEX_BASE_URL + name + ".sha256")
+            client.get(base_url + name + ".sha256")
             .raise_for_status()
             .text.split()[0]
             .lower()
@@ -157,9 +175,9 @@ def ensure_archive(cache_dir: Path) -> Path:
 
         partial = cache_dir / (name + ".part")
         digest = hashlib.sha256()
-        print(f"Downloading {VEX_BASE_URL + name} -> {target}", file=sys.stderr)
+        print(f"Downloading {base_url + name} -> {target}", file=sys.stderr)
         try:
-            with client.stream("GET", VEX_BASE_URL + name, timeout=300) as resp:
+            with client.stream("GET", base_url + name, timeout=300) as resp:
                 resp.raise_for_status()
                 with partial.open("wb") as out:
                     for chunk in resp.iter_bytes(1 << 20):
@@ -239,16 +257,24 @@ def _cpe_token(product: dict) -> str | None:
     return None
 
 
+def _document_cve_id(doc: Any) -> str | None:
+    """The CVE id a VEX document is about, or None if it doesn't say."""
+    try:
+        value = doc["vulnerabilities"][0]["cve"]
+    except (KeyError, TypeError, IndexError):
+        try:
+            value = doc["document"]["tracking"]["id"]
+        except (KeyError, TypeError):
+            return None
+    value = str(value).strip().upper()
+    return value if value.startswith("CVE-") else None
+
+
 def _redhat_cpe_tokens(doc: Any) -> set[str]:
     return {
         token for p in _products(doc).values()
         if (token := _cpe_token(p)) is not None
     }
-
-
-def is_node_os(component: str) -> bool:
-    """RHCOS itself or an ose-rhel-coreos(-N) image."""
-    return bool(_NODE_OS_RE.match(component))
 
 
 def _relationship_components(doc: dict, products: dict[str, dict]) -> set[str]:
@@ -426,6 +452,9 @@ class VexReport:
         self.group_members: Counter[str] = Counter()
         self.hummingbird_names: list[str] = []
         self.hummingbird_cpes: list[str] = []
+        # for --commit
+        self.results: list[VexResult] = []
+        self.out_of_scope_ids: set[str] = set()
 
     def add(
         self, path: str, size: int, raw: bytes, mtime: int | None = None
@@ -465,8 +494,12 @@ class VexReport:
             return
         self._add_candidates(tokens, in_scope=result is not None)
         if result is None:
+            cve_id = _document_cve_id(doc)
+            if cve_id:
+                self.out_of_scope_ids.add(cve_id)
             return
         self.in_scope_paths.add(path)
+        self.results.append(result)
 
         cve, streams = result.cve, result.streams
         self.in_scope += 1
@@ -521,9 +554,8 @@ class VexReport:
             self.kernel_or_coreos.append((cve.cve_id, month))
 
         # k / l: node OS
-        all_components = [c for s in streams for c in s.components]
         row = (cve.cve_id, month, cve.severity)
-        if all_components and all(is_node_os(c) for c in all_components):
+        if node_os_only(result):
             self.node_os_only.append(row)
             self.node_os_other_components.update(
                 _relationship_components(doc, products)
@@ -943,6 +975,202 @@ def _format_k_to_q(report: dict[str, Any]) -> list[str]:
     return out
 
 
+# ---------------------------------------------------------------- commit
+
+
+def referenced_advisories(results: list[VexResult]) -> set[str]:
+    return {a for r in results for s in r.streams for a in s.advisories}
+
+
+def read_advisories(
+    fileobj: IO[bytes], wanted: set[str]
+) -> tuple[dict[str, Any], list[str]]:
+    """Parse the wanted advisory ids out of an advisories tar.zst stream.
+
+    Returns ({id: AdvisoryInfo}, ids whose file was found but didn't parse).
+    Members are matched by file name (``rhsa-2025_0048.json``), so only the
+    wanted ones are JSON-decoded.
+    """
+    from scraper.sources.vex.advisories import advisory_url, parse_advisory
+
+    by_name = {advisory_url(i).rsplit("/", 1)[-1]: i for i in wanted}
+    found: dict[str, Any] = {}
+    unparsed: list[str] = []
+    seen = 0
+    for path, _size, raw, _mtime in iter_members(fileobj):
+        seen += 1
+        if seen % 20_000 == 0:
+            print(f"  {seen:,} advisory files, {len(found):,} wanted found",
+                  file=sys.stderr)
+        advisory_id = by_name.get(path.rsplit("/", 1)[-1])
+        if advisory_id is None:
+            continue
+        try:
+            info = parse_advisory(json.loads(raw), source=path)
+        except ValueError:
+            info = None
+        if info is None:
+            unparsed.append(advisory_id)
+        else:
+            found[advisory_id] = info
+    return found, sorted(unparsed)
+
+
+def fetch_advisories(
+    ids: list[str], http_get=None
+) -> tuple[dict[str, Any], dict[str, str]]:
+    """Fetch advisories one by one by advisory_url(). Returns
+    ({id: AdvisoryInfo}, {id: error})."""
+    from scraper.sources.vex.advisories import advisory_url, parse_advisory
+
+    if http_get is None:
+        import httpx
+
+        client = httpx.Client(timeout=30, follow_redirects=True)
+        http_get = client.get
+    found: dict[str, Any] = {}
+    errors: dict[str, str] = {}
+    for advisory_id in ids:
+        url = advisory_url(advisory_id)
+        try:
+            resp = http_get(url)
+            if resp.status_code != 200:
+                errors[advisory_id] = f"HTTP {resp.status_code} for {url}"
+                continue
+            info = parse_advisory(resp.json(), source=url)
+        except Exception as exc:
+            errors[advisory_id] = f"{type(exc).__name__}: {exc}"[:500]
+            continue
+        if info is None:
+            errors[advisory_id] = f"unparseable: {url}"
+        else:
+            found[advisory_id] = info
+    return found, errors
+
+
+def commit(
+    client,
+    report: VexReport,
+    advisories_fileobj: IO[bytes],
+    http_get=None,
+) -> dict[str, Any]:
+    """Pass 1 (advisories) and pass 2 (VEX), then the watermark. Returns the
+    summary that main() prints; never prints or touches credentials."""
+    from scraper.sources.vex import store
+
+    summary: dict[str, Any] = {}
+    referenced = referenced_advisories(report.results)
+
+    # ---- pass 1: advisories
+    infos, unparsed = read_advisories(advisories_fileobj, referenced)
+    missing = sorted(referenced - infos.keys())
+    to_fetch = missing[:_MAX_INDIVIDUAL_FETCHES]
+    fetched, fetch_errors = fetch_advisories(to_fetch, http_get) if to_fetch \
+        else ({}, {})
+    infos.update(fetched)
+    rows = [store.advisory_row(info) for _, info in sorted(infos.items())]
+    rows += [
+        store.advisory_error_row(i, e) for i, e in sorted(fetch_errors.items())
+    ]
+    adv = store.upsert_advisories(client, rows)
+    summary["advisories"] = {
+        "referenced": len(referenced),
+        "in_archive": len(referenced) - len(missing),
+        "unparsed_in_archive": unparsed,
+        "missing_from_archive": len(missing),
+        "fetched_individually": sorted(fetched),
+        "fetch_errors": fetch_errors,
+        "not_fetched_over_cap": missing[_MAX_INDIVIDUAL_FETCHES:],
+        **adv.as_dict(),
+        "failed_ids": adv.failed_ids,
+    }
+
+    # ---- pass 2: VEX
+    hashes = store.fetch_hashes(client)
+    vex = store.write_results(client, report.results, infos, hashes)
+    out_of_scope = sorted(set(hashes) & report.out_of_scope_ids)
+    removed, remove_failed = store.remove_cves(client, out_of_scope)
+    summary["vex"] = {
+        "in_scope": len(report.results),
+        **vex.as_dict(),
+        "failed_ids": vex.failed_ids[:50],
+        "rejected_ids": vex.rejected_ids[:50],
+        "removed_out_of_scope": removed,
+        "remove_failed": remove_failed,
+    }
+
+    # ---- watermark
+    write_errors = adv.failed + vex.failed + len(remove_failed)
+    watermark = report.archive_time if write_errors == 0 else None
+    error = None
+    if write_errors:
+        error = (
+            f"{write_errors} write error(s): {adv.failed} advisories, "
+            f"{vex.failed} CVEs, {len(remove_failed)} removals"
+        )
+    stats = {
+        "advisories": adv.as_dict(),
+        "vex": vex.as_dict(),
+        "removed_out_of_scope": removed,
+        "archive_time": report.archive_time.isoformat()
+        if report.archive_time else None,
+    }
+    try:
+        store.set_sync_state(
+            client, watermark=watermark, stats=stats, error=error
+        )
+        summary["watermark"] = watermark.isoformat() if watermark else None
+    except Exception as exc:
+        summary["watermark"] = None
+        error = f"{error + '; ' if error else ''}vex_sync_state: {exc}"
+    summary["watermark_note"] = (
+        "set" if summary["watermark"] else
+        f"NOT set ({error or 'no archive time'})"
+    )
+    return summary
+
+
+def format_commit_summary(summary: dict[str, Any], runtime: float) -> str:
+    a, v = summary["advisories"], summary["vex"]
+    out = ["", "=" * 72, "Commit", "=" * 72]
+    out.append("Pass 1: rh_advisories")
+    out.append(f"  referenced by in-scope CVEs  {a['referenced']}")
+    out.append(f"  found in archive             {a['in_archive']}")
+    out.append(f"  missing from archive         {a['missing_from_archive']}")
+    out.append(f"  fetched individually         "
+               f"{len(a['fetched_individually'])}"
+               + (f"  ({', '.join(a['fetched_individually'])})"
+                  if a["fetched_individually"] else ""))
+    out.append(f"  rows written {a['written']}, skipped (unchanged) "
+               f"{a['skipped']}, failed {a['failed']}")
+    for advisory_id, err in a["fetch_errors"].items():
+        out.append(f"    fetch error {advisory_id}: {err}")
+    if a["not_fetched_over_cap"]:
+        out.append(f"  not fetched (over the {_MAX_INDIVIDUAL_FETCHES} cap): "
+                   f"{len(a['not_fetched_over_cap'])}: "
+                   + ", ".join(a["not_fetched_over_cap"]))
+    if a["unparsed_in_archive"]:
+        out.append("  unparseable in archive: "
+                   + ", ".join(a["unparsed_in_archive"]))
+    for advisory_id in a["failed_ids"]:
+        out.append(f"    write failed {advisory_id}")
+    out.append("Pass 2: cve_records + cve_product_status")
+    out.append(f"  in-scope CVEs                {v['in_scope']}")
+    out.append(f"  records written {v['written']}, skipped (hash-equal) "
+               f"{v['skipped']}, failed {v['failed']}, rejected "
+               f"{v['rejected']}")
+    out.append(f"  stream rows written          {v['stream_rows_written']}")
+    out.append(f"  stale stream rows deleted    {v['stale_deleted']}")
+    out.append(f"  removed (now out of scope)   {v['removed_out_of_scope']}")
+    for label in ("failed_ids", "rejected_ids", "remove_failed"):
+        if v[label]:
+            out.append(f"  {label}: {', '.join(v[label])}")
+    out.append(f"Watermark: {summary['watermark'] or '-'} "
+               f"({summary['watermark_note']})")
+    out.append(f"Commit runtime: {runtime:.1f}s")
+    return "\n".join(out)
+
+
 # ------------------------------------------------------------------ main
 
 
@@ -998,9 +1226,16 @@ def main(argv: list[str] | None = None) -> None:
                         help="local vex/changes.csv; default: download it")
     parser.add_argument("--verbose", action="store_true",
                         help="show the parser's per-document warnings")
+    parser.add_argument("--commit", action="store_true",
+                        help="write to Supabase (default: dry run)")
+    parser.add_argument("--advisories-archive", type=Path,
+                        help="local advisories .tar.zst; default: download "
+                             "the latest (only read with --commit)")
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    # One INFO line per HTTP request otherwise (thousands with --commit).
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     if not args.verbose:
         # Thousands of "no recognised severity" warnings otherwise; they are
         # counted in section c instead.
@@ -1038,6 +1273,36 @@ def main(argv: list[str] | None = None) -> None:
     if args.json_out:
         args.json_out.write_text(json.dumps(data, indent=2) + "\n", "utf-8")
         print(f"\nJSON written to {args.json_out}", file=sys.stderr)
+
+    stream_rows = sum(len(r.streams) for r in report.results)
+    print(
+        f"\nWould write: {len(report.results):,} cve_records, "
+        f"{stream_rows:,} cve_product_status rows, "
+        f"{len(referenced_advisories(report.results)):,} referenced "
+        f"advisories; snapshot {report.archive_time.isoformat() if report.archive_time else '-'}"
+    )
+    if not args.commit:
+        print("Dry run: nothing written. Re-run with --commit to write.")
+        return
+    if args.limit is not None:
+        sys.exit("--commit with --limit would set the watermark from a "
+                 "partial archive; drop --limit.")
+
+    from urllib.parse import urlparse
+
+    from scraper.supabase_client import SupabaseClient
+
+    client = SupabaseClient().client
+    host = urlparse(os.environ.get("SUPABASE_URL", "")).hostname
+    print(f"Committing to Supabase at {host}", file=sys.stderr)
+    commit_started = time.monotonic()
+    advisories_archive = args.advisories_archive or ensure_archive(
+        args.cache_dir, ADVISORIES_BASE_URL
+    )
+    with advisories_archive.open("rb") as fh:
+        summary = commit(client, report, fh)
+    print(format_commit_summary(summary, time.monotonic() - commit_started))
+    print(f"Total runtime: {time.monotonic() - started:.1f}s")
 
 
 if __name__ == "__main__":

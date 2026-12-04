@@ -28,6 +28,12 @@ FIXTURES = Path(__file__).parent / "fixtures" / "vex"
 OCP = "OpenShift Container Platform"
 ACM = "Advanced Cluster Management"
 MESH = "OpenShift Service Mesh"
+_CERT_MANAGER = (
+    "cert-manager/cert-manager-istio-csr-rhel9",
+    "cert-manager/cert-manager-operator-rhel9",
+    "cert-manager/jetstack-cert-manager-acmesolver-rhel9",
+    "cert-manager/jetstack-cert-manager-rhel9",
+)
 KIALI = "openshift-service-mesh/kiali-rhel9"
 
 
@@ -64,6 +70,12 @@ IN_SCOPE = {
              ("rhcos",), ("rhcos",), ("RHSA-2026:95346",), date(2026, 11, 6)),
             (OCP, "openshift", "5.0", False, "fixed",
              ("rhcos",), ("rhcos",), ("RHSA-2026:94537",), date(2026, 11, 9)),
+            # cert-manager joined the scope in "Other Red Hat operators".
+            ("Other Red Hat operators", "cert_manager", "1.20", False, "fixed",
+             _CERT_MANAGER, _CERT_MANAGER,
+             ("RHSA-2026:72394", "RHSA-2026:72395", "RHSA-2026:72399",
+              "RHSA-2026:72470", "RHSA-2026:72475", "RHSA-2026:72476"),
+             date(2026, 9, 28)),
         ],
     ),
     # (c) no_fix_planned ("Out of support scope") on 3.11

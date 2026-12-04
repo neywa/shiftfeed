@@ -35,11 +35,20 @@ python -m scraper.backfill_cve_scores            # dry run (default, writes noth
 python -m scraper.backfill_cve_scores --commit   # apply
 
 # Measure Red Hat's full CSAF VEX set (weekly ~430 MB archive, streamed, cached
-# in ~/.cache/shiftfeed/). Read-only: writes nothing to Supabase, has no
-# --commit. Needs the optional extra: pip install -e "scraper/[backfill]".
+# in ~/.cache/shiftfeed/) and optionally write it to the phase9 tables.
+# Dry run by default (writes nothing). Needs the optional extra:
+# pip install -e "scraper/[backfill]".
 python -m scraper.backfill_vex --limit 2000              # smoke run
 python -m scraper.backfill_vex --json-out vex_report.json
+python -m scraper.backfill_vex --commit                  # write to Supabase
 ```
+
+`backfill_vex --commit` (~5 min; first full write 2026-12-04: 8,143 CVEs, 30,642 stream rows, 3,616 advisories):
+- **Pass 1** streams the CSAF *advisories* archive (~130 MB, cached + sha256-checked like the VEX one). It parses only the RHSA/RHBA/RHEA ids that in-scope CVEs reference, into `rh_advisories`. Ids missing from the archive are fetched one by one via `advisory_url()`, max 200. A failed fetch gets a row with only `fetch_error` set, which never overwrites a good row.
+- **Pass 2** writes every in-scope CVE via [store.py](scraper/sources/vex/store.py). It also removes stored CVEs whose VEX file *in this archive* is now out of scope. It never removes "stored minus archive", which would delete CVEs newer than the snapshot.
+- **The watermark is set only if neither pass had a write error.** `vex_sync_state.changes_watermark` takes the archive's snapshot time, which is its newest member mtime and never a constant. Rows `to_rows` refuses are counted as *rejected*, not as write errors.
+- **A re-run is idempotent and reports ~everything skipped.** CVEs are compared by `content_hash`, advisories by their content.
+- `--commit` refuses `--limit`, because a partial archive would set a wrong watermark.
 
 ### Flutter app (from `app/`)
 
@@ -195,6 +204,14 @@ self-healing across offline launches.
   - `articles.url` gets an operator+version fragment (`…openshift_operators#redHatOpenshiftGitops-Agnostic-1-21`) precisely because `url` is the global unique key — a version-less URL would overwrite the prior GA in place and, with `notified` still true, silently stop all future pushes for that operator.
   - First-ever run uses `seed_only=True` (same pattern as `ocp_versions.py`): ~60 operators would otherwise land in the feed at once. The `operator_versions` table was seeded against the live page on 2026-07-16, so this path is already spent — it only re-arms if the table is emptied.
   - Tests parse a pruned fixture of the real page at `scraper/tests/fixtures/openshift_operators.html`. It intentionally retains the page's real malformed entries (a prose table row, an `N/A` version, a name-only entry) — don't "clean it up".
+
+- **VEX CVE catalogue (phase9 tables):** lives in [scraper/sources/vex/](scraper/sources/vex/). The parser is `parser.py` and `advisories.py`, and the one-off load is `backfill_vex --commit`; the hourly incremental sync is not built yet. Notes when touching it:
+  - **Scope is the CPE table in [products.py](scraper/sources/vex/products.py):** one product token per prefix, grouped into families. The families are OCP, ACM (adds Global Hub), ACS, GitOps, Pipelines, Service Mesh, Virtualization, Logging and Observability (adds distributed tracing, Network Observability and power monitoring), and **Other Red Hat operators**. That last family holds ODF (and `openshift_container_storage`, ODF's legacy name), Serverless (both tokens), OADP, Builds, sandboxed containers, cert-manager, External Secrets, Compliance, File Integrity, Security Profiles, Custom Metrics Autoscaler, Kube Descheduler, Update Service, Multiarch Tuning, Secondary Scheduler, Kueue, Run Once Duration Override, the seven `workload_availability_*` tokens, Connectivity Link and Quay.
+  - **Deliberately out of scope:** `openshift_ai`, `openshift_devspaces`, `openshift_lightspeed` and `lightspeed_*` are separate products with high volume; `openshift_service_on_aws` is a managed service; `hummingbird` is Red Hat Hardened Images. Adding a product means a prefix plus a `PRODUCT_LABELS` entry. The label is what gets stored in `cve_records.products`, so the app never needs the CPE table.
+  - **The trap:** every prefix ends in `:`, so `cpe:/a:redhat:openshift:` never matches `openshift_*`. Without the colon, ODF, Builds, AI and the rest would all file under OCP. `test_vex_products.py` pins this.
+  - **Node OS** has one shared rule, [node_os.py](scraper/sources/vex/node_os.py): `rhcos`, `openshift/ose-rhel-coreos(-N)` or `rhcos-*`. It drives both `cve_records.node_os_only` and report section k, and node-OS CVEs are flagged, never dropped.
+  - **[store.py](scraper/sources/vex/store.py) is the only module that writes VEX data to Supabase.** Each CVE carries a `content_hash` (sha256 of both row sets, `updated_at` excluded), and an equal hash means no write. Writes go record (hash `"pending"`) → stream rows → stale-row delete → record with the real hash, so a half-written CVE is rewritten on the next run instead of being skipped forever.
+  - **Severity is stored raw, in Red Hat's words.** NVD words are refused, never mapped.
 
 For curated sources there is no config file — everything is in code. **Per-user RSS feeds (Phase 6) are different:** they live in `user_rss_sources` and are added by Pro users via the app, not in code. The scraper picks them up automatically each run via [`fetch_user_sources()`](scraper/sources/user_rss.py).
 

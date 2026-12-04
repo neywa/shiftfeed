@@ -11,6 +11,24 @@ from scraper.sources.vex.products import (
 OCP = "OpenShift Container Platform"
 ACM = "Advanced Cluster Management"
 LOGGING = "Logging and Observability"
+OTHER = "Other Red Hat operators"
+
+_OTHER_TOKENS = (
+    "openshift_data_foundation", "openshift_container_storage", "serverless",
+    "openshift_serverless", "openshift_api_data_protection",
+    "openshift_builds", "openshift_sandboxed_containers", "cert_manager",
+    "external_secrets_operator", "openshift_compliance_operator",
+    "openshift_file_integrity_operator",
+    "openshift_security_profiles_operator",
+    "openshift_custom_metrics_autoscaler", "kube_descheduler_operator",
+    "openshift_update_service", "multiarch_tuning_operator",
+    "openshift_secondary_scheduler", "kueue_operator",
+    "run_once_duration_override_operator", "workload_availability_nhc",
+    "workload_availability_far", "workload_availability_nmo",
+    "workload_availability_mdr", "workload_availability_snr",
+    "workload_availability_sbr", "workload_availability_node_healthcheck",
+    "connectivity_link", "quay",
+)
 
 
 @pytest.mark.parametrize(
@@ -35,6 +53,11 @@ LOGGING = "Logging and Observability"
         ("container_native_virtualization", "OpenShift Virtualization"),
         ("logging", LOGGING),
         ("cluster_observability_operator", LOGGING),
+        ("openshift_distributed_tracing", LOGGING),
+        ("network_observ_optr", LOGGING),
+        ("openshift_power_monitoring", LOGGING),
+        ("multicluster_globalhub", ACM),
+        *((token, OTHER) for token in _OTHER_TOKENS),
     ],
 )
 def test_in_scope(product, family, version_suffix, stream, major_only):
@@ -57,7 +80,17 @@ def test_el_variants_collapse_into_one_stream():
         ("cpe:/a:redhat:openshift_pipelines:1", "OpenShift Pipelines"),
         ("cpe:/a:redhat:openshift_ai:3.4::el9", None),
         ("cpe:/a:redhat:openshift_ai", None),
-        ("cpe:/a:redhat:openshift_builds:1.1::el9", None),
+        ("cpe:/a:redhat:openshift_builds:1.1::el9", OTHER),
+        ("cpe:/a:redhat:openshift_data_foundation:4.16::el9", OTHER),
+        ("cpe:/a:redhat:openshift_container_storage:4", OTHER),
+        ("cpe:/a:redhat:openshift_serverless:1.35::el8", OTHER),
+        ("cpe:/a:redhat:openshift_distributed_tracing:3.5", LOGGING),
+        ("cpe:/a:redhat:openshift_power_monitoring:0.4", LOGGING),
+        ("cpe:/a:redhat:openshift_update_service:5", OTHER),
+        ("cpe:/a:redhat:openshift_devspaces:3::el9", None),
+        ("cpe:/a:redhat:openshift_lightspeed:1::el9", None),
+        ("cpe:/a:redhat:openshift_service_on_aws", None),
+        ("cpe:/a:redhat:openshift_ironic:4.16", None),
     ],
 )
 def test_openshift_prefix_does_not_swallow_its_neighbours(cpe, family):
@@ -89,7 +122,17 @@ def test_every_product_has_a_label():
         "junk",
         "cpe:/o:redhat:enterprise_linux:9",
         "cpe:/a:redhat:enterprise_linux:9::appstream",
-        "cpe:/a:redhat:quay:3",
+        # Out of scope on purpose (see the comment in products.py).
+        "cpe:/a:redhat:openshift_ai:3.4::el9",
+        "cpe:/a:redhat:openshift_devspaces:3::el9",
+        "cpe:/a:redhat:openshift_lightspeed:1::el9",
+        "cpe:/a:redhat:lightspeed_core:0.3::el9",
+        "cpe:/a:redhat:openshift_service_on_aws",
+        "cpe:/a:redhat:hummingbird:1",
+        # Prefix collisions: a token that merely starts like an in-scope one.
+        "cpe:/a:redhat:quay_enterprise:3",
+        "cpe:/a:redhat:serverless_functions:1",
+        "cpe:/a:redhat:workload_availability_new:1",
         "cpe:/a:redhat:ocp_tools:4.13::el8",
         "cpe:/a:redhat:acme:2",
         "cpe:/a:redhat:",
@@ -97,3 +140,17 @@ def test_every_product_has_a_label():
 )
 def test_out_of_scope(cpe):
     assert classify_cpe(cpe) is None
+
+
+def test_quay_is_in_scope():
+    assert classify_cpe("cpe:/a:redhat:quay:3") == (OTHER, "quay", "3", True)
+
+
+def test_serverless_tokens_share_a_label():
+    assert PRODUCT_LABELS["serverless"] == PRODUCT_LABELS["openshift_serverless"]
+
+
+def test_container_storage_label_names_odf():
+    assert "OpenShift Data Foundation" in PRODUCT_LABELS[
+        "openshift_container_storage"
+    ]
