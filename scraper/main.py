@@ -28,6 +28,11 @@ from scraper.sources.user_rss import (
     fetch_user_sources,
     update_source_error,
 )
+from scraper.sources.vex.announce import (
+    articles_from_records,
+    mark_announced,
+    select_announcements,
+)
 from scraper.sources.vex.sync import sync_vex
 from scraper.supabase_client import SupabaseClient
 
@@ -146,11 +151,90 @@ def push_cve_alerts(
     return routed, unroutable
 
 
+def merge_vex_articles(
+    articles: list[Article], vex_articles: list[Article]
+) -> tuple[list[Article], list[Article]]:
+    """Adds the VEX announcements, de-duplicated by url, the VEX one winning.
+
+    ``articles.url`` is the global unique key, and Hydra (``security.py``)
+    builds the very same Red Hat CVE url. Upserting both in one run would be
+    last-writer-wins on the row. Returns ``(merged, displaced)``:
+    ``displaced`` are the non-VEX articles dropped for sharing a VEX url.
+    """
+    vex_urls = {a.url for a in vex_articles}
+    kept = [a for a in articles if a.url not in vex_urls]
+    displaced = [a for a in articles if a.url in vex_urls]
+    return kept + list(vex_articles), displaced
+
+
+def announce_upserted(
+    client,
+    vex_articles: list[Article],
+    upserted_urls: set[str],
+    now: datetime,
+    dry_run: bool,
+) -> list[str]:
+    """Stamps ``announced_at`` for the VEX CVEs whose article upsert landed.
+
+    Never in a dry run. A VEX article that failed to upsert, or that
+    enrichment dropped, stays unannounced and is retried next run. Returns
+    the CVE ids handed to ``mark_announced`` ([] in a dry run).
+    """
+    if dry_run:
+        return []
+    ids = [
+        next(t for t in a.tags if t.startswith("CVE-"))
+        for a in vex_articles
+        if a.url in upserted_urls
+    ]
+    if ids:
+        mark_announced(client.client, ids, now)
+    return ids
+
+
+def _report_vex_announcements(
+    vex_articles: list[Article], new_cve_urls: set[str]
+) -> None:
+    """One line per VEX announcement. ``notified`` marks one whose url the
+    ledger already has as pushed (Hydra got there first): it would be
+    upserted and announced, but not pushed again."""
+    print(f"VEX announcements: {len(vex_articles)} (would announce; nothing")
+    print("        written: no upsert, announced_at untouched)")
+    print()
+    if not vex_articles:
+        print("  (none eligible)")
+        print()
+        return
+    counts: dict[str, int] = {}
+    already = 0
+    for article in vex_articles:
+        cve_id = next(
+            (t for t in article.tags if t.startswith("CVE-")), "CVE"
+        )
+        word = severity_word_for_article(article) or "<none>"
+        topic = topic_for_article(article) or "<unroutable>"
+        counts[topic] = counts.get(topic, 0) + 1
+        published = (
+            article.published_at.isoformat() if article.published_at else "-"
+        )
+        pushed = "" if article.url in new_cve_urls else "  notified"
+        if pushed:
+            already += 1
+        print(f"  {cve_id:<18} {word:<10} {topic:<14} {published}{pushed}")
+    print()
+    for topic in [*CVE_TOPICS, "<unroutable>"]:
+        if topic in counts:
+            print(f"  {topic:<14} {counts[topic]:>4}")
+    print(f"  already notified (no push): {already}")
+    print()
+
+
 def _report_dry_run(
     all_articles: list[Article],
     new_cves: list[Article],
     fcm: FCMSender,
     cache: NotifiedCache,
+    vex_articles: list[Article] | None = None,
 ) -> None:
     """Prints the routing distribution without sending or writing anything.
 
@@ -208,6 +292,7 @@ def _report_dry_run(
     else:
         push_cve_alerts(new_cves, fcm, cache, dry_run=True)
     print()
+    _report_vex_announcements(vex_articles or [], {a.url for a in new_cves})
     print("=" * 60)
 
 
@@ -311,6 +396,36 @@ def main(dry_run_push: bool = False) -> None:
     except Exception as e:
         print(f"VEX sync failed: {e}")
 
+    # VEX announcements: newly eligible cve_records rows become Articles and
+    # join the same pipeline (upsert, notified ledger, severity routing,
+    # alert rules, digest). Own guard: a failure never blocks the upsert.
+    announce_now = datetime.now(timezone.utc)
+    vex_articles: list[Article] = []
+    announce_stats: dict = {}
+    try:
+        vex_articles = articles_from_records(
+            select_announcements(
+                client.client, announce_now, stats=announce_stats
+            )
+        )
+    except Exception as e:
+        vex_articles = []
+        print(f"VEX announcements failed: {e}")
+    print(
+        f"VEX announcements: {len(vex_articles)} "
+        f"(capped: {'yes' if announce_stats.get('capped') else 'no'})"
+    )
+    all_articles, displaced = merge_vex_articles(all_articles, vex_articles)
+    if displaced:
+        security_urls = {a.url for a in security_articles}
+        from_hydra = sum(1 for a in displaced if a.url in security_urls)
+        print(
+            f"VEX/Hydra url overlap: {len(displaced)} article(s) replaced by "
+            f"the VEX version ({from_hydra} from Hydra)"
+        )
+    else:
+        print("VEX/Hydra url overlap: 0")
+
     print(f"RSS articles: {len(rss_articles)}")
     print(f"GitHub release articles: {len(github_articles)}")
     print(f"Security advisory articles: {len(security_articles)}")
@@ -332,10 +447,19 @@ def main(dry_run_push: bool = False) -> None:
     if dropped:
         print(f"Dropped {len(dropped)} rejected CVE record(s)")
 
-    for article in all_articles:
-        client.upsert_article(article)
+    # A dry run writes nothing new: VEX articles are reported, not upserted
+    # (and so get no cve_alerts row either).
+    vex_urls = {a.url for a in vex_articles}
+    to_write = [
+        a for a in all_articles if not (dry_run_push and a.url in vex_urls)
+    ]
 
-    for article in all_articles:
+    upserted_urls: set[str] = set()
+    for article in to_write:
+        if client.upsert_article(article):
+            upserted_urls.add(article.url)
+
+    for article in to_write:
         cvss = next(
             (t for t in article.tags if t.startswith("cvss:")), None
         )
@@ -357,6 +481,16 @@ def main(dry_run_push: bool = False) -> None:
                     cvss=cvss_value,
                     severity=severity,
                 )
+
+    # Only after the upserts: announced_at is the "this CVE has an article"
+    # ledger, so it must never get ahead of the article it records.
+    announce_upserted(
+        client,
+        [a for a in all_articles if a.url in vex_urls],
+        upserted_urls,
+        announce_now,
+        dry_run=dry_run_push,
+    )
 
     fcm = FCMSender()
     cache = NotifiedCache(client)
@@ -381,7 +515,13 @@ def main(dry_run_push: bool = False) -> None:
     release_count = len(new_releases)
 
     if dry_run_push:
-        _report_dry_run(all_articles, new_cves, fcm, cache)
+        _report_dry_run(
+            all_articles,
+            new_cves,
+            fcm,
+            cache,
+            vex_articles=[a for a in all_articles if a.url in vex_urls],
+        )
         return
 
     push_cve_alerts(new_cves, fcm, cache)
@@ -475,8 +615,9 @@ if __name__ == "__main__":
         help=(
             "Fetch and upsert as normal, then report what the CVE push "
             "stage WOULD send (topic + CVE id + severity) without calling "
-            "Firebase or touching the notified ledger. Skips the release, "
-            "alert-rule and digest stages."
+            "Firebase or touching the notified ledger. VEX announcements "
+            "are reported but not upserted, and announced_at is not set. "
+            "Skips the release, alert-rule and digest stages."
         ),
     )
     args = parser.parse_args()

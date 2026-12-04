@@ -22,7 +22,12 @@ class SupabaseClient:
     def client(self) -> Client:
         return self._client
 
-    def upsert_article(self, article: Article) -> None:
+    def upsert_article(self, article: Article) -> bool:
+        """Upserts one article (ON CONFLICT url). Never raises.
+
+        Returns True if the write succeeded. main() uses that to stamp
+        ``cve_records.announced_at`` only for VEX articles that landed.
+        """
         try:
             row = article.to_dict()
             (
@@ -31,8 +36,10 @@ class SupabaseClient:
                 .execute()
             )
             print(f"Saved: {article.title}")
+            return True
         except Exception:
             _logger.exception("Failed to upsert article")
+            return False
 
     def upsert_cve_alert(
         self,
