@@ -5,6 +5,7 @@
 // retired cve_alerts table, and a row opens the CVE screen with that CVE
 // pre-selected rather than launching an article URL.
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shiftfeed/models/cve_fix_status.dart';
 import 'package:shiftfeed/models/cve_record.dart';
@@ -25,11 +26,12 @@ Widget _sidebar(
   List<CveRecord> records, {
   VoidCallback? onViewAll,
   FakeCveRepository? repo,
+  double width = 280,
 }) => Scaffold(
   body: Align(
     alignment: Alignment.topRight,
     child: SizedBox(
-      width: 280,
+      width: width,
       child: LatestCvesSidebar(
         records: records,
         onViewAll: onViewAll ?? () {},
@@ -170,5 +172,64 @@ void main() {
       await tester.pumpAndSettle();
       expect(pushes.pushes, before);
     });
+  });
+
+  // The live right sidebar's content column is ~240dp wide (measured on the
+  // 1440 web capture: x 1181 to 1420). A single-line row there left the
+  // title ~8 characters ("runc: git…") once a 6-digit id and "20 hours
+  // ago" took their share, hence the two-line row.
+  group('at the real ~240dp sidebar width', () {
+    const width = 240.0;
+    const title =
+        'runc: github.com/opencontainers/runc: runc: CRIU external mount '
+        'key delimiter injection via symlink allows host path bind-mount '
+        'on restore';
+    final live = [
+      for (var i = 0; i < 4; i++)
+        record(
+          'CVE-2026-11910$i',
+          title: title,
+          fix: i == 3 ? null : CveFixStatus.none,
+          published: DateTime.now().subtract(const Duration(hours: 20)),
+        ),
+    ];
+
+    for (final scale in [1.0, 1.3]) {
+      testWidgets('title shows >= 30 characters, no overflow, '
+          'text scale $scale', (tester) async {
+        await loadAppFonts();
+        setSurface(tester, 1280);
+        await tester.pumpWidget(
+          host(_sidebar(live, width: width), textScale: scale),
+        );
+        expect(tester.takeException(), isNull);
+        expect(find.text('20 hours ago'), findsNWidgets(4));
+
+        final titles = find.text(title);
+        expect(titles, findsNWidgets(4));
+        final text = tester.widget<Text>(titles.first);
+        expect(text.maxLines, 2);
+        expect(text.overflow, TextOverflow.ellipsis);
+
+        // How many characters are actually visible: the text position at
+        // the end of the last laid-out line.
+        final para = tester.renderObject<RenderParagraph>(
+          find.descendant(of: titles.first, matching: find.byType(RichText)),
+        );
+        final size = para.size;
+        final visible = para
+            .getPositionForOffset(Offset(size.width, size.height - 1))
+            .offset;
+        // ignore: avoid_print
+        print('scale $scale: $visible visible title characters');
+        expect(visible, greaterThanOrEqualTo(30));
+
+        // The id isn't squeezed: it sits on line 1 with the age.
+        final id = tester.getRect(find.text('CVE-2026-119100'));
+        final age = tester.getRect(find.text('20 hours ago').first);
+        expect(age.left, greaterThanOrEqualTo(id.right));
+        expect(tester.getRect(titles.first).top, greaterThan(id.bottom));
+      });
+    }
   });
 }

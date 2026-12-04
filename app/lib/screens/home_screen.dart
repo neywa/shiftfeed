@@ -2189,6 +2189,12 @@ class LatestCvesSidebar extends StatelessWidget {
     );
   }
 
+  /// Indent of line 2 under the CVE id: the dot's width plus its gap.
+  static const double _titleIndent = 8 + 6;
+
+  /// Two lines: dot + CVE id + right-aligned age, then the title (up to two
+  /// lines) under the id. One line left the title ~8 characters in the
+  /// ~240dp sidebar once a 6-digit id and "20 hours ago" took their share.
   Widget _row(BuildContext context, CveRecord r) {
     final primary = textPrimaryOf(context);
     final muted = textMutedOf(context);
@@ -2200,50 +2206,61 @@ class LatestCvesSidebar extends StatelessWidget {
         onTap: () => _open(context, r.cveId),
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 2),
-          child: Row(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Fix-status light. An unknown status gets a hollow muted
-              // ring rather than a guessed colour.
-              Tooltip(
-                message: fix?.label ?? 'Fix status unknown',
-                child: Container(
-                  width: 8,
-                  height: 8,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: fix?.colorOf(context),
-                    border: fix == null
-                        ? Border.all(color: muted, width: 1)
-                        : null,
+              Row(
+                children: [
+                  // Fix-status light. An unknown status gets a hollow muted
+                  // ring rather than a guessed colour.
+                  Tooltip(
+                    message: fix?.label ?? 'Fix status unknown',
+                    child: Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: fix?.colorOf(context),
+                        border: fix == null
+                            ? Border.all(color: muted, width: 1)
+                            : null,
+                      ),
+                    ),
                   ),
-                ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      r.cveId,
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: primary,
+                      ),
+                    ),
+                  ),
+                  if (published != null) ...[
+                    const SizedBox(width: 6),
+                    Text(
+                      timeago.format(published),
+                      maxLines: 1,
+                      style: AppTextStyles.caption.copyWith(color: muted),
+                    ),
+                  ],
+                ],
               ),
-              const SizedBox(width: 6),
-              Text(
-                r.cveId,
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: primary,
-                ),
-              ),
-              const SizedBox(width: 6),
-              Expanded(
+              const SizedBox(height: 3),
+              Padding(
+                padding: const EdgeInsets.only(left: _titleIndent),
                 child: Text(
                   r.title,
-                  maxLines: 1,
-                  softWrap: false,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11, color: primary),
+                  style: TextStyle(fontSize: 11, height: 1.35, color: primary),
                 ),
               ),
-              if (published != null) ...[
-                const SizedBox(width: 4),
-                Text(
-                  timeago.format(published),
-                  style: AppTextStyles.caption.copyWith(color: muted),
-                ),
-              ],
             ],
           ),
         ),
