@@ -1,0 +1,978 @@
+{
+  "document": {
+    "aggregate_severity": {
+      "namespace": "https://access.redhat.com/security/updates/classification/",
+      "text": "Important"
+    },
+    "category": "csaf_security_advisory",
+    "csaf_version": "2.0",
+    "distribution": {
+      "text": "Copyright © Red Hat, Inc. All rights reserved.",
+      "tlp": {
+        "label": "WHITE",
+        "url": "https://www.first.org/tlp/"
+      }
+    },
+    "lang": "en",
+    "notes": [
+      {
+        "category": "summary",
+        "text": "Kiali 2.17.17 for Red Hat OpenShift Service Mesh 3.2 is now available.\nRed Hat Product Security has rated this update as having a security impact of Important. A Common Vulnerability Scoring System (CVSS) base score, which gives a detailed severity rating, is available for each vulnerability from the CVE link(s) in the References section.",
+        "title": "Topic"
+      },
+      {
+        "category": "general",
+        "text": "Kiali 2.17.17, for Red Hat OpenShift Service Mesh 3.2, provides observability for the service mesh by offering a visual representation of the mesh topology and metrics, helping users monitor, trace, and manage efficiently.\n\nSecurity Fix(es):\n\n* CVE-2026-116498 openshift-service-mesh/kiali-rhel9: Kiali: missing namespace authorization in health, ztunnel logs, and ztunnel config dump APIs (OSSM-16437)\n* CVE-2026-78661 openshift-service-mesh/kiali-rhel9: golang.org/x/net/html: Denial of Service via crafted HTML input (OSSM-16719)\n* CVE-2026-111756 openshift-service-mesh/kiali-rhel9: follow-redirects: Information disclosure via array-formatted headers during cross-origin redirects (OSSM-16864)\n* CVE-2026-111756 openshift-service-mesh/kiali-ossmc-rhel9: follow-redirects: Information disclosure via array-formatted headers during cross-origin redirects (OSSM-16863)\n* CVE-2026-136612 openshift-service-mesh/kiali-rhel9: kiali: ServiceAccount token disclosure via POST /api/tracing/check with caller-controlled destination (OSSM-16871)\n\nFor more details about the security issue(s), including the impact, a CVSS score, acknowledgments, and other related information, refer to the CVE page(s) listed in the References section.",
+        "title": "Details"
+      },
+      {
+        "category": "legal_disclaimer",
+        "text": "This content is licensed under the Creative Commons Attribution 4.0 International License (https://creativecommons.org/licenses/by/4.0/). If you distribute this content, or a modified version of it, you must provide attribution to Red Hat Inc. and provide a link to the original.",
+        "title": "Terms of Use"
+      }
+    ],
+    "publisher": {
+      "category": "vendor",
+      "contact_details": "https://access.redhat.com/security/team/contact/",
+      "issuing_authority": "Red Hat Product Security is responsible for vulnerability handling across all Red Hat products and services.",
+      "name": "Red Hat Product Security",
+      "namespace": "https://www.redhat.com"
+    },
+    "references": [
+      {
+        "category": "self",
+        "summary": "https://access.redhat.com/errata/RHSA-2026:107028",
+        "url": "https://access.redhat.com/errata/RHSA-2026:107028"
+      },
+      {
+        "category": "external",
+        "summary": "https://access.redhat.com/security/cve/CVE-2026-111756",
+        "url": "https://access.redhat.com/security/cve/CVE-2026-111756"
+      },
+      {
+        "category": "external",
+        "summary": "https://access.redhat.com/security/cve/CVE-2026-116498",
+        "url": "https://access.redhat.com/security/cve/CVE-2026-116498"
+      },
+      {
+        "category": "external",
+        "summary": "https://access.redhat.com/security/cve/CVE-2026-136612",
+        "url": "https://access.redhat.com/security/cve/CVE-2026-136612"
+      },
+      {
+        "category": "external",
+        "summary": "https://access.redhat.com/security/cve/CVE-2026-78661",
+        "url": "https://access.redhat.com/security/cve/CVE-2026-78661"
+      },
+      {
+        "category": "external",
+        "summary": "https://access.redhat.com/security/updates/classification",
+        "url": "https://access.redhat.com/security/updates/classification"
+      },
+      {
+        "category": "external",
+        "summary": "https://access.redhat.com/security/updates/classification/",
+        "url": "https://access.redhat.com/security/updates/classification/"
+      },
+      {
+        "category": "self",
+        "summary": "Canonical URL",
+        "url": "https://security.access.redhat.com/data/csaf/v2/advisories/2026/rhsa-2026_107028.json"
+      }
+    ],
+    "title": "Red Hat Security Advisory: Kiali 2.17.17 for Red Hat OpenShift Service Mesh 3.2",
+    "tracking": {
+      "current_release_date": "2026-12-03T11:49:24+00:00",
+      "generator": {
+        "date": "2026-12-03T11:49:24+00:00",
+        "engine": {
+          "name": "Red Hat SDEngine",
+          "version": "5.5.6"
+        }
+      },
+      "id": "RHSA-2026:107028",
+      "initial_release_date": "2026-12-02T19:55:14+00:00",
+      "revision_history": [
+        {
+          "date": "2026-12-02T19:55:14+00:00",
+          "number": "1",
+          "summary": "Initial version"
+        },
+        {
+          "date": "2026-12-02T19:55:22+00:00",
+          "number": "2",
+          "summary": "Last updated version"
+        },
+        {
+          "date": "2026-12-03T11:49:24+00:00",
+          "number": "3",
+          "summary": "Last generated version"
+        }
+      ],
+      "status": "final",
+      "version": "3"
+    }
+  },
+  "product_tree": {
+    "branches": [
+      {
+        "branches": [
+          {
+            "branches": [
+              {
+                "category": "product_name",
+                "name": "Red Hat OpenShift Service Mesh 3.2",
+                "product": {
+                  "name": "Red Hat OpenShift Service Mesh 3.2",
+                  "product_id": "Red Hat OpenShift Service Mesh 3.2",
+                  "product_identification_helper": {
+                    "cpe": "cpe:/a:redhat:service_mesh:3.2::el9"
+                  }
+                }
+              }
+            ],
+            "category": "product_family",
+            "name": "Red Hat OpenShift Service Mesh"
+          },
+          {
+            "branches": [
+              {
+                "category": "product_version",
+                "name": "registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:ba8cd22271d82dadc9d37d96ff08cb973f8a328d5a19414d504b21a4166a7538_amd64",
+                "product": {
+                  "name": "registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:ba8cd22271d82dadc9d37d96ff08cb973f8a328d5a19414d504b21a4166a7538_amd64",
+                  "product_id": "registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:ba8cd22271d82dadc9d37d96ff08cb973f8a328d5a19414d504b21a4166a7538_amd64",
+                  "product_identification_helper": {
+                    "purl": "pkg:oci/kiali-rhel9@sha256%3Aba8cd22271d82dadc9d37d96ff08cb973f8a328d5a19414d504b21a4166a7538?arch=amd64&repository_url=registry.redhat.io/openshift-service-mesh/kiali-rhel9&tag=1795611250"
+                  }
+                }
+              },
+              {
+                "category": "product_version",
+                "name": "registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:d8bbc53e7c2bec879b7f4e8aaf8056844270d57547691380baf3e1eb1af80cf3_amd64",
+                "product": {
+                  "name": "registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:d8bbc53e7c2bec879b7f4e8aaf8056844270d57547691380baf3e1eb1af80cf3_amd64",
+                  "product_id": "registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:d8bbc53e7c2bec879b7f4e8aaf8056844270d57547691380baf3e1eb1af80cf3_amd64",
+                  "product_identification_helper": {
+                    "purl": "pkg:oci/kiali-ossmc-rhel9@sha256%3Ad8bbc53e7c2bec879b7f4e8aaf8056844270d57547691380baf3e1eb1af80cf3?arch=amd64&repository_url=registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9&tag=1795611237"
+                  }
+                }
+              }
+            ],
+            "category": "architecture",
+            "name": "amd64"
+          },
+          {
+            "branches": [
+              {
+                "category": "product_version",
+                "name": "registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:d0f6869d8a27c2df174e88075bc1c2e4ea2a1e7dfab25d4d143e79d391a71a8b_arm64",
+                "product": {
+                  "name": "registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:d0f6869d8a27c2df174e88075bc1c2e4ea2a1e7dfab25d4d143e79d391a71a8b_arm64",
+                  "product_id": "registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:d0f6869d8a27c2df174e88075bc1c2e4ea2a1e7dfab25d4d143e79d391a71a8b_arm64",
+                  "product_identification_helper": {
+                    "purl": "pkg:oci/kiali-rhel9@sha256%3Ad0f6869d8a27c2df174e88075bc1c2e4ea2a1e7dfab25d4d143e79d391a71a8b?arch=arm64&repository_url=registry.redhat.io/openshift-service-mesh/kiali-rhel9&tag=1795611250"
+                  }
+                }
+              },
+              {
+                "category": "product_version",
+                "name": "registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:bc6e4d712f145af84dc481867f3c8fd5266b0e5001aa4023a6bd181b9347154f_arm64",
+                "product": {
+                  "name": "registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:bc6e4d712f145af84dc481867f3c8fd5266b0e5001aa4023a6bd181b9347154f_arm64",
+                  "product_id": "registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:bc6e4d712f145af84dc481867f3c8fd5266b0e5001aa4023a6bd181b9347154f_arm64",
+                  "product_identification_helper": {
+                    "purl": "pkg:oci/kiali-ossmc-rhel9@sha256%3Abc6e4d712f145af84dc481867f3c8fd5266b0e5001aa4023a6bd181b9347154f?arch=arm64&repository_url=registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9&tag=1795611237"
+                  }
+                }
+              }
+            ],
+            "category": "architecture",
+            "name": "arm64"
+          },
+          {
+            "branches": [
+              {
+                "category": "product_version",
+                "name": "registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:206d062da1ab6aeabe157d664d019e59b53a40461644ecf3aba43d3f592c949f_ppc64le",
+                "product": {
+                  "name": "registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:206d062da1ab6aeabe157d664d019e59b53a40461644ecf3aba43d3f592c949f_ppc64le",
+                  "product_id": "registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:206d062da1ab6aeabe157d664d019e59b53a40461644ecf3aba43d3f592c949f_ppc64le",
+                  "product_identification_helper": {
+                    "purl": "pkg:oci/kiali-rhel9@sha256%3A206d062da1ab6aeabe157d664d019e59b53a40461644ecf3aba43d3f592c949f?arch=ppc64le&repository_url=registry.redhat.io/openshift-service-mesh/kiali-rhel9&tag=1795611250"
+                  }
+                }
+              },
+              {
+                "category": "product_version",
+                "name": "registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:5b0cfa7f2a0c4c135b03c308ce9cfa71bdf406a07c08db39e95583c44f104b2a_ppc64le",
+                "product": {
+                  "name": "registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:5b0cfa7f2a0c4c135b03c308ce9cfa71bdf406a07c08db39e95583c44f104b2a_ppc64le",
+                  "product_id": "registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:5b0cfa7f2a0c4c135b03c308ce9cfa71bdf406a07c08db39e95583c44f104b2a_ppc64le",
+                  "product_identification_helper": {
+                    "purl": "pkg:oci/kiali-ossmc-rhel9@sha256%3A5b0cfa7f2a0c4c135b03c308ce9cfa71bdf406a07c08db39e95583c44f104b2a?arch=ppc64le&repository_url=registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9&tag=1795611237"
+                  }
+                }
+              }
+            ],
+            "category": "architecture",
+            "name": "ppc64le"
+          },
+          {
+            "branches": [
+              {
+                "category": "product_version",
+                "name": "registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:eb45563819ec670ab5e2eebcb144d35a7bcdca2d8d257a6ca0d68fbbd7ae78c1_s390x",
+                "product": {
+                  "name": "registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:eb45563819ec670ab5e2eebcb144d35a7bcdca2d8d257a6ca0d68fbbd7ae78c1_s390x",
+                  "product_id": "registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:eb45563819ec670ab5e2eebcb144d35a7bcdca2d8d257a6ca0d68fbbd7ae78c1_s390x",
+                  "product_identification_helper": {
+                    "purl": "pkg:oci/kiali-rhel9@sha256%3Aeb45563819ec670ab5e2eebcb144d35a7bcdca2d8d257a6ca0d68fbbd7ae78c1?arch=s390x&repository_url=registry.redhat.io/openshift-service-mesh/kiali-rhel9&tag=1795611250"
+                  }
+                }
+              },
+              {
+                "category": "product_version",
+                "name": "registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:bca66e45944066bc49a18adce95c6db0045da6c131cd9095c286028677e466b5_s390x",
+                "product": {
+                  "name": "registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:bca66e45944066bc49a18adce95c6db0045da6c131cd9095c286028677e466b5_s390x",
+                  "product_id": "registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:bca66e45944066bc49a18adce95c6db0045da6c131cd9095c286028677e466b5_s390x",
+                  "product_identification_helper": {
+                    "purl": "pkg:oci/kiali-ossmc-rhel9@sha256%3Abca66e45944066bc49a18adce95c6db0045da6c131cd9095c286028677e466b5?arch=s390x&repository_url=registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9&tag=1795611237"
+                  }
+                }
+              }
+            ],
+            "category": "architecture",
+            "name": "s390x"
+          }
+        ],
+        "category": "vendor",
+        "name": "Red Hat"
+      }
+    ],
+    "relationships": [
+      {
+        "category": "default_component_of",
+        "full_product_name": {
+          "name": "registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:5b0cfa7f2a0c4c135b03c308ce9cfa71bdf406a07c08db39e95583c44f104b2a_ppc64le as a component of Red Hat OpenShift Service Mesh 3.2",
+          "product_id": "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:5b0cfa7f2a0c4c135b03c308ce9cfa71bdf406a07c08db39e95583c44f104b2a_ppc64le"
+        },
+        "product_reference": "registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:5b0cfa7f2a0c4c135b03c308ce9cfa71bdf406a07c08db39e95583c44f104b2a_ppc64le",
+        "relates_to_product_reference": "Red Hat OpenShift Service Mesh 3.2"
+      },
+      {
+        "category": "default_component_of",
+        "full_product_name": {
+          "name": "registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:bc6e4d712f145af84dc481867f3c8fd5266b0e5001aa4023a6bd181b9347154f_arm64 as a component of Red Hat OpenShift Service Mesh 3.2",
+          "product_id": "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:bc6e4d712f145af84dc481867f3c8fd5266b0e5001aa4023a6bd181b9347154f_arm64"
+        },
+        "product_reference": "registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:bc6e4d712f145af84dc481867f3c8fd5266b0e5001aa4023a6bd181b9347154f_arm64",
+        "relates_to_product_reference": "Red Hat OpenShift Service Mesh 3.2"
+      },
+      {
+        "category": "default_component_of",
+        "full_product_name": {
+          "name": "registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:bca66e45944066bc49a18adce95c6db0045da6c131cd9095c286028677e466b5_s390x as a component of Red Hat OpenShift Service Mesh 3.2",
+          "product_id": "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:bca66e45944066bc49a18adce95c6db0045da6c131cd9095c286028677e466b5_s390x"
+        },
+        "product_reference": "registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:bca66e45944066bc49a18adce95c6db0045da6c131cd9095c286028677e466b5_s390x",
+        "relates_to_product_reference": "Red Hat OpenShift Service Mesh 3.2"
+      },
+      {
+        "category": "default_component_of",
+        "full_product_name": {
+          "name": "registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:d8bbc53e7c2bec879b7f4e8aaf8056844270d57547691380baf3e1eb1af80cf3_amd64 as a component of Red Hat OpenShift Service Mesh 3.2",
+          "product_id": "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:d8bbc53e7c2bec879b7f4e8aaf8056844270d57547691380baf3e1eb1af80cf3_amd64"
+        },
+        "product_reference": "registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:d8bbc53e7c2bec879b7f4e8aaf8056844270d57547691380baf3e1eb1af80cf3_amd64",
+        "relates_to_product_reference": "Red Hat OpenShift Service Mesh 3.2"
+      },
+      {
+        "category": "default_component_of",
+        "full_product_name": {
+          "name": "registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:206d062da1ab6aeabe157d664d019e59b53a40461644ecf3aba43d3f592c949f_ppc64le as a component of Red Hat OpenShift Service Mesh 3.2",
+          "product_id": "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:206d062da1ab6aeabe157d664d019e59b53a40461644ecf3aba43d3f592c949f_ppc64le"
+        },
+        "product_reference": "registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:206d062da1ab6aeabe157d664d019e59b53a40461644ecf3aba43d3f592c949f_ppc64le",
+        "relates_to_product_reference": "Red Hat OpenShift Service Mesh 3.2"
+      },
+      {
+        "category": "default_component_of",
+        "full_product_name": {
+          "name": "registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:ba8cd22271d82dadc9d37d96ff08cb973f8a328d5a19414d504b21a4166a7538_amd64 as a component of Red Hat OpenShift Service Mesh 3.2",
+          "product_id": "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:ba8cd22271d82dadc9d37d96ff08cb973f8a328d5a19414d504b21a4166a7538_amd64"
+        },
+        "product_reference": "registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:ba8cd22271d82dadc9d37d96ff08cb973f8a328d5a19414d504b21a4166a7538_amd64",
+        "relates_to_product_reference": "Red Hat OpenShift Service Mesh 3.2"
+      },
+      {
+        "category": "default_component_of",
+        "full_product_name": {
+          "name": "registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:d0f6869d8a27c2df174e88075bc1c2e4ea2a1e7dfab25d4d143e79d391a71a8b_arm64 as a component of Red Hat OpenShift Service Mesh 3.2",
+          "product_id": "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:d0f6869d8a27c2df174e88075bc1c2e4ea2a1e7dfab25d4d143e79d391a71a8b_arm64"
+        },
+        "product_reference": "registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:d0f6869d8a27c2df174e88075bc1c2e4ea2a1e7dfab25d4d143e79d391a71a8b_arm64",
+        "relates_to_product_reference": "Red Hat OpenShift Service Mesh 3.2"
+      },
+      {
+        "category": "default_component_of",
+        "full_product_name": {
+          "name": "registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:eb45563819ec670ab5e2eebcb144d35a7bcdca2d8d257a6ca0d68fbbd7ae78c1_s390x as a component of Red Hat OpenShift Service Mesh 3.2",
+          "product_id": "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:eb45563819ec670ab5e2eebcb144d35a7bcdca2d8d257a6ca0d68fbbd7ae78c1_s390x"
+        },
+        "product_reference": "registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:eb45563819ec670ab5e2eebcb144d35a7bcdca2d8d257a6ca0d68fbbd7ae78c1_s390x",
+        "relates_to_product_reference": "Red Hat OpenShift Service Mesh 3.2"
+      }
+    ]
+  },
+  "vulnerabilities": [
+    {
+      "cve": "CVE-2026-78661",
+      "cwe": {
+        "id": "CWE-1046",
+        "name": "Creation of Immutable Text Using String Concatenation"
+      },
+      "discovery_date": "2026-11-05T21:57:17.056365+00:00",
+      "flags": [
+        {
+          "label": "vulnerable_code_not_present",
+          "product_ids": [
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:5b0cfa7f2a0c4c135b03c308ce9cfa71bdf406a07c08db39e95583c44f104b2a_ppc64le",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:bc6e4d712f145af84dc481867f3c8fd5266b0e5001aa4023a6bd181b9347154f_arm64",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:bca66e45944066bc49a18adce95c6db0045da6c131cd9095c286028677e466b5_s390x",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:d8bbc53e7c2bec879b7f4e8aaf8056844270d57547691380baf3e1eb1af80cf3_amd64"
+          ]
+        }
+      ],
+      "ids": [
+        {
+          "system_name": "Red Hat Bugzilla ID",
+          "text": "2567437"
+        }
+      ],
+      "notes": [
+        {
+          "category": "description",
+          "text": "A flaw was found in golang.org/x/net/html. A remote attacker can cause a Denial of Service (DoS) by providing specially crafted HTML input containing numerous short text fragments separated by ignored tags. When combining adjacent text nodes, the parser repeatedly reallocates and copies memory for each segment. This inefficient processing causes excessive CPU and memory consumption, potentially leading to application slowdowns or crashes.",
+          "title": "Vulnerability description"
+        },
+        {
+          "category": "summary",
+          "text": "golang.org/x/net/html: golang.org/x/net/html: Denial of Service via crafted HTML input",
+          "title": "Vulnerability summary"
+        },
+        {
+          "category": "other",
+          "text": "Red Hat Product Security rates this vulnerability as an Important severity because unauthenticated remote attackers can exhaust system CPU and memory resources to trigger a denial of service without requiring privileges. In Red Hat environments, the impact depends on whether Go-based applications or services parse untrusted, external HTML content. Workloads that only process validated internal markup or do not expose HTML parsing endpoints to public networks have a lower overall risk profile.",
+          "title": "Statement"
+        },
+        {
+          "category": "general",
+          "text": "The CVSS score(s) listed for this vulnerability do not reflect the associated product's status, and are included for informational purposes to better understand the severity of this vulnerability.",
+          "title": "CVSS score applicability"
+        }
+      ],
+      "product_status": {
+        "fixed": [
+          "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:206d062da1ab6aeabe157d664d019e59b53a40461644ecf3aba43d3f592c949f_ppc64le",
+          "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:ba8cd22271d82dadc9d37d96ff08cb973f8a328d5a19414d504b21a4166a7538_amd64",
+          "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:d0f6869d8a27c2df174e88075bc1c2e4ea2a1e7dfab25d4d143e79d391a71a8b_arm64",
+          "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:eb45563819ec670ab5e2eebcb144d35a7bcdca2d8d257a6ca0d68fbbd7ae78c1_s390x"
+        ],
+        "known_not_affected": [
+          "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:5b0cfa7f2a0c4c135b03c308ce9cfa71bdf406a07c08db39e95583c44f104b2a_ppc64le",
+          "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:bc6e4d712f145af84dc481867f3c8fd5266b0e5001aa4023a6bd181b9347154f_arm64",
+          "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:bca66e45944066bc49a18adce95c6db0045da6c131cd9095c286028677e466b5_s390x",
+          "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:d8bbc53e7c2bec879b7f4e8aaf8056844270d57547691380baf3e1eb1af80cf3_amd64"
+        ]
+      },
+      "references": [
+        {
+          "category": "self",
+          "summary": "Canonical URL",
+          "url": "https://access.redhat.com/security/cve/CVE-2026-78661"
+        },
+        {
+          "category": "external",
+          "summary": "RHBZ#2567437",
+          "url": "https://bugzilla.redhat.com/show_bug.cgi?id=2567437"
+        },
+        {
+          "category": "external",
+          "summary": "https://www.cve.org/CVERecord?id=CVE-2026-78661",
+          "url": "https://www.cve.org/CVERecord?id=CVE-2026-78661"
+        },
+        {
+          "category": "external",
+          "summary": "https://nvd.nist.gov/vuln/detail/CVE-2026-78661",
+          "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-78661"
+        },
+        {
+          "category": "external",
+          "summary": "https://go.dev/cl/849365",
+          "url": "https://go.dev/cl/849365"
+        },
+        {
+          "category": "external",
+          "summary": "https://go.dev/issue/82224",
+          "url": "https://go.dev/issue/82224"
+        },
+        {
+          "category": "external",
+          "summary": "https://groups.google.com/g/golang-announce/c/sqrs2vTx_Xs",
+          "url": "https://groups.google.com/g/golang-announce/c/sqrs2vTx_Xs"
+        },
+        {
+          "category": "external",
+          "summary": "https://pkg.go.dev/vuln/GO-2026-6860",
+          "url": "https://pkg.go.dev/vuln/GO-2026-6860"
+        }
+      ],
+      "release_date": "2026-10-27T21:38:56.517000+00:00",
+      "remediations": [
+        {
+          "category": "vendor_fix",
+          "date": "2026-12-02T19:55:14+00:00",
+          "details": "See Kiali 2.17.17 documentation at https://docs.redhat.com/en/documentation/red_hat_openshift_service_mesh/3.2/html/observability/kiali-operator-provided-by-red-hat",
+          "product_ids": [
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:206d062da1ab6aeabe157d664d019e59b53a40461644ecf3aba43d3f592c949f_ppc64le",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:ba8cd22271d82dadc9d37d96ff08cb973f8a328d5a19414d504b21a4166a7538_amd64",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:d0f6869d8a27c2df174e88075bc1c2e4ea2a1e7dfab25d4d143e79d391a71a8b_arm64",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:eb45563819ec670ab5e2eebcb144d35a7bcdca2d8d257a6ca0d68fbbd7ae78c1_s390x"
+          ],
+          "restart_required": {
+            "category": "none"
+          },
+          "url": "https://access.redhat.com/errata/RHSA-2026:107028"
+        },
+        {
+          "category": "workaround",
+          "details": "There is no complete workaround for this flaw. The recommended fix is to upgrade applications that vendor or import golang.org/x/net to a version that includes the upstream html parser fix: golang.org/x/net v0.62.0 or later. Rebuild and redeploy any Go binaries or container images after updating module dependencies (go get golang.org/x/net@v0.62.0 or newer, then go mod tidy and rebuild).\n\nFor Red Hat products that ship this library as part of a released container image or operator, apply the relevant Red Hat security errata when available for your stream, then roll out updated images to your cluster or hosts. Until an errata applies to your product version, treat parser entry points as untrusted-input boundaries.\n\nIf you cannot deploy a fixed build immediately, reduce exposure by not parsing HTML from untrusted sources (disable or gate endpoints that call html.Parse, ParseFragment, or equivalent on user-supplied markup). Where parsing is required, enforce strict maximum size and complexity limits on inbound HTML before it reaches the parser, and use request rate limiting on exposed services. These measures only limit abuse; they do not remove the vulnerability.",
+          "product_ids": [
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:5b0cfa7f2a0c4c135b03c308ce9cfa71bdf406a07c08db39e95583c44f104b2a_ppc64le",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:bc6e4d712f145af84dc481867f3c8fd5266b0e5001aa4023a6bd181b9347154f_arm64",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:bca66e45944066bc49a18adce95c6db0045da6c131cd9095c286028677e466b5_s390x",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:d8bbc53e7c2bec879b7f4e8aaf8056844270d57547691380baf3e1eb1af80cf3_amd64",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:206d062da1ab6aeabe157d664d019e59b53a40461644ecf3aba43d3f592c949f_ppc64le",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:ba8cd22271d82dadc9d37d96ff08cb973f8a328d5a19414d504b21a4166a7538_amd64",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:d0f6869d8a27c2df174e88075bc1c2e4ea2a1e7dfab25d4d143e79d391a71a8b_arm64",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:eb45563819ec670ab5e2eebcb144d35a7bcdca2d8d257a6ca0d68fbbd7ae78c1_s390x"
+          ]
+        }
+      ],
+      "scores": [
+        {
+          "cvss_v3": {
+            "attackComplexity": "LOW",
+            "attackVector": "NETWORK",
+            "availabilityImpact": "HIGH",
+            "baseScore": 7.5,
+            "baseSeverity": "HIGH",
+            "confidentialityImpact": "NONE",
+            "integrityImpact": "NONE",
+            "privilegesRequired": "NONE",
+            "scope": "UNCHANGED",
+            "userInteraction": "NONE",
+            "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+            "version": "3.1"
+          },
+          "products": [
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:5b0cfa7f2a0c4c135b03c308ce9cfa71bdf406a07c08db39e95583c44f104b2a_ppc64le",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:bc6e4d712f145af84dc481867f3c8fd5266b0e5001aa4023a6bd181b9347154f_arm64",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:bca66e45944066bc49a18adce95c6db0045da6c131cd9095c286028677e466b5_s390x",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:d8bbc53e7c2bec879b7f4e8aaf8056844270d57547691380baf3e1eb1af80cf3_amd64",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:206d062da1ab6aeabe157d664d019e59b53a40461644ecf3aba43d3f592c949f_ppc64le",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:ba8cd22271d82dadc9d37d96ff08cb973f8a328d5a19414d504b21a4166a7538_amd64",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:d0f6869d8a27c2df174e88075bc1c2e4ea2a1e7dfab25d4d143e79d391a71a8b_arm64",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:eb45563819ec670ab5e2eebcb144d35a7bcdca2d8d257a6ca0d68fbbd7ae78c1_s390x"
+          ]
+        }
+      ],
+      "threats": [
+        {
+          "category": "impact",
+          "details": "Important"
+        }
+      ],
+      "title": "golang.org/x/net/html: golang.org/x/net/html: Denial of Service via crafted HTML input"
+    },
+    {
+      "cve": "CVE-2026-111756",
+      "cwe": {
+        "id": "CWE-212",
+        "name": "Improper Removal of Sensitive Information Before Storage or Transfer"
+      },
+      "discovery_date": "2026-10-20T18:11:32.661165+00:00",
+      "ids": [
+        {
+          "system_name": "Red Hat Bugzilla ID",
+          "text": "2556370"
+        }
+      ],
+      "notes": [
+        {
+          "category": "description",
+          "text": "A flaw was found in follow-redirects. When an application provides request headers in an array format, the library fails to remove sensitive credential headers before following a redirect to another host or an insecure protocol. A remote, untrusted server can exploit this flaw by issuing a redirect to capture authentication tokens and session cookies, leading to sensitive information disclosure.",
+          "title": "Vulnerability description"
+        },
+        {
+          "category": "summary",
+          "text": "follow-redirects: follow-redirects: Information disclosure via array-formatted headers during cross-origin redirects",
+          "title": "Vulnerability summary"
+        },
+        {
+          "category": "other",
+          "text": "Red Hat has evaluated this vulnerability as an Important severity impact because unauthenticated remote servers can harvest sensitive authorization credentials when following cross-origin redirects without requiring user interaction. Client applications utilizing this library to query untrusted endpoints while supplying headers in array structures inadvertently expose credentials across differing origins or insecure transport channels. The risk is constrained to scenarios where services perform outbound requests to external, untrusted hosts using this specific header format.",
+          "title": "Statement"
+        },
+        {
+          "category": "general",
+          "text": "The CVSS score(s) listed for this vulnerability do not reflect the associated product's status, and are included for informational purposes to better understand the severity of this vulnerability.",
+          "title": "CVSS score applicability"
+        }
+      ],
+      "product_status": {
+        "fixed": [
+          "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:5b0cfa7f2a0c4c135b03c308ce9cfa71bdf406a07c08db39e95583c44f104b2a_ppc64le",
+          "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:bc6e4d712f145af84dc481867f3c8fd5266b0e5001aa4023a6bd181b9347154f_arm64",
+          "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:bca66e45944066bc49a18adce95c6db0045da6c131cd9095c286028677e466b5_s390x",
+          "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:d8bbc53e7c2bec879b7f4e8aaf8056844270d57547691380baf3e1eb1af80cf3_amd64",
+          "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:206d062da1ab6aeabe157d664d019e59b53a40461644ecf3aba43d3f592c949f_ppc64le",
+          "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:ba8cd22271d82dadc9d37d96ff08cb973f8a328d5a19414d504b21a4166a7538_amd64",
+          "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:d0f6869d8a27c2df174e88075bc1c2e4ea2a1e7dfab25d4d143e79d391a71a8b_arm64",
+          "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:eb45563819ec670ab5e2eebcb144d35a7bcdca2d8d257a6ca0d68fbbd7ae78c1_s390x"
+        ]
+      },
+      "references": [
+        {
+          "category": "self",
+          "summary": "Canonical URL",
+          "url": "https://access.redhat.com/security/cve/CVE-2026-111756"
+        },
+        {
+          "category": "external",
+          "summary": "RHBZ#2556370",
+          "url": "https://bugzilla.redhat.com/show_bug.cgi?id=2556370"
+        },
+        {
+          "category": "external",
+          "summary": "https://www.cve.org/CVERecord?id=CVE-2026-111756",
+          "url": "https://www.cve.org/CVERecord?id=CVE-2026-111756"
+        },
+        {
+          "category": "external",
+          "summary": "https://nvd.nist.gov/vuln/detail/CVE-2026-111756",
+          "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-111756"
+        },
+        {
+          "category": "external",
+          "summary": "https://github.com/follow-redirects/follow-redirects/commit/9865ca45490e4d0f7b6944870318408344570aff",
+          "url": "https://github.com/follow-redirects/follow-redirects/commit/9865ca45490e4d0f7b6944870318408344570aff"
+        },
+        {
+          "category": "external",
+          "summary": "https://github.com/follow-redirects/follow-redirects/releases/tag/v1.16.1",
+          "url": "https://github.com/follow-redirects/follow-redirects/releases/tag/v1.16.1"
+        },
+        {
+          "category": "external",
+          "summary": "https://github.com/follow-redirects/follow-redirects/security/advisories/GHSA-q3jh-wrc6-jgq8",
+          "url": "https://github.com/follow-redirects/follow-redirects/security/advisories/GHSA-q3jh-wrc6-jgq8"
+        }
+      ],
+      "release_date": "2026-10-20T17:58:21.005000+00:00",
+      "remediations": [
+        {
+          "category": "vendor_fix",
+          "date": "2026-12-02T19:55:14+00:00",
+          "details": "See Kiali 2.17.17 documentation at https://docs.redhat.com/en/documentation/red_hat_openshift_service_mesh/3.2/html/observability/kiali-operator-provided-by-red-hat",
+          "product_ids": [
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:5b0cfa7f2a0c4c135b03c308ce9cfa71bdf406a07c08db39e95583c44f104b2a_ppc64le",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:bc6e4d712f145af84dc481867f3c8fd5266b0e5001aa4023a6bd181b9347154f_arm64",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:bca66e45944066bc49a18adce95c6db0045da6c131cd9095c286028677e466b5_s390x",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:d8bbc53e7c2bec879b7f4e8aaf8056844270d57547691380baf3e1eb1af80cf3_amd64",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:206d062da1ab6aeabe157d664d019e59b53a40461644ecf3aba43d3f592c949f_ppc64le",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:ba8cd22271d82dadc9d37d96ff08cb973f8a328d5a19414d504b21a4166a7538_amd64",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:d0f6869d8a27c2df174e88075bc1c2e4ea2a1e7dfab25d4d143e79d391a71a8b_arm64",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:eb45563819ec670ab5e2eebcb144d35a7bcdca2d8d257a6ca0d68fbbd7ae78c1_s390x"
+          ],
+          "restart_required": {
+            "category": "none"
+          },
+          "url": "https://access.redhat.com/errata/RHSA-2026:107028"
+        },
+        {
+          "category": "workaround",
+          "details": "--- CME Mitigation Guidance (2026-10-20) ---\nDisclaimer: The following mitigation solutions are provided as a courtesy, pending the application of an official patch. This content was generated utilizing AI tools in conjunction with data from https://cmetaxonomy.org. Customers are advised to independently evaluate and test these temporary mitigations within their own infrastructure.\n\nThe highest-value action is to format all outgoing HTTP request headers as plain key-value objects rather than alternating arrays when invoking follow-redirects: upgrade to follow-redirects 1.16.1 (or the fixed Prometheus/Grafana builds), which detect if options.headers is an array and convert alternating name-value pairs into a plain JavaScript object before sanitizing and stripping headers, closing all 2 injection vectors (cross-origin HTTP redirect, protocol downgrade redirect). Until patched, this is a concern on Applications on any platform issuing requests with array-formatted sensitive headers via follow-redirects, so Configure outgoing requests to pass headers strictly as plain objects instead of alternating arrays and avoid contacting untrusted endpoints capable of triggering cross-origin redirects. These controls limit blast radius and contain exploitation, but they do not fix the underlying array-formatted header stripping bypass defect — apply the upstream patch to fully remediate.",
+          "product_ids": [
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:5b0cfa7f2a0c4c135b03c308ce9cfa71bdf406a07c08db39e95583c44f104b2a_ppc64le",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:bc6e4d712f145af84dc481867f3c8fd5266b0e5001aa4023a6bd181b9347154f_arm64",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:bca66e45944066bc49a18adce95c6db0045da6c131cd9095c286028677e466b5_s390x",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:d8bbc53e7c2bec879b7f4e8aaf8056844270d57547691380baf3e1eb1af80cf3_amd64",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:206d062da1ab6aeabe157d664d019e59b53a40461644ecf3aba43d3f592c949f_ppc64le",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:ba8cd22271d82dadc9d37d96ff08cb973f8a328d5a19414d504b21a4166a7538_amd64",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:d0f6869d8a27c2df174e88075bc1c2e4ea2a1e7dfab25d4d143e79d391a71a8b_arm64",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:eb45563819ec670ab5e2eebcb144d35a7bcdca2d8d257a6ca0d68fbbd7ae78c1_s390x"
+          ]
+        }
+      ],
+      "scores": [
+        {
+          "cvss_v3": {
+            "attackComplexity": "LOW",
+            "attackVector": "NETWORK",
+            "availabilityImpact": "NONE",
+            "baseScore": 7.5,
+            "baseSeverity": "HIGH",
+            "confidentialityImpact": "HIGH",
+            "integrityImpact": "NONE",
+            "privilegesRequired": "NONE",
+            "scope": "UNCHANGED",
+            "userInteraction": "NONE",
+            "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N",
+            "version": "3.1"
+          },
+          "products": [
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:5b0cfa7f2a0c4c135b03c308ce9cfa71bdf406a07c08db39e95583c44f104b2a_ppc64le",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:bc6e4d712f145af84dc481867f3c8fd5266b0e5001aa4023a6bd181b9347154f_arm64",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:bca66e45944066bc49a18adce95c6db0045da6c131cd9095c286028677e466b5_s390x",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:d8bbc53e7c2bec879b7f4e8aaf8056844270d57547691380baf3e1eb1af80cf3_amd64",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:206d062da1ab6aeabe157d664d019e59b53a40461644ecf3aba43d3f592c949f_ppc64le",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:ba8cd22271d82dadc9d37d96ff08cb973f8a328d5a19414d504b21a4166a7538_amd64",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:d0f6869d8a27c2df174e88075bc1c2e4ea2a1e7dfab25d4d143e79d391a71a8b_arm64",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:eb45563819ec670ab5e2eebcb144d35a7bcdca2d8d257a6ca0d68fbbd7ae78c1_s390x"
+          ]
+        }
+      ],
+      "threats": [
+        {
+          "category": "impact",
+          "details": "Important"
+        }
+      ],
+      "title": "follow-redirects: follow-redirects: Information disclosure via array-formatted headers during cross-origin redirects"
+    },
+    {
+      "acknowledgments": [
+        {
+          "names": [
+            "Daniel Wallin"
+          ],
+          "organization": "Conoa"
+        }
+      ],
+      "cve": "CVE-2026-116498",
+      "cwe": {
+        "id": "CWE-862",
+        "name": "Missing Authorization"
+      },
+      "discovery_date": "2026-10-23T00:00:00+00:00",
+      "flags": [
+        {
+          "label": "vulnerable_code_not_present",
+          "product_ids": [
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:5b0cfa7f2a0c4c135b03c308ce9cfa71bdf406a07c08db39e95583c44f104b2a_ppc64le",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:bc6e4d712f145af84dc481867f3c8fd5266b0e5001aa4023a6bd181b9347154f_arm64",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:bca66e45944066bc49a18adce95c6db0045da6c131cd9095c286028677e466b5_s390x",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:d8bbc53e7c2bec879b7f4e8aaf8056844270d57547691380baf3e1eb1af80cf3_amd64"
+          ]
+        }
+      ],
+      "ids": [
+        {
+          "system_name": "Red Hat Bugzilla ID",
+          "text": "2561982"
+        }
+      ],
+      "notes": [
+        {
+          "category": "description",
+          "text": "A missing authorization flaw was found in Kiali, where the namespace health, ztunnel pod log, and ztunnel configuration dump API endpoints returned data about namespaces the caller had no RBAC access to, reading ztunnel data with the Kiali ServiceAccount without checking the caller's permissions. Additionally, the openshift authentication strategy accepted tokens that could not view any namespace. An attacker with any valid OpenShift token could read other tenants' workload names, health, traffic topology, workload identities, pod addresses and mesh policies, resulting in information disclosure across tenant boundaries.",
+          "title": "Vulnerability description"
+        },
+        {
+          "category": "summary",
+          "text": "kiali: Kiali: missing namespace authorization in health, ztunnel logs, and ztunnel config dump APIs",
+          "title": "Vulnerability summary"
+        },
+        {
+          "category": "other",
+          "text": "This vulnerability is rated as Moderate severity because exploitation requires a valid authenticated cluster token and disclosure is restricted to read-only telemetry, proxy logs, and mesh configuration without exposing sensitive secrets or enabling data tampering. In Red Hat OpenShift Service Mesh, authenticated users or service accounts can retrieve cross-namespace metrics and operational logs beyond their assigned RBAC permissions. Because the flaw cannot be leveraged for remote code execution or privilege escalation to alter cluster resources, its overall risk remains limited.",
+          "title": "Statement"
+        },
+        {
+          "category": "general",
+          "text": "The CVSS score(s) listed for this vulnerability do not reflect the associated product's status, and are included for informational purposes to better understand the severity of this vulnerability.",
+          "title": "CVSS score applicability"
+        }
+      ],
+      "product_status": {
+        "fixed": [
+          "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:206d062da1ab6aeabe157d664d019e59b53a40461644ecf3aba43d3f592c949f_ppc64le",
+          "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:ba8cd22271d82dadc9d37d96ff08cb973f8a328d5a19414d504b21a4166a7538_amd64",
+          "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:d0f6869d8a27c2df174e88075bc1c2e4ea2a1e7dfab25d4d143e79d391a71a8b_arm64",
+          "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:eb45563819ec670ab5e2eebcb144d35a7bcdca2d8d257a6ca0d68fbbd7ae78c1_s390x"
+        ],
+        "known_not_affected": [
+          "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:5b0cfa7f2a0c4c135b03c308ce9cfa71bdf406a07c08db39e95583c44f104b2a_ppc64le",
+          "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:bc6e4d712f145af84dc481867f3c8fd5266b0e5001aa4023a6bd181b9347154f_arm64",
+          "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:bca66e45944066bc49a18adce95c6db0045da6c131cd9095c286028677e466b5_s390x",
+          "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:d8bbc53e7c2bec879b7f4e8aaf8056844270d57547691380baf3e1eb1af80cf3_amd64"
+        ]
+      },
+      "references": [
+        {
+          "category": "self",
+          "summary": "Canonical URL",
+          "url": "https://access.redhat.com/security/cve/CVE-2026-116498"
+        },
+        {
+          "category": "external",
+          "summary": "RHBZ#2561982",
+          "url": "https://bugzilla.redhat.com/show_bug.cgi?id=2561982"
+        },
+        {
+          "category": "external",
+          "summary": "https://www.cve.org/CVERecord?id=CVE-2026-116498",
+          "url": "https://www.cve.org/CVERecord?id=CVE-2026-116498"
+        },
+        {
+          "category": "external",
+          "summary": "https://nvd.nist.gov/vuln/detail/CVE-2026-116498",
+          "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-116498"
+        },
+        {
+          "category": "external",
+          "summary": "https://github.com/kiali/kiali/pull/10437",
+          "url": "https://github.com/kiali/kiali/pull/10437"
+        }
+      ],
+      "release_date": "2026-10-26T17:21:00+00:00",
+      "remediations": [
+        {
+          "category": "vendor_fix",
+          "date": "2026-12-02T19:55:14+00:00",
+          "details": "See Kiali 2.17.17 documentation at https://docs.redhat.com/en/documentation/red_hat_openshift_service_mesh/3.2/html/observability/kiali-operator-provided-by-red-hat",
+          "product_ids": [
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:206d062da1ab6aeabe157d664d019e59b53a40461644ecf3aba43d3f592c949f_ppc64le",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:ba8cd22271d82dadc9d37d96ff08cb973f8a328d5a19414d504b21a4166a7538_amd64",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:d0f6869d8a27c2df174e88075bc1c2e4ea2a1e7dfab25d4d143e79d391a71a8b_arm64",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:eb45563819ec670ab5e2eebcb144d35a7bcdca2d8d257a6ca0d68fbbd7ae78c1_s390x"
+          ],
+          "restart_required": {
+            "category": "none"
+          },
+          "url": "https://access.redhat.com/errata/RHSA-2026:107028"
+        },
+        {
+          "category": "workaround",
+          "details": "Set kiali_internal.health_cache.enabled to false to close the health endpoint exposure, and add logs-tab to kiali_feature_flags.disabled_features to close the ztunnel log exposure. There is no configuration that closes the ztunnel config dump endpoint; upgrade to a fixed version.",
+          "product_ids": [
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:5b0cfa7f2a0c4c135b03c308ce9cfa71bdf406a07c08db39e95583c44f104b2a_ppc64le",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:bc6e4d712f145af84dc481867f3c8fd5266b0e5001aa4023a6bd181b9347154f_arm64",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:bca66e45944066bc49a18adce95c6db0045da6c131cd9095c286028677e466b5_s390x",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:d8bbc53e7c2bec879b7f4e8aaf8056844270d57547691380baf3e1eb1af80cf3_amd64",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:206d062da1ab6aeabe157d664d019e59b53a40461644ecf3aba43d3f592c949f_ppc64le",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:ba8cd22271d82dadc9d37d96ff08cb973f8a328d5a19414d504b21a4166a7538_amd64",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:d0f6869d8a27c2df174e88075bc1c2e4ea2a1e7dfab25d4d143e79d391a71a8b_arm64",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:eb45563819ec670ab5e2eebcb144d35a7bcdca2d8d257a6ca0d68fbbd7ae78c1_s390x"
+          ]
+        }
+      ],
+      "scores": [
+        {
+          "cvss_v3": {
+            "attackComplexity": "LOW",
+            "attackVector": "NETWORK",
+            "availabilityImpact": "NONE",
+            "baseScore": 4.3,
+            "baseSeverity": "MEDIUM",
+            "confidentialityImpact": "LOW",
+            "integrityImpact": "NONE",
+            "privilegesRequired": "LOW",
+            "scope": "UNCHANGED",
+            "userInteraction": "NONE",
+            "vectorString": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:L/I:N/A:N",
+            "version": "3.1"
+          },
+          "products": [
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:5b0cfa7f2a0c4c135b03c308ce9cfa71bdf406a07c08db39e95583c44f104b2a_ppc64le",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:bc6e4d712f145af84dc481867f3c8fd5266b0e5001aa4023a6bd181b9347154f_arm64",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:bca66e45944066bc49a18adce95c6db0045da6c131cd9095c286028677e466b5_s390x",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:d8bbc53e7c2bec879b7f4e8aaf8056844270d57547691380baf3e1eb1af80cf3_amd64",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:206d062da1ab6aeabe157d664d019e59b53a40461644ecf3aba43d3f592c949f_ppc64le",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:ba8cd22271d82dadc9d37d96ff08cb973f8a328d5a19414d504b21a4166a7538_amd64",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:d0f6869d8a27c2df174e88075bc1c2e4ea2a1e7dfab25d4d143e79d391a71a8b_arm64",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:eb45563819ec670ab5e2eebcb144d35a7bcdca2d8d257a6ca0d68fbbd7ae78c1_s390x"
+          ]
+        }
+      ],
+      "threats": [
+        {
+          "category": "impact",
+          "details": "Moderate"
+        }
+      ],
+      "title": "kiali: Kiali: missing namespace authorization in health, ztunnel logs, and ztunnel config dump APIs"
+    },
+    {
+      "acknowledgments": [
+        {
+          "names": [
+            "Andrey Vasilevsky"
+          ],
+          "summary": "Acknowledged by upstream."
+        }
+      ],
+      "cve": "CVE-2026-136612",
+      "cwe": {
+        "id": "CWE-200",
+        "name": "Exposure of Sensitive Information to an Unauthorized Actor"
+      },
+      "discovery_date": "2026-11-23T21:03:57+00:00",
+      "flags": [
+        {
+          "label": "vulnerable_code_not_present",
+          "product_ids": [
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:5b0cfa7f2a0c4c135b03c308ce9cfa71bdf406a07c08db39e95583c44f104b2a_ppc64le",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:bc6e4d712f145af84dc481867f3c8fd5266b0e5001aa4023a6bd181b9347154f_arm64",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:bca66e45944066bc49a18adce95c6db0045da6c131cd9095c286028677e466b5_s390x",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:d8bbc53e7c2bec879b7f4e8aaf8056844270d57547691380baf3e1eb1af80cf3_amd64"
+          ]
+        }
+      ],
+      "ids": [
+        {
+          "system_name": "Red Hat Bugzilla ID",
+          "text": "2583751"
+        }
+      ],
+      "notes": [
+        {
+          "category": "description",
+          "text": "A flaw was found in Kiali. The /api/tracing/check endpoint accepts a caller-supplied tracing configuration, including the destination URL, and sends Kiali's own ServiceAccount token to that destination. The only authorization required is the ability to view the control-plane namespace. A user with that permission can direct Kiali's ServiceAccount credential, which holds cluster-wide permissions including patching deployments, to a host they control. Additionally, sending the literal obfuscation placeholder as the authentication token causes the endpoint to return the real operator-configured tracing credential to a caller-chosen URL.",
+          "title": "Vulnerability description"
+        },
+        {
+          "category": "summary",
+          "text": "kiali: kiali: ServiceAccount token disclosure via POST /api/tracing/check with caller-controlled destination",
+          "title": "Vulnerability summary"
+        },
+        {
+          "category": "other",
+          "text": "This flaw is evaluated as Important severity because an authenticated user holding basic access to the control-plane namespace can cause the Kiali endpoint to transmit its bearer token to an external host. Within OpenShift Service Mesh deployments, Kiali runs by default with broad ServiceAccount privileges across the cluster. Exfiltration of this credential enables an attacker to inspect sensitive cluster metadata and modify active workload deployments.",
+          "title": "Statement"
+        },
+        {
+          "category": "general",
+          "text": "The CVSS score(s) listed for this vulnerability do not reflect the associated product's status, and are included for informational purposes to better understand the severity of this vulnerability.",
+          "title": "CVSS score applicability"
+        }
+      ],
+      "product_status": {
+        "fixed": [
+          "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:206d062da1ab6aeabe157d664d019e59b53a40461644ecf3aba43d3f592c949f_ppc64le",
+          "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:ba8cd22271d82dadc9d37d96ff08cb973f8a328d5a19414d504b21a4166a7538_amd64",
+          "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:d0f6869d8a27c2df174e88075bc1c2e4ea2a1e7dfab25d4d143e79d391a71a8b_arm64",
+          "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:eb45563819ec670ab5e2eebcb144d35a7bcdca2d8d257a6ca0d68fbbd7ae78c1_s390x"
+        ],
+        "known_not_affected": [
+          "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:5b0cfa7f2a0c4c135b03c308ce9cfa71bdf406a07c08db39e95583c44f104b2a_ppc64le",
+          "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:bc6e4d712f145af84dc481867f3c8fd5266b0e5001aa4023a6bd181b9347154f_arm64",
+          "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:bca66e45944066bc49a18adce95c6db0045da6c131cd9095c286028677e466b5_s390x",
+          "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:d8bbc53e7c2bec879b7f4e8aaf8056844270d57547691380baf3e1eb1af80cf3_amd64"
+        ]
+      },
+      "references": [
+        {
+          "category": "self",
+          "summary": "Canonical URL",
+          "url": "https://access.redhat.com/security/cve/CVE-2026-136612"
+        },
+        {
+          "category": "external",
+          "summary": "RHBZ#2583751",
+          "url": "https://bugzilla.redhat.com/show_bug.cgi?id=2583751"
+        },
+        {
+          "category": "external",
+          "summary": "https://www.cve.org/CVERecord?id=CVE-2026-136612",
+          "url": "https://www.cve.org/CVERecord?id=CVE-2026-136612"
+        },
+        {
+          "category": "external",
+          "summary": "https://nvd.nist.gov/vuln/detail/CVE-2026-136612",
+          "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-136612"
+        }
+      ],
+      "release_date": "2026-12-01T00:00:00+00:00",
+      "remediations": [
+        {
+          "category": "vendor_fix",
+          "date": "2026-12-02T19:55:14+00:00",
+          "details": "See Kiali 2.17.17 documentation at https://docs.redhat.com/en/documentation/red_hat_openshift_service_mesh/3.2/html/observability/kiali-operator-provided-by-red-hat",
+          "product_ids": [
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:206d062da1ab6aeabe157d664d019e59b53a40461644ecf3aba43d3f592c949f_ppc64le",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:ba8cd22271d82dadc9d37d96ff08cb973f8a328d5a19414d504b21a4166a7538_amd64",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:d0f6869d8a27c2df174e88075bc1c2e4ea2a1e7dfab25d4d143e79d391a71a8b_arm64",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:eb45563819ec670ab5e2eebcb144d35a7bcdca2d8d257a6ca0d68fbbd7ae78c1_s390x"
+          ],
+          "restart_required": {
+            "category": "none"
+          },
+          "url": "https://access.redhat.com/errata/RHSA-2026:107028"
+        },
+        {
+          "category": "workaround",
+          "details": "Mitigation for this issue is either not available or the currently available options do not meet the Red Hat Product Security criteria comprising ease of use and deployment, applicability to widespread installation base, or stability.",
+          "product_ids": [
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:5b0cfa7f2a0c4c135b03c308ce9cfa71bdf406a07c08db39e95583c44f104b2a_ppc64le",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:bc6e4d712f145af84dc481867f3c8fd5266b0e5001aa4023a6bd181b9347154f_arm64",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:bca66e45944066bc49a18adce95c6db0045da6c131cd9095c286028677e466b5_s390x",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:d8bbc53e7c2bec879b7f4e8aaf8056844270d57547691380baf3e1eb1af80cf3_amd64",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:206d062da1ab6aeabe157d664d019e59b53a40461644ecf3aba43d3f592c949f_ppc64le",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:ba8cd22271d82dadc9d37d96ff08cb973f8a328d5a19414d504b21a4166a7538_amd64",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:d0f6869d8a27c2df174e88075bc1c2e4ea2a1e7dfab25d4d143e79d391a71a8b_arm64",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:eb45563819ec670ab5e2eebcb144d35a7bcdca2d8d257a6ca0d68fbbd7ae78c1_s390x"
+          ]
+        }
+      ],
+      "scores": [
+        {
+          "cvss_v3": {
+            "attackComplexity": "LOW",
+            "attackVector": "NETWORK",
+            "availabilityImpact": "HIGH",
+            "baseScore": 8.8,
+            "baseSeverity": "HIGH",
+            "confidentialityImpact": "HIGH",
+            "integrityImpact": "HIGH",
+            "privilegesRequired": "LOW",
+            "scope": "UNCHANGED",
+            "userInteraction": "NONE",
+            "vectorString": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+            "version": "3.1"
+          },
+          "products": [
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:5b0cfa7f2a0c4c135b03c308ce9cfa71bdf406a07c08db39e95583c44f104b2a_ppc64le",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:bc6e4d712f145af84dc481867f3c8fd5266b0e5001aa4023a6bd181b9347154f_arm64",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:bca66e45944066bc49a18adce95c6db0045da6c131cd9095c286028677e466b5_s390x",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-ossmc-rhel9@sha256:d8bbc53e7c2bec879b7f4e8aaf8056844270d57547691380baf3e1eb1af80cf3_amd64",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:206d062da1ab6aeabe157d664d019e59b53a40461644ecf3aba43d3f592c949f_ppc64le",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:ba8cd22271d82dadc9d37d96ff08cb973f8a328d5a19414d504b21a4166a7538_amd64",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:d0f6869d8a27c2df174e88075bc1c2e4ea2a1e7dfab25d4d143e79d391a71a8b_arm64",
+            "Red Hat OpenShift Service Mesh 3.2:registry.redhat.io/openshift-service-mesh/kiali-rhel9@sha256:eb45563819ec670ab5e2eebcb144d35a7bcdca2d8d257a6ca0d68fbbd7ae78c1_s390x"
+          ]
+        }
+      ],
+      "threats": [
+        {
+          "category": "impact",
+          "details": "Important"
+        }
+      ],
+      "title": "kiali: kiali: ServiceAccount token disclosure via POST /api/tracing/check with caller-controlled destination"
+    }
+  ]
+}

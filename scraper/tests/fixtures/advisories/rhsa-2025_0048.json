@@ -1,0 +1,356 @@
+{
+  "document": {
+    "aggregate_severity": {
+      "namespace": "https://access.redhat.com/security/updates/classification/",
+      "text": "Important"
+    },
+    "category": "csaf_security_advisory",
+    "csaf_version": "2.0",
+    "distribution": {
+      "text": "Copyright © Red Hat, Inc. All rights reserved.",
+      "tlp": {
+        "label": "WHITE",
+        "url": "https://www.first.org/tlp/"
+      }
+    },
+    "lang": "en",
+    "notes": [
+      {
+        "category": "summary",
+        "text": "Red Hat OpenShift Virtualization release 4.17.3 is now available with updates to packages and images that fix several bugs and add enhancements.\n\nRed Hat Product Security has rated this update as having a security impact\nof Important. A Common Vulnerability Scoring System (CVSS) base score,\nwhich gives a detailed severity rating, is available for each vulnerability\nfrom the CVE link(s) in the References section.",
+        "title": "Topic"
+      },
+      {
+        "category": "general",
+        "text": "OpenShift Virtualization is Red Hat's virtualization solution designed for Red Hat OpenShift Container Platform.\n\nThis advisory contains OpenShift Virtualization 4.17.3 images.\n\nSecurity Fix(es):\n\n* golang.org/x/net/html: Non-linear parsing of case-insensitive content in golang.org/x/net/html (CVE-2024-45338)",
+        "title": "Details"
+      },
+      {
+        "category": "legal_disclaimer",
+        "text": "This content is licensed under the Creative Commons Attribution 4.0 International License (https://creativecommons.org/licenses/by/4.0/). If you distribute this content, or a modified version of it, you must provide attribution to Red Hat Inc. and provide a link to the original.",
+        "title": "Terms of Use"
+      }
+    ],
+    "publisher": {
+      "category": "vendor",
+      "contact_details": "https://access.redhat.com/security/team/contact/",
+      "issuing_authority": "Red Hat Product Security is responsible for vulnerability handling across all Red Hat products and services.",
+      "name": "Red Hat Product Security",
+      "namespace": "https://www.redhat.com"
+    },
+    "references": [
+      {
+        "category": "self",
+        "summary": "https://access.redhat.com/errata/RHSA-2025:0048",
+        "url": "https://access.redhat.com/errata/RHSA-2025:0048"
+      },
+      {
+        "category": "external",
+        "summary": "https://access.redhat.com/security/updates/classification/#important",
+        "url": "https://access.redhat.com/security/updates/classification/#important"
+      },
+      {
+        "category": "external",
+        "summary": "2333122",
+        "url": "https://bugzilla.redhat.com/show_bug.cgi?id=2333122"
+      },
+      {
+        "category": "external",
+        "summary": "CNV-39213",
+        "url": "https://issues.redhat.com/browse/CNV-39213"
+      },
+      {
+        "category": "external",
+        "summary": "CNV-49568",
+        "url": "https://issues.redhat.com/browse/CNV-49568"
+      },
+      {
+        "category": "external",
+        "summary": "CNV-50452",
+        "url": "https://issues.redhat.com/browse/CNV-50452"
+      },
+      {
+        "category": "external",
+        "summary": "CNV-50914",
+        "url": "https://issues.redhat.com/browse/CNV-50914"
+      },
+      {
+        "category": "external",
+        "summary": "CNV-52434",
+        "url": "https://issues.redhat.com/browse/CNV-52434"
+      },
+      {
+        "category": "external",
+        "summary": "CNV-53960",
+        "url": "https://issues.redhat.com/browse/CNV-53960"
+      },
+      {
+        "category": "self",
+        "summary": "Canonical URL",
+        "url": "https://security.access.redhat.com/data/csaf/v2/advisories/2025/rhsa-2025_0048.json"
+      }
+    ],
+    "title": "Red Hat Security Advisory: OpenShift Virtualization 4.17.3 Images",
+    "tracking": {
+      "current_release_date": "2026-12-02T16:59:55+00:00",
+      "generator": {
+        "date": "2026-12-02T16:59:55+00:00",
+        "engine": {
+          "name": "Red Hat SDEngine",
+          "version": "5.5.6"
+        }
+      },
+      "id": "RHSA-2025:0048",
+      "initial_release_date": "2025-01-07T21:44:39+00:00",
+      "revision_history": [
+        {
+          "date": "2025-01-07T21:44:39+00:00",
+          "number": "1",
+          "summary": "Initial version"
+        },
+        {
+          "date": "2025-01-07T21:44:39+00:00",
+          "number": "2",
+          "summary": "Last updated version"
+        },
+        {
+          "date": "2026-12-02T16:59:55+00:00",
+          "number": "3",
+          "summary": "Last generated version"
+        }
+      ],
+      "status": "final",
+      "version": "3"
+    }
+  },
+  "product_tree": {
+    "branches": [
+      {
+        "branches": [
+          {
+            "branches": [
+              {
+                "category": "product_name",
+                "name": "CNV 4.17 for RHEL 9",
+                "product": {
+                  "name": "CNV 4.17 for RHEL 9",
+                  "product_id": "9Base-CNV-4.17",
+                  "product_identification_helper": {
+                    "cpe": "cpe:/a:redhat:container_native_virtualization:4.17::el9"
+                  }
+                }
+              }
+            ],
+            "category": "product_family",
+            "name": "OpenShift Virtualization"
+          },
+          {
+            "branches": [
+              {
+                "category": "product_version",
+                "name": "container-native-virtualization/aaq-controller-rhel9@sha256:cc3b097a083d3265372704174de2f226e7e4f7c5b6e752038b5347e0b46cff6f_amd64",
+                "product": {
+                  "name": "container-native-virtualization/aaq-controller-rhel9@sha256:cc3b097a083d3265372704174de2f226e7e4f7c5b6e752038b5347e0b46cff6f_amd64",
+                  "product_id": "container-native-virtualization/aaq-controller-rhel9@sha256:cc3b097a083d3265372704174de2f226e7e4f7c5b6e752038b5347e0b46cff6f_amd64",
+                  "product_identification_helper": {
+                    "purl": "pkg:oci/aaq-controller-rhel9@sha256:cc3b097a083d3265372704174de2f226e7e4f7c5b6e752038b5347e0b46cff6f?arch=amd64&repository_url=registry.redhat.io/container-native-virtualization/aaq-controller-rhel9&tag=v4.17.3-2"
+                  }
+                }
+              },
+              {
+                "category": "product_version",
+                "name": "container-native-virtualization/aaq-operator-rhel9@sha256:7d74e64cd3c4948be5f87790f9d24b88cc9e6958268f4d84479fe9b1318943e2_amd64",
+                "product": {
+                  "name": "container-native-virtualization/aaq-operator-rhel9@sha256:7d74e64cd3c4948be5f87790f9d24b88cc9e6958268f4d84479fe9b1318943e2_amd64",
+                  "product_id": "container-native-virtualization/aaq-operator-rhel9@sha256:7d74e64cd3c4948be5f87790f9d24b88cc9e6958268f4d84479fe9b1318943e2_amd64",
+                  "product_identification_helper": {
+                    "purl": "pkg:oci/aaq-operator-rhel9@sha256:7d74e64cd3c4948be5f87790f9d24b88cc9e6958268f4d84479fe9b1318943e2?arch=amd64&repository_url=registry.redhat.io/container-native-virtualization/aaq-operator-rhel9&tag=v4.17.3-2"
+                  }
+                }
+              }
+            ],
+            "category": "architecture",
+            "name": "amd64"
+          },
+          {
+            "branches": [
+              {
+                "category": "product_version",
+                "name": "container-native-virtualization/aaq-controller-rhel9@sha256:6d79f821598a83c8fddb2b9c374ce5581c368dd822ab0d71e1d27fe401fe677a_arm64",
+                "product": {
+                  "name": "container-native-virtualization/aaq-controller-rhel9@sha256:6d79f821598a83c8fddb2b9c374ce5581c368dd822ab0d71e1d27fe401fe677a_arm64",
+                  "product_id": "container-native-virtualization/aaq-controller-rhel9@sha256:6d79f821598a83c8fddb2b9c374ce5581c368dd822ab0d71e1d27fe401fe677a_arm64",
+                  "product_identification_helper": {
+                    "purl": "pkg:oci/aaq-controller-rhel9@sha256:6d79f821598a83c8fddb2b9c374ce5581c368dd822ab0d71e1d27fe401fe677a?arch=arm64&repository_url=registry.redhat.io/container-native-virtualization/aaq-controller-rhel9&tag=v4.17.3-2"
+                  }
+                }
+              }
+            ],
+            "category": "architecture",
+            "name": "arm64"
+          }
+        ],
+        "category": "vendor",
+        "name": "Red Hat"
+      }
+    ],
+    "relationships": [
+      {
+        "category": "default_component_of",
+        "full_product_name": {
+          "name": "container-native-virtualization/aaq-controller-rhel9@sha256:6d79f821598a83c8fddb2b9c374ce5581c368dd822ab0d71e1d27fe401fe677a_arm64 as a component of CNV 4.17 for RHEL 9",
+          "product_id": "9Base-CNV-4.17:container-native-virtualization/aaq-controller-rhel9@sha256:6d79f821598a83c8fddb2b9c374ce5581c368dd822ab0d71e1d27fe401fe677a_arm64"
+        },
+        "product_reference": "container-native-virtualization/aaq-controller-rhel9@sha256:6d79f821598a83c8fddb2b9c374ce5581c368dd822ab0d71e1d27fe401fe677a_arm64",
+        "relates_to_product_reference": "9Base-CNV-4.17"
+      },
+      {
+        "category": "default_component_of",
+        "full_product_name": {
+          "name": "container-native-virtualization/aaq-controller-rhel9@sha256:cc3b097a083d3265372704174de2f226e7e4f7c5b6e752038b5347e0b46cff6f_amd64 as a component of CNV 4.17 for RHEL 9",
+          "product_id": "9Base-CNV-4.17:container-native-virtualization/aaq-controller-rhel9@sha256:cc3b097a083d3265372704174de2f226e7e4f7c5b6e752038b5347e0b46cff6f_amd64"
+        },
+        "product_reference": "container-native-virtualization/aaq-controller-rhel9@sha256:cc3b097a083d3265372704174de2f226e7e4f7c5b6e752038b5347e0b46cff6f_amd64",
+        "relates_to_product_reference": "9Base-CNV-4.17"
+      },
+      {
+        "category": "default_component_of",
+        "full_product_name": {
+          "name": "container-native-virtualization/aaq-operator-rhel9@sha256:7d74e64cd3c4948be5f87790f9d24b88cc9e6958268f4d84479fe9b1318943e2_amd64 as a component of CNV 4.17 for RHEL 9",
+          "product_id": "9Base-CNV-4.17:container-native-virtualization/aaq-operator-rhel9@sha256:7d74e64cd3c4948be5f87790f9d24b88cc9e6958268f4d84479fe9b1318943e2_amd64"
+        },
+        "product_reference": "container-native-virtualization/aaq-operator-rhel9@sha256:7d74e64cd3c4948be5f87790f9d24b88cc9e6958268f4d84479fe9b1318943e2_amd64",
+        "relates_to_product_reference": "9Base-CNV-4.17"
+      }
+    ]
+  },
+  "vulnerabilities": [
+    {
+      "cve": "CVE-2024-45338",
+      "cwe": {
+        "id": "CWE-770",
+        "name": "Allocation of Resources Without Limits or Throttling"
+      },
+      "discovery_date": "2024-12-18T21:00:59.938173+00:00",
+      "flags": [
+        {
+          "label": "vulnerable_code_not_present",
+          "product_ids": [
+            "9Base-CNV-4.17:container-native-virtualization/aaq-controller-rhel9@sha256:6d79f821598a83c8fddb2b9c374ce5581c368dd822ab0d71e1d27fe401fe677a_arm64",
+            "9Base-CNV-4.17:container-native-virtualization/aaq-controller-rhel9@sha256:cc3b097a083d3265372704174de2f226e7e4f7c5b6e752038b5347e0b46cff6f_amd64",
+            "9Base-CNV-4.17:container-native-virtualization/aaq-operator-rhel9@sha256:7d74e64cd3c4948be5f87790f9d24b88cc9e6958268f4d84479fe9b1318943e2_amd64"
+          ]
+        }
+      ],
+      "ids": [
+        {
+          "system_name": "Red Hat Bugzilla ID",
+          "text": "2333122"
+        }
+      ],
+      "notes": [
+        {
+          "category": "description",
+          "text": "A flaw was found in golang.org/x/net/html. This flaw allows an attacker to craft input to the parse functions that would be processed non-linearly with respect to its length, resulting in extremely slow parsing. This issue can cause a denial of service.",
+          "title": "Vulnerability description"
+        },
+        {
+          "category": "summary",
+          "text": "golang.org/x/net/html: Non-linear parsing of case-insensitive content in golang.org/x/net/html",
+          "title": "Vulnerability summary"
+        },
+        {
+          "category": "other",
+          "text": "This vulnerability is rated as an Important severity because an attacker can craft malicious input that causes the parsing functions to process data non-linearly, resulting in significant delays which leads to a denial of service by exhausting system resources.",
+          "title": "Statement"
+        },
+        {
+          "category": "general",
+          "text": "The CVSS score(s) listed for this vulnerability do not reflect the associated product's status, and are included for informational purposes to better understand the severity of this vulnerability.",
+          "title": "CVSS score applicability"
+        }
+      ],
+      "product_status": {
+        "known_not_affected": [
+          "9Base-CNV-4.17:container-native-virtualization/aaq-controller-rhel9@sha256:6d79f821598a83c8fddb2b9c374ce5581c368dd822ab0d71e1d27fe401fe677a_arm64",
+          "9Base-CNV-4.17:container-native-virtualization/aaq-controller-rhel9@sha256:cc3b097a083d3265372704174de2f226e7e4f7c5b6e752038b5347e0b46cff6f_amd64",
+          "9Base-CNV-4.17:container-native-virtualization/aaq-operator-rhel9@sha256:7d74e64cd3c4948be5f87790f9d24b88cc9e6958268f4d84479fe9b1318943e2_amd64"
+        ]
+      },
+      "references": [
+        {
+          "category": "self",
+          "summary": "Canonical URL",
+          "url": "https://access.redhat.com/security/cve/CVE-2024-45338"
+        },
+        {
+          "category": "external",
+          "summary": "RHBZ#2333122",
+          "url": "https://bugzilla.redhat.com/show_bug.cgi?id=2333122"
+        },
+        {
+          "category": "external",
+          "summary": "https://www.cve.org/CVERecord?id=CVE-2024-45338",
+          "url": "https://www.cve.org/CVERecord?id=CVE-2024-45338"
+        },
+        {
+          "category": "external",
+          "summary": "https://nvd.nist.gov/vuln/detail/CVE-2024-45338",
+          "url": "https://nvd.nist.gov/vuln/detail/CVE-2024-45338"
+        },
+        {
+          "category": "external",
+          "summary": "https://go.dev/cl/637536",
+          "url": "https://go.dev/cl/637536"
+        },
+        {
+          "category": "external",
+          "summary": "https://go.dev/issue/70906",
+          "url": "https://go.dev/issue/70906"
+        },
+        {
+          "category": "external",
+          "summary": "https://groups.google.com/g/golang-announce/c/wSCRmFnNmPA/m/Lvcd0mRMAwAJ",
+          "url": "https://groups.google.com/g/golang-announce/c/wSCRmFnNmPA/m/Lvcd0mRMAwAJ"
+        },
+        {
+          "category": "external",
+          "summary": "https://pkg.go.dev/vuln/GO-2024-3333",
+          "url": "https://pkg.go.dev/vuln/GO-2024-3333"
+        }
+      ],
+      "release_date": "2024-12-18T20:38:22.660000+00:00",
+      "remediations": [],
+      "scores": [
+        {
+          "cvss_v3": {
+            "attackComplexity": "LOW",
+            "attackVector": "NETWORK",
+            "availabilityImpact": "HIGH",
+            "baseScore": 7.5,
+            "baseSeverity": "HIGH",
+            "confidentialityImpact": "NONE",
+            "integrityImpact": "NONE",
+            "privilegesRequired": "NONE",
+            "scope": "UNCHANGED",
+            "userInteraction": "NONE",
+            "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+            "version": "3.1"
+          },
+          "products": [
+            "9Base-CNV-4.17:container-native-virtualization/aaq-controller-rhel9@sha256:6d79f821598a83c8fddb2b9c374ce5581c368dd822ab0d71e1d27fe401fe677a_arm64",
+            "9Base-CNV-4.17:container-native-virtualization/aaq-controller-rhel9@sha256:cc3b097a083d3265372704174de2f226e7e4f7c5b6e752038b5347e0b46cff6f_amd64",
+            "9Base-CNV-4.17:container-native-virtualization/aaq-operator-rhel9@sha256:7d74e64cd3c4948be5f87790f9d24b88cc9e6958268f4d84479fe9b1318943e2_amd64"
+          ]
+        }
+      ],
+      "threats": [
+        {
+          "category": "impact",
+          "details": "Important"
+        }
+      ],
+      "title": "golang.org/x/net/html: Non-linear parsing of case-insensitive content in golang.org/x/net/html"
+    }
+  ]
+}
