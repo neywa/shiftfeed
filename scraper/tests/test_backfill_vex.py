@@ -166,3 +166,103 @@ def test_format_report_prints_every_section(report):
 
 def test_empty_report_formats():
     assert "a. Overview" in format_report(VexReport().to_dict(NOW))
+
+
+# ------------------------------------------------------ sections k to q
+
+
+def test_node_os_only(report):
+    k = report["k_node_os"]["node_os_only"]
+    # 40467: rhcos + ose-rhel-coreos-8/9; 91782: ose-rhel-coreos-8/9/10.
+    # 14456 keeps an ACM component, 27902 jenkins, 116498 kiali.
+    assert k["total"] == 2
+    assert k["total_critical_important"] == 0
+    assert {m: n for m, n in k["per_month"].items() if n} == {
+        "2026-07": 1, "2026-09": 1,
+    }
+
+
+def test_non_node_os_ocp_component(report):
+    k = report["k_node_os"]["with_non_node_os_ocp_component"]
+    # 27902 (jenkins) and 58187; 14456's only OCP component is rhcos
+    assert k["total"] == 2
+
+
+def test_node_os_only_other_components_are_rhel(report):
+    others = report["k_node_os"]["node_os_only_top_other_components"]
+    # 40467 is a gawk CVE; every count is 1 here, so which gawk subpackage
+    # makes the top 15 is a tie-break
+    assert any(n.startswith("gawk") and n.endswith(" [enterprise_linux]")
+               for n in others)
+    assert not any(name.startswith("rhcos ") for name in others)
+
+
+def test_is_node_os():
+    from scraper.backfill_vex import is_node_os
+
+    for name in ("rhcos", "openshift/ose-rhel-coreos",
+                 "openshift/ose-rhel-coreos-10", "rhcos-aarch64"):
+        assert is_node_os(name), name
+    for name in ("openshift/ose-rhel-coreos-extensions", "jenkins",
+                 "(product)", "openshift/rhcos"):
+        assert not is_node_os(name), name
+
+
+def test_push_candidate_rule(report):
+    # the only critical/important CVE is 14456 (2026-08), not node-OS-only
+    l = report["l_push_candidate_rule"]
+    assert {m: n for m, n in l.items() if n} == {"2026-08": 1}
+
+
+def test_partial_breakdown(report):
+    m = report["m_partial_breakdown"]
+    assert m["only_openshift_4_and_5"] == {
+        "count": 1, "examples": ["CVE-2026-40467"],
+    }
+    assert m["other"]["examples"] == ["CVE-2026-14456"]  # ACM 2 unfixed
+    assert m["only_openshift_4"]["count"] == m["only_openshift_5"]["count"] == 0
+
+
+def test_none_makeup(report):
+    n = report["n_none_makeup"]
+    # 27902: will_not_fix (3.11) + affected (4). 58187, 91782: investigating.
+    assert n["mixed"] == {"moderate": 1, "total": 1}
+    assert n["only_investigating"] == {"moderate": 2, "total": 2}
+    assert n["only_will_not_fix"]["total"] == 0
+    assert n["only_affected"]["total"] == 0
+
+
+def test_size_buckets(report):
+    assert report["o_size_buckets"] == {
+        "over_10_mb": 0, "over_50_mb": 0, "over_100_mb": 0,
+    }
+
+
+def test_bandwidth_report():
+    from scraper.backfill_vex import bandwidth_report, read_changes_csv
+
+    rows = read_changes_csv(
+        '"2026/a.json","2026-12-04T07:00:00+00:00"\n'   # after the snapshot
+        '"2026/new.json","2026-12-03T10:00:00+00:00"\n'  # not in the archive
+        '"2026/b.json","2026-11-29T01:00:00+00:00"\n'   # before the snapshot
+        '"2026/old.json","2026-11-20T00:00:00+00:00"\n'  # outside 7 days
+    )
+    bw = bandwidth_report(
+        rows,
+        sizes={"2026/a.json": 100, "2026/b.json": 40, "2026/old.json": 7},
+        in_scope_paths={"2026/b.json"},
+        archive_time=datetime(2026, 11, 29, 12, tzinfo=timezone.utc),
+        now=NOW,
+    )
+    days = bw["days"]
+    assert list(days) == [f"2026-11-{d}" for d in range(28, 31)] + [
+        f"2026-12-0{d}" for d in range(1, 5)
+    ]
+    assert (days["2026-12-04"]["unknown_files"],
+            days["2026-12-04"]["known_bytes"],
+            days["2026-12-04"]["estimated_bytes"]) == (1, 0, 100)
+    assert days["2026-12-03"]["unknown_not_in_archive"] == 1
+    assert (days["2026-11-29"]["known_bytes"],
+            days["2026-11-29"]["in_scope_known_bytes"],
+            days["2026-11-29"]["largest_path"]) == (40, 40, "2026/b.json")
+    assert sum(d["changed_files"] for d in days.values()) == 3
