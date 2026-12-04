@@ -39,3 +39,7 @@ supabase/rls_policies.sql
 
 # Local manual testing notes — not shared
 manual_testing.md
+
+# Local-only artifacts: VEX dry-run report and UI check screenshots
+/vex_report.json
+/app/test_screenshots/
