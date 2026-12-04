@@ -1,13 +1,15 @@
 """In-memory stand-in for the supabase client, enough for the VEX store.
 
-Supports ``table(t).select(cols).eq().neq().in_().range().execute()``,
-``upsert(rows, on_conflict=..., returning=...)`` and ``delete().eq()``, with
+Supports ``table(t).select(cols, count=...).eq().neq().in_().is_().gte()
+.order().limit().range().execute()``, ``upsert(rows, on_conflict=...,
+returning=...)``, ``update(values).<filters>`` and ``delete().eq()``, with
 the phase9 primary keys and the cve_product_status cascade. No network.
 """
 
 from __future__ import annotations
 
 import copy
+from datetime import datetime
 from types import SimpleNamespace
 
 PRIMARY_KEYS = {
@@ -32,10 +34,18 @@ class _Query:
         self.on_conflict = None
         self.filters = []
         self.window = None
+        self.count = None
+        self.ordering = None
+        self.max_rows = None
+        self.values = None
 
     # builders
-    def select(self, columns):
-        self.op, self.columns = "select", columns
+    def select(self, columns, count=None):
+        self.op, self.columns, self.count = "select", columns, count
+        return self
+
+    def update(self, values, **_):
+        self.op, self.values = "update", values
         return self
 
     def upsert(self, rows, on_conflict="", returning=None, **_):
@@ -63,6 +73,27 @@ class _Query:
         self.filters.append(lambda r: r.get(column) in values)
         return self
 
+    def is_(self, column, value):
+        assert value == "null", "only is_(col, 'null') is supported"
+        self.filters.append(lambda r: r.get(column) is None)
+        return self
+
+    def gte(self, column, value):
+        # Timestamps compare as instants, like Postgres, not as strings.
+        bound = _ts(value)
+        self.filters.append(
+            lambda r: r.get(column) is not None and _ts(r[column]) >= bound
+        )
+        return self
+
+    def order(self, column, desc=False, **_):
+        self.ordering = (column, desc)
+        return self
+
+    def limit(self, n):
+        self.max_rows = n
+        return self
+
     def range(self, start, end):
         self.window = (start, end)
         return self
@@ -78,13 +109,29 @@ class _Query:
             raise FakeError(f"injected failure on {self.op} {self.table}")
         if self.op == "select":
             cols = self.columns.split(",")
-            rows = [
-                {c: copy.deepcopy(r.get(c)) for c in cols}
-                for _, r in sorted(store.items()) if self._match(r)
-            ]
+            matched = [r for _, r in sorted(store.items()) if self._match(r)]
+            if self.ordering:
+                column, desc = self.ordering
+                # nulls last ascending, like Postgres
+                matched.sort(
+                    key=lambda r: (r.get(column) is None,
+                                   _ts(r.get(column))),
+                    reverse=desc,
+                )
+            total = len(matched)
+            rows = [{c: copy.deepcopy(r.get(c)) for c in cols} for r in matched]
             if self.window:
                 rows = rows[self.window[0]:self.window[1] + 1]
-            return SimpleNamespace(data=rows)
+            if self.max_rows is not None:
+                rows = rows[:self.max_rows]
+            return SimpleNamespace(
+                data=rows, count=total if self.count else None
+            )
+        if self.op == "update":
+            for row in store.values():
+                if self._match(row):
+                    row.update(copy.deepcopy(self.values))
+            return SimpleNamespace(data=[])
         if self.op == "upsert":
             pk = PRIMARY_KEYS[self.table]
             assert self.on_conflict == ",".join(pk), self.on_conflict
@@ -125,4 +172,14 @@ class FakeClient:
         return [r for _, r in sorted(self.tables.get(table, {}).items())]
 
     def writes(self):
-        return [c for c in self.calls if c[0] in ("upsert", "delete")]
+        return [c for c in self.calls if c[0] in ("upsert", "delete", "update")]
+
+
+def _ts(value):
+    """ISO strings as aware datetimes, so ordering/gte match Postgres."""
+    if isinstance(value, str):
+        try:
+            return datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            return value
+    return value
