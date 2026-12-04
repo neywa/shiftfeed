@@ -13,8 +13,10 @@ Dry run is the default and prints exactly what would change, including the
 full identity of every row it would delete, because deletes are the one
 irreversible action here.
 
-Ordering matters: scores are resolved from OTHER articles first (a plain
-lookup, no network), and only unresolved ids hit the API.
+Ordering matters: scores are resolved from ``cve_records`` (Red Hat VEX)
+first, then from OTHER articles (both plain reads, no network), and only
+unresolved ids hit the API. It writes ``articles`` only: ``cve_alerts`` is
+retired and no longer written.
 """
 
 from __future__ import annotations
@@ -31,6 +33,7 @@ from scraper.sources.cve_enrichment import (  # noqa: E402
     cve_ids_from_tags,
     decide,
     has_score,
+    load_cached_scores,
     lookup_cve,
 )
 from scraper.supabase_client import SupabaseClient  # noqa: E402
@@ -116,13 +119,19 @@ def main() -> None:
         print("Nothing to do.")
         return
 
-    # --- Stage 1: resolve from other articles (free) ---
-    join_map = _score_map_from_articles(scored)
+    # --- Stage 1: resolve from cve_records, then other articles (free) ---
     needed = sorted({c for a in unscored for c in cve_ids_from_tags(a["tags"])})
-    from_join = {c: join_map[c] for c in needed if c in join_map}
+    from_records = load_cached_scores(client, needed)
+    join_map = _score_map_from_articles(scored)
+    from_join = dict(from_records)
+    from_join.update(
+        {c: join_map[c] for c in needed
+         if c in join_map and c not in from_records}
+    )
     to_fetch = [c for c in needed if c not in from_join]
     print(f"distinct unscored CVE ids: {len(needed)}")
-    print(f"  resolved by join (no API call): {len(from_join)}")
+    print(f"  resolved by cve_records       : {len(from_records)}")
+    print(f"  resolved by join (no API call): {len(from_join) - len(from_records)}")
     print(f"  needing an API call           : {len(to_fetch)}")
 
     if args.limit is not None:
@@ -217,28 +226,13 @@ def main() -> None:
         client.client.table("articles").update({"tags": d.tags}).eq(
             "url", a["url"]
         ).execute()
-        client.upsert_cve_alert(
-            cve_id=d.scored_cve,
-            title=a["title"],
-            article_url=a["url"],
-            cvss=d.cvss_score,
-            severity=d.severity,
-        )
     for a, d in detags:
         client.client.table("articles").update({"tags": d.tags}).eq(
             "url", a["url"]
         ).execute()
-        for cve_id in d.rejected_cves:
-            client.client.table("cve_alerts").delete().eq(
-                "cve_id", cve_id
-            ).execute()
     for a, d in deletes:
         print(f"  DELETE {a['url']}")
         client.client.table("articles").delete().eq("url", a["url"]).execute()
-        for cve_id in d.rejected_cves:
-            client.client.table("cve_alerts").delete().eq(
-                "cve_id", cve_id
-            ).execute()
     print(
         f"Done. scored={len(scores)} detagged={len(detags)} "
         f"deleted={len(deletes)}"

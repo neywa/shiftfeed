@@ -393,7 +393,6 @@ class TestMainGuard:
         monkeypatch.setattr(main_module, "SupabaseClient", FakeMainClient)
         monkeypatch.setattr(main_module, "fetch_all_rss", lambda: [article])
         monkeypatch.setattr(main_module, "fetch_github_releases", lambda: [])
-        monkeypatch.setattr(main_module, "fetch_security_advisories", lambda: [])
         monkeypatch.setattr(
             main_module, "fetch_ocp_version_updates", lambda c, seed_only: []
         )

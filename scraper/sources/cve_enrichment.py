@@ -1,14 +1,17 @@
 """
 Source-agnostic CVSS score + severity lookup for a CVE id.
 
-Only :mod:`~scraper.sources.security` ever attached a score, and only for
-CVEs it fetched itself from Red Hat's Hydra *list* endpoint. Everything
-tagged by the regex path in :mod:`~scraper.sources.cve_tagger` (Istio
-bulletins, Kubernetes blog posts, release notes) arrived unscored — and an
-unscored article can never satisfy a Pro CVSS-threshold rule, because
-``alert_rule_matcher`` excludes anything without a ``cvss:`` tag. This
-module is the one place that turns a CVE id into a score, shared by the
-backfill and by the ingest hook in ``main.py``.
+VEX announcements (``sources/vex/announce.py``) arrive scored from the
+catalogue. Everything tagged by the regex path in
+:mod:`~scraper.sources.cve_tagger` (Istio bulletins, Kubernetes blog posts,
+release notes) arrives unscored, and an unscored article can never satisfy a
+Pro CVSS-threshold rule, because ``alert_rule_matcher`` excludes anything
+without a ``cvss:`` tag. This module is the one place that turns a CVE id
+into a score, shared by the backfill and by the ingest hook in ``main.py``.
+
+Lookup order (see :func:`enrich_articles`): ``cve_records`` (Red Hat VEX,
+~8k scored CVEs), then the article's own stored ``articles`` row (its result
+from an earlier run), then Hydra's DETAIL endpoint, then NVD.
 
 Follows the :mod:`~scraper.sources.relevance` pattern: one module owning
 the logic, imported by every consumer, docstring as the contract.
@@ -24,8 +27,7 @@ necessary in the first place:
 :func:`extract_cvss_score` handles both (and the NVD shape). It is a pure
 shape reader: it returns whatever number it finds, ``0.0`` included. The
 rejection guard deliberately lives one layer up, in :func:`lookup_cve`, so
-that ``security.py``'s list-endpoint behaviour is byte-identical to what it
-was before this module existed.
+that this stays a pure shape reader, LIST shape included.
 
 REJECTED CVEs
 -------------
@@ -102,7 +104,9 @@ class CveScore:
 
     cvss_score: float | None = None
     severity: str | None = None
-    source: str | None = None  # "hydra" | "nvd" | "join" | "cache" | None
+    # "redhat" = cve_records (Red Hat VEX), "hydra" | "nvd" = live lookups,
+    # "join" = the backfill's map from other articles.
+    source: str | None = None
     rejected: bool = False
     lookup_failed: bool = False
 
@@ -399,7 +403,7 @@ def decide(
         new_tags = [t for t in new_tags if t not in rejected]
         if not live:
             # No CVE ids left, so the article is no longer about a CVE.
-            # `cve` is only ever added by cve_tagger/security.py, so it is
+            # `cve` is only ever added by cve_tagger/announce.py, so it is
             # safe to strip. `security` is NOT: RSS_SOURCES assigns it to
             # whole feeds (Sysdig, Aqua), and removing it would destroy a
             # source-assigned tag that has nothing to do with this CVE.
@@ -436,49 +440,107 @@ def decide(
     )
 
 
+_CACHE_CHUNK = 100
+
+
 def load_cached_scores(
     supabase_client, cve_ids: list[str]
 ) -> dict[str, CveScore]:
-    """Read already-resolved scores out of ``cve_alerts``.
+    """Read scores out of ``cve_records``, the Red Hat VEX catalogue.
 
     This is what keeps the ingest hook cheap. RSS re-serves the same
     articles every hour, so without a cache the hook would re-fetch every
-    unscored CVE article on every run — hundreds of calls a day, forever.
-    With it, only CVE ids never seen before cost a request.
+    unscored CVE article on every run. ``cve_records`` holds ~8k scored
+    CVEs, and its severity is already Red Hat's word (the table's check
+    constraint refuses NVD's). A hit has ``source="redhat"``.
 
-    Degrades to an empty cache (i.e. correct but slower) if the ``cvss``
-    column has not been added yet, so this is safe to deploy before the
-    ALTER runs.
+    A row with no ``cvss_score`` is not a hit: it falls through to the
+    stored-row reuse and the API. Degrades to an empty cache (correct but
+    slower) on any error.
     """
     if not cve_ids:
         return {}
-    try:
-        rows = (
-            supabase_client.client.table("cve_alerts")
-            .select("cve_id,cvss,severity")
-            .in_("cve_id", cve_ids)
-            .execute()
-            .data
-            or []
-        )
-    except Exception as e:
-        _logger.warning(
-            "cve_alerts score cache unavailable (has the cvss column been "
-            "added?): %s",
-            e,
-        )
-        return {}
-
+    ids = sorted(set(cve_ids))
     cache: dict[str, CveScore] = {}
-    for row in rows:
-        if row.get("cvss") is None:
-            continue
-        cache[row["cve_id"]] = CveScore(
-            cvss_score=float(row["cvss"]),
-            severity=row.get("severity"),
-            source="cache",
-        )
+    try:
+        for i in range(0, len(ids), _CACHE_CHUNK):
+            rows = (
+                supabase_client.client.table("cve_records")
+                .select("cve_id,cvss_score,severity")
+                .in_("cve_id", ids[i:i + _CACHE_CHUNK])
+                .execute()
+                .data
+                or []
+            )
+            for row in rows:
+                if row.get("cvss_score") is None:
+                    continue
+                cache[row["cve_id"]] = CveScore(
+                    cvss_score=round(float(row["cvss_score"]), 1),
+                    severity=row.get("severity"),
+                    source="redhat",
+                )
+    except Exception as e:
+        _logger.warning("cve_records score cache unavailable: %s", e)
+        return {}
     return cache
+
+
+def load_stored_scores(supabase_client, urls: list[str]) -> dict[str, list[str]]:
+    """``{url: stored tags}`` for articles whose stored row is already scored.
+
+    The fallback cache for CVEs that are not in ``cve_records`` (upstream
+    Istio or Kubernetes CVEs the regex path tags). The article's own row
+    holds the result of an earlier run's lookup, and reusing it keeps those
+    CVEs from being looked up again every hour. Degrades to ``{}``.
+    """
+    if not urls:
+        return {}
+    wanted = sorted(set(urls))
+    stored: dict[str, list[str]] = {}
+    try:
+        for i in range(0, len(wanted), _CACHE_CHUNK):
+            rows = (
+                supabase_client.client.table("articles")
+                .select("url,tags")
+                .in_("url", wanted[i:i + _CACHE_CHUNK])
+                .execute()
+                .data
+                or []
+            )
+            for row in rows:
+                tags = list(row.get("tags") or [])
+                if has_score(tags):
+                    stored[row["url"]] = tags
+    except Exception as e:
+        _logger.warning("stored article score lookup unavailable: %s", e)
+        return {}
+    return stored
+
+
+def _reuse_stored(tags: list[str], stored: list[str]) -> list[str]:
+    """``tags`` plus the stored row's one ``cvss:`` tag and, unless the
+    article is ``vex`` or already has one, the stored worst severity word.
+
+    The stored row is this article's own earlier result, so its ``cvss:``
+    tag is already the max over its CVEs: the exactly-one rule holds.
+    """
+    from scraper.models import Article  # local import: avoids a cycle
+    from scraper.sources.cve_severity import (
+        SEVERITY_TOPICS,
+        severity_word_for_article,
+    )
+
+    cvss = next(t for t in stored if t.startswith("cvss:"))
+    new_tags = list(tags) + [cvss]
+    has_word = any(t in SEVERITY_TOPICS for t in tags)
+    if "vex" not in tags and not has_word:
+        word = severity_word_for_article(
+            Article("", "", "", stored, None, None)
+        )
+        if word:
+            new_tags.append(word)
+    return new_tags
 
 
 def resolve_ids(
@@ -516,16 +578,45 @@ def enrich_articles(articles: list, supabase_client) -> tuple[list, list]:
 
     needed = sorted({c for a in targets for c in cve_ids_from_tags(a.tags)})
     cache = load_cached_scores(supabase_client, needed)
-    misses = [c for c in needed if c not in cache]
+
+    # Articles with an id cve_records can't score reuse their own stored
+    # row, if it was scored on an earlier run. Their ids then need no API.
+    partial = [
+        a for a in targets
+        if any(c not in cache for c in cve_ids_from_tags(a.tags))
+    ]
+    stored = load_stored_scores(supabase_client, [a.url for a in partial])
+    # Only when the stored row still names every id the fresh copy does: an
+    # id an earlier run stripped as rejected must be re-decided by lookup,
+    # or reuse would quietly put it back.
+    reused = {
+        a.url: _reuse_stored(a.tags, stored[a.url])
+        for a in partial
+        if a.url in stored
+        and set(cve_ids_from_tags(a.tags)) <= set(stored[a.url])
+    }
+
+    to_resolve = sorted({
+        c for a in targets if a.url not in reused
+        for c in cve_ids_from_tags(a.tags)
+    })
+    misses = [c for c in to_resolve if c not in cache]
     print(
         f"[cve_enrichment] {len(targets)} unscored article(s), "
-        f"{len(needed)} CVE id(s): {len(cache)} cached, {len(misses)} to fetch"
+        f"{len(needed)} CVE id(s): {len(cache)} from cve_records, "
+        f"{len(reused)} article(s) reused from stored rows, "
+        f"{len(misses)} to fetch"
     )
-    resolved = resolve_ids(needed, cache)
+    resolved = resolve_ids(to_resolve, cache)
 
     keep, dropped = [], []
     decisions = {}
     for article in targets:
+        if article.url in reused:
+            decisions[article.url] = ArticleDecision(
+                action="score", tags=reused[article.url]
+            )
+            continue
         try:
             # VEX is authoritative for Red Hat severity: a "vex" article may
             # gain one cvss: tag here, never a severity word. A second word

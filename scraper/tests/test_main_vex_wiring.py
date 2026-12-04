@@ -5,7 +5,8 @@ digest stubbed out, over the fake Supabase client. They pin:
 
 * announced_at is set only for VEX CVEs whose article upsert succeeded;
 * a dry run upserts no VEX article and sets no announced_at;
-* when Hydra and VEX build the same url, the VEX article is kept;
+* when another source builds the same url, the VEX article is kept;
+* nothing reads or writes the retired cve_alerts table;
 * VEX CVEs reach the ordinary severity routing (no new push code).
 """
 
@@ -40,13 +41,14 @@ def _record(cve_id: str, severity: str = "important", **overrides) -> dict:
     return row
 
 
-def _hydra(cve_id: str) -> Article:
+def _rss(cve_id: str) -> Article:
+    """An RSS entry linking a Red Hat CVE page (the url a VEX article uses)."""
     return Article(
-        title=f"{cve_id}: hydra title",
+        title=f"{cve_id}: rss title",
         url=CVE_URL.format(cve_id),
-        source="Red Hat Security",
-        tags=["security", "advisory", "cve", "moderate", cve_id, "cvss:5.0"],
-        summary="hydra",
+        source="Some Feed",
+        tags=["security", "cve", "moderate", cve_id, "cvss:5.0"],
+        summary="rss",
         published_at=None,
     )
 
@@ -59,17 +61,12 @@ class FakeSupabase:
             table[(r["cve_id"],)] = dict(r)
         self.fail_urls = set(fail_urls)
         self.upserted: dict[str, Article] = {}
-        self.cve_alerts: list[str] = []
 
     def upsert_article(self, article: Article) -> bool:
         if article.url in self.fail_urls:
             return False
         self.upserted[article.url] = article
         return True
-
-    def upsert_cve_alert(self, cve_id, title, article_url, cvss=None,
-                         severity=None):
-        self.cve_alerts.append(article_url)
 
     def announced(self) -> set[str]:
         return {
@@ -121,9 +118,9 @@ class FakeDigest:
 
 @pytest.fixture
 def run_main(monkeypatch):
-    """Returns run(records, hydra=[], fail_urls=set(), dry_run=False)."""
+    """Returns run(records, rss=[], fail_urls=set(), dry_run=False)."""
 
-    def run(records, hydra=(), fail_urls=frozenset(), dry_run=False):
+    def run(records, rss=(), fail_urls=frozenset(), dry_run=False):
         db = FakeSupabase(records, fail_urls)
         fcm = FakeFCM()
         m = main_mod
@@ -133,9 +130,8 @@ def run_main(monkeypatch):
         monkeypatch.setattr(m, "DigestGenerator", FakeDigest)
         monkeypatch.setattr(m, "run_personal_digests", lambda *a: None)
         monkeypatch.setattr(m, "fetch_active_rules", lambda *a: [])
-        monkeypatch.setattr(m, "fetch_all_rss", lambda: [])
+        monkeypatch.setattr(m, "fetch_all_rss", lambda: list(rss))
         monkeypatch.setattr(m, "fetch_github_releases", lambda: [])
-        monkeypatch.setattr(m, "fetch_security_advisories", lambda: list(hydra))
         monkeypatch.setattr(m, "fetch_ocp_version_updates", lambda *a, **k: [])
         monkeypatch.setattr(m, "fetch_ocp_lifecycles", lambda *a: 0)
         monkeypatch.setattr(m, "fetch_operator_lifecycles", lambda *a, **k: [])
@@ -145,6 +141,9 @@ def run_main(monkeypatch):
             m, "enrich_articles", lambda arts, _c: (list(arts), [])
         )
         m.main(dry_run_push=dry_run)
+        assert not [c for c in db.client.calls if c[1] == "cve_alerts"], (
+            "cve_alerts is retired: nothing may read or write it"
+        )
         return db, fcm
 
     return run
@@ -180,7 +179,6 @@ class TestDryRun:
         )
         assert db.announced() == set(), "dry run must not set announced_at"
         assert db.upserted == {}, "dry run must not upsert VEX articles"
-        assert db.cve_alerts == []
         assert fcm.cve == [] and fcm.topics == []
         assert not [c for c in db.client.calls if c[0] == "update"]
 
@@ -190,31 +188,31 @@ class TestDryRun:
         assert "CVE-2026-2" in out and "cve_critical" in out
 
     def test_other_articles_still_upsert_in_dry_run(self, run_main):
-        db, _ = run_main([], hydra=[_hydra("CVE-2026-9")], dry_run=True)
+        db, _ = run_main([], rss=[_rss("CVE-2026-9")], dry_run=True)
         assert CVE_URL.format("CVE-2026-9") in db.upserted
 
 
-class TestHydraOverlap:
+class TestUrlOverlap:
     def test_vex_article_wins_the_url(self, run_main, capsys):
         db, _ = run_main(
             [_record("CVE-2026-1")],
-            hydra=[_hydra("CVE-2026-1"), _hydra("CVE-2026-9")],
+            rss=[_rss("CVE-2026-1"), _rss("CVE-2026-9")],
         )
         kept = db.upserted[CVE_URL.format("CVE-2026-1")]
         assert "vex" in kept.tags
         assert "important" in kept.tags and "moderate" not in kept.tags
         assert CVE_URL.format("CVE-2026-9") in db.upserted
-        assert "1 article(s) replaced by the VEX version (1 from Hydra)" in (
+        assert "VEX url overlap: 1 article(s) replaced by the VEX version" in (
             capsys.readouterr().out
         )
 
     def test_merge_helper(self):
         vex = Article("v", CVE_URL.format("CVE-1"), "s", ["vex"], None, None)
-        hydra = _hydra("CVE-1")
-        other = _hydra("CVE-2")
-        merged, displaced = merge_vex_articles([hydra, other], [vex])
+        same = _rss("CVE-1")
+        other = _rss("CVE-2")
+        merged, displaced = merge_vex_articles([same, other], [vex])
         assert merged == [other, vex]
-        assert displaced == [hydra]
+        assert displaced == [same]
 
 
 class TestPushRouting:

@@ -545,75 +545,187 @@ def test_is_cve_record_requires_a_single_cve_and_a_redhat_url() -> None:
 # ---------------------------------------------------------------------------
 
 
-class _FakeCveAlertsTable:
-    def __init__(self, rows, calls):
-        self._rows = rows
-        self._calls = calls
-
-    def select(self, *_a, **_k):
-        return self
-
-    def in_(self, _col, ids):
-        self._calls.append(list(ids))
-        self._rows = [r for r in self._rows if r["cve_id"] in ids]
-        return self
-
-    def execute(self):
-        from types import SimpleNamespace
-
-        return SimpleNamespace(data=self._rows)
+from scraper.models import Article  # noqa: E402
+from scraper.tests.fake_supabase import FakeClient as _FakeDb  # noqa: E402
 
 
-class FakeClient:
-    def __init__(self, rows=(), broken=False):
-        self._rows = list(rows)
-        self.select_calls: list[list[str]] = []
-        self._broken = broken
-        self.client = self
+class _Wrapped:
+    """The SupabaseClient shape enrich_articles expects: ``.client``."""
 
-    def table(self, name):
-        assert name == "cve_alerts"
-        if self._broken:
-            raise Exception('column "cvss" does not exist')
-        return _FakeCveAlertsTable(list(self._rows), self.select_calls)
+    def __init__(self, records=(), articles=()):
+        self.client = _FakeDb()
+        recs = self.client.tables.setdefault("cve_records", {})
+        for r in records:
+            recs[(r["cve_id"],)] = dict(r)
+        arts = self.client.tables.setdefault("articles", {})
+        for a in articles:
+            arts[(a["url"],)] = dict(a)
+
+    def touched(self):
+        return {c[1] for c in self.client.calls}
 
 
-def test_cached_scores_prevent_api_calls(monkeypatch) -> None:
-    """The forward hook's whole cost story: RSS re-serves the same articles
-    every hour, so without this cache the hook would re-fetch every unscored
-    CVE article on every run."""
+def _rec(cve_id, score, severity):
+    return {"cve_id": cve_id, "cvss_score": score, "severity": severity}
+
+
+def _no_api(monkeypatch):
+    calls: list[str] = []
+
+    def _lookup(cve_id):
+        calls.append(cve_id)
+        return CveScore(lookup_failed=True)
+
+    monkeypatch.setattr(cve_enrichment, "lookup_cve", _lookup)
+    return calls
+
+
+def _a(tags, url="https://istio.io/news/security/istio-security-2026-001/"):
+    return Article("t", url, "Istio", list(tags), None, None)
+
+
+def test_cve_records_hit_is_red_hat_and_makes_no_api_call(monkeypatch) -> None:
+    """The cost story: RSS re-serves the same articles every hour, so without
+    a cache the hook would re-fetch every unscored CVE article every run."""
     from scraper.sources.cve_enrichment import load_cached_scores, resolve_ids
 
-    client = FakeClient(
-        rows=[{"cve_id": "CVE-1", "cvss": 7.5, "severity": "important"}]
+    db = _Wrapped(records=[_rec("CVE-2026-1", 7.5, "important")])
+    cache = load_cached_scores(db, ["CVE-2026-1"])
+    assert cache["CVE-2026-1"] == CveScore(7.5, "important", "redhat")
+
+    calls = _no_api(monkeypatch)
+    resolved = resolve_ids(["CVE-2026-1"], cache)
+    assert resolved["CVE-2026-1"].source == "redhat"
+    assert calls == []
+
+
+def test_cve_records_miss_falls_through_to_the_detail_lookup(stub_http) -> None:
+    from scraper.sources.cve_enrichment import enrich_articles
+
+    seen = stub_http({"hydra": _hydra(score="6.1", severity="Moderate")})
+    db = _Wrapped(records=[_rec("CVE-2026-2", 9.0, "critical")])
+    keep, _ = enrich_articles([_a(["cve", "CVE-2026-1"])], db)
+
+    assert keep[0].tags[-2:] == ["cvss:6.1", "moderate"]
+    assert seen == [
+        "https://access.redhat.com/hydra/rest/securitydata/cve/CVE-2026-1.json"
+    ]
+
+
+@pytest.mark.parametrize("word", ["important", "moderate", "critical", "low"])
+def test_red_hat_words_pass_through_raw_from_cve_records(
+    monkeypatch, word
+) -> None:
+    from scraper.sources.cve_enrichment import enrich_articles
+
+    calls = _no_api(monkeypatch)
+    db = _Wrapped(records=[_rec("CVE-2026-1", 7.0, word)])
+    keep, _ = enrich_articles([_a(["cve", "CVE-2026-1"])], db)
+
+    assert keep[0].tags == ["cve", "CVE-2026-1", "cvss:7.0", word]
+    assert calls == []
+
+
+def test_cve_records_row_without_a_score_is_not_a_hit() -> None:
+    from scraper.sources.cve_enrichment import load_cached_scores
+
+    db = _Wrapped(records=[_rec("CVE-2026-1", None, "important")])
+    assert load_cached_scores(db, ["CVE-2026-1"]) == {}
+
+
+def test_broken_cache_tables_degrade_to_empty() -> None:
+    from scraper.sources.cve_enrichment import (
+        load_cached_scores,
+        load_stored_scores,
     )
-    cache = load_cached_scores(client, ["CVE-1"])
-    assert cache["CVE-1"].cvss_score == 7.5
 
-    def _boom(_cve_id):
-        raise AssertionError("lookup_cve must not be called for a cache hit")
-
-    monkeypatch.setattr(cve_enrichment, "lookup_cve", _boom)
-    resolved = resolve_ids(["CVE-1"], cache)
-    assert resolved["CVE-1"].cvss_score == 7.5
+    db = _Wrapped(records=[_rec("CVE-2026-1", 7.5, "important")])
+    db.client.fail = lambda q: True
+    assert load_cached_scores(db, ["CVE-2026-1"]) == {}
+    assert load_stored_scores(db, ["https://x"]) == {}
 
 
-def test_cache_degrades_gracefully_before_the_ddl_runs() -> None:
-    """The cvss column may not exist yet — that must mean 'slower', not
-    'crashed', so this can be deployed ahead of the ALTER."""
-    from scraper.sources.cve_enrichment import load_cached_scores
+def test_multi_cve_mixed_hits_get_exactly_one_cvss_tag_at_the_max(
+    monkeypatch,
+) -> None:
+    from scraper.sources.cve_enrichment import enrich_articles
 
-    assert load_cached_scores(FakeClient(broken=True), ["CVE-1"]) == {}
+    monkeypatch.setattr(
+        cve_enrichment, "lookup_cve",
+        lambda _c: CveScore(9.8, "critical", "nvd"),
+    )
+    db = _Wrapped(records=[_rec("CVE-2026-1", 7.5, "important")])
+    keep, _ = enrich_articles(
+        [_a(["cve", "CVE-2026-1", "CVE-2026-2"])], db
+    )
+    assert [t for t in keep[0].tags if t.startswith("cvss:")] == ["cvss:9.8"]
 
 
-def test_cache_ignores_rows_with_a_null_cvss() -> None:
-    """Every pre-existing cve_alerts row has cvss NULL; those must not be
-    mistaken for a resolved score."""
-    from scraper.sources.cve_enrichment import load_cached_scores
+# --- the stored-row fallback, for CVEs cve_records doesn't hold ------------
 
-    client = FakeClient(rows=[{"cve_id": "CVE-1", "cvss": None, "severity": None}])
+_URL = "https://istio.io/news/security/istio-security-2026-001/"
 
-    assert load_cached_scores(client, ["CVE-1"]) == {}
+
+def test_stored_row_is_reused_without_an_api_call(monkeypatch) -> None:
+    """A CVE outside VEX was scored by an earlier run; the article's own
+    stored row carries that result, so it is not looked up again."""
+    from scraper.sources.cve_enrichment import enrich_articles
+
+    calls = _no_api(monkeypatch)
+    db = _Wrapped(articles=[{
+        "url": _URL,
+        "tags": ["cve", "CVE-2026-1", "CVE-2026-2", "cvss:8.8", "high"],
+    }])
+    keep, _ = enrich_articles([_a(["cve", "CVE-2026-1", "CVE-2026-2"])], db)
+
+    assert keep[0].tags == [
+        "cve", "CVE-2026-1", "CVE-2026-2", "cvss:8.8", "high",
+    ]
+    assert calls == []
+
+
+def test_vex_article_reusing_a_stored_row_gains_no_severity(monkeypatch) -> None:
+    from scraper.sources.cve_enrichment import enrich_articles
+
+    _no_api(monkeypatch)
+    db = _Wrapped(articles=[{
+        "url": _URL, "tags": ["cve", "vex", "CVE-2026-1", "cvss:8.8", "critical"],
+    }])
+    keep, _ = enrich_articles(
+        [_a(["cve", "vex", "important", "CVE-2026-1"])], db
+    )
+    assert keep[0].tags == ["cve", "vex", "important", "CVE-2026-1", "cvss:8.8"]
+
+
+def test_unscored_stored_row_is_not_reused(monkeypatch) -> None:
+    from scraper.sources.cve_enrichment import enrich_articles
+
+    calls = _no_api(monkeypatch)
+    db = _Wrapped(articles=[{"url": _URL, "tags": ["cve", "CVE-2026-1"]}])
+    enrich_articles([_a(["cve", "CVE-2026-1"])], db)
+    assert calls == ["CVE-2026-1"]
+
+
+def test_stored_row_missing_an_id_is_re_decided(monkeypatch) -> None:
+    """An earlier run stripped CVE-2026-2 as rejected. Reusing the stored row
+    would put it back, so the article is decided by lookup again."""
+    from scraper.sources.cve_enrichment import enrich_articles
+
+    calls = _no_api(monkeypatch)
+    db = _Wrapped(articles=[{
+        "url": _URL, "tags": ["cve", "CVE-2026-1", "cvss:5.0", "medium"],
+    }])
+    enrich_articles([_a(["cve", "CVE-2026-1", "CVE-2026-2"])], db)
+    assert sorted(calls) == ["CVE-2026-1", "CVE-2026-2"]
+
+
+def test_enrichment_never_touches_cve_alerts(monkeypatch) -> None:
+    from scraper.sources.cve_enrichment import enrich_articles
+
+    _no_api(monkeypatch)
+    db = _Wrapped(records=[_rec("CVE-2026-1", 7.5, "important")])
+    enrich_articles([_a(["cve", "CVE-2026-1", "CVE-2026-3"])], db)
+    assert db.touched() <= {"cve_records", "articles"}
 
 
 # ---------------------------------------------------------------------------
@@ -632,6 +744,7 @@ def _enrich_with(monkeypatch, articles, score: CveScore):
         return score
 
     monkeypatch.setattr(cve_enrichment, "load_cached_scores", lambda *_: {})
+    monkeypatch.setattr(cve_enrichment, "load_stored_scores", lambda *_: {})
     monkeypatch.setattr(cve_enrichment, "lookup_cve", _lookup)
     keep, dropped = enrich_articles(articles, supabase_client=None)
     return keep, dropped, calls

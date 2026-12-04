@@ -8,8 +8,8 @@ That only works for narrow, all-relevant feeds; a broad feed would flood
 the firehose with off-topic posts.
 
 This module holds the keyword-matching core so any fetcher can filter on
-content instead. :data:`RELEVANCE_KEYWORDS` is the single source of truth
-— ``security.py`` matches Red Hat Hydra CVE payloads against the same set.
+content instead. :data:`RELEVANCE_KEYWORDS` is the single source of truth;
+``rss.py`` filters its broad feeds on it.
 
 Matching is substring-based and case-insensitive, e.g. ``container``
 matches ``openshift-container-platform``. That deliberately over-matches
@@ -21,8 +21,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-# The one source of truth. Wider than security.py's 6-package query set —
-# it must never reject a CVE the query already fetched.
+# The one source of truth, pinned by test_relevance.py. Narrowing it
+# silently drops articles from rss.py's broad feeds.
 RELEVANCE_KEYWORDS: tuple[str, ...] = (
     "openshift",
     "ocp",
