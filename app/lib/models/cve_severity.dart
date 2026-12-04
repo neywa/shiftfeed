@@ -83,6 +83,23 @@ enum CveSeverity {
     }
     return worst;
   }
+
+  /// Every raw word [fromWord] maps to [bucket], from both vocabularies:
+  /// the exact inverse of [fromWord]. Used to turn a severity filter into a
+  /// `severity in (...)` query over `cve_records`, which stores Red Hat's
+  /// raw words.
+  ///
+  /// **Never drop `important` or `moderate`.** They look like synonyms of
+  /// `high`/`medium` but they ARE the Red Hat vocabulary, which carries
+  /// almost all the traffic (CLAUDE.md "Tag conventions"): a HIGH filter
+  /// without `important` silently empties most of the bucket.
+  /// `test/cve_severity_test.dart` pins this against [fromWord].
+  static List<String> wordsFor(CveSeverity bucket) => switch (bucket) {
+        CveSeverity.critical => const ['critical'],
+        CveSeverity.high => const ['important', 'high'],
+        CveSeverity.medium => const ['moderate', 'medium'],
+        CveSeverity.low => const ['low'],
+      };
 }
 
 /// Parses the `cvss:X.X` tag into a score.

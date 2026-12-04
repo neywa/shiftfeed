@@ -88,6 +88,7 @@ The app prefers `--dart-define`d Supabase creds; if those are empty it falls bac
 ### What lives where
 
 - **Supabase reads** from the Flutter client go through [app/lib/repositories/article_repository.dart](app/lib/repositories/article_repository.dart): `articles`, `cve_alerts`, `digests`, `ocp_versions`. The repository uses a `_client` getter that re-reads `Supabase.instance.client` at call time so mid-session auth changes are picked up immediately.
+- **CVE catalogue reads** (phase9 tables + phase10 facet views) go through [app/lib/repositories/cve_repository.dart](app/lib/repositories/cve_repository.dart) (`CveRepository`): `fetchCveRecords` (filters + sorts, every sort ending in `cve_id` as the pagination tiebreak), `fetchCveDetail` (record + stream rows + one `in` query for advisories), `fetchFamilyFacets`, `searchComponentFacets`, `fetchLatestCveRecords`. Same call-time `_client` getter, plus an optional `client:` seam that `test/cve_repository_query_test.dart` uses to pin the exact PostgREST params. It deliberately does **not** use `_visibleToCurrentUser`: that is the `articles` RLS mirror, and these tables hold no per-user rows. Models live in [cve_record.dart](app/lib/models/cve_record.dart) and [cve_fix_status.dart](app/lib/models/cve_fix_status.dart). No screen uses it yet.
 - **Supabase writes** from the Flutter client (anon key + RLS):
   - `submissions` — anonymous link submissions ([submit_screen.dart](app/lib/screens/submit_screen.dart); unique `url` → `23505` surfaces as "already submitted").
   - `user_bookmarks` — cross-device bookmark sync ([bookmark_service.dart](app/lib/services/bookmark_service.dart)).
@@ -183,6 +184,22 @@ every device from it on **every launch, Pro or not** — dropping a topic from
 with no switch to turn it off. Unsubscribe is idempotent, so retirement is
 self-healing across offline launches.
 
+### CVE fix status (a cross-language paired contract)
+
+`cve_records.fix_status` is one of exactly three wire words, `none` / `partial` / `full`, and three places must agree:
+
+| | |
+|---|---|
+| [scraper/sources/vex/parser.py](scraper/sources/vex/parser.py) | `rollup()` and its `Rollup` literal type. Writes the value. |
+| [phase9_cve_vex.sql](app/lib/sql/phase9_cve_vex.sql) | the `fix_status in ('none','partial','full')` check constraint. |
+| [app/lib/models/cve_fix_status.dart](app/lib/models/cve_fix_status.dart) | `CveFixStatus.fromWire` / `.wire`. Reads it. |
+
+`scraper/tests/test_vex_parser.py::TestDartFixStatusContract` parses the Dart source text (one `case 'word':` per line in `fromWire`, one `=> 'word',` per line in `wire`) and the SQL check, and fails if any side changes alone. Same technique, same rule as the severity contract: if the parser breaks, fix it. An unknown value is **null, logged once, never guessed** — a guess shows an unfixed CVE as fixed. `CveFixStatus.colorOf` picks a per-theme red/amber/green, each ≥3:1 against `surfaceOf` in its theme (`test/cve_fix_status_test.dart` measures it).
+
+**Product labels are a second paired contract.** `cve_product_status.product` is the CPE *token*, so the app carries `kCveProductLabels` in [cve_record.dart](app/lib/models/cve_record.dart), a literal copy of `PRODUCT_LABELS` in [products.py](scraper/sources/vex/products.py). Matching rows back to `cve_records.products[]` labels doesn't work: ACM's `acm` and `multicluster_engine` both have 2.x streams, and an unversioned stream has only its product to show. `TestDartProductLabelsContract` (same file) fails on drift. **Adding a VEX product means a label on both sides.** An unknown token renders as the raw token, not a crash.
+
+Severity filtering over `cve_records` uses `CveSeverity.wordsFor(bucket)`, the exact inverse of `fromWord`: HIGH sends `important` **and** `high` (see "Tag conventions" for why dropping `important` empties the bucket).
+
 ### Adding a source
 
 - **RSS feed (curated):** append a `{url, source, tags}` dict to `RSS_SOURCES` in `scraper/sources/rss.py`.
@@ -243,7 +260,7 @@ Notification channel ID is `shiftfeed_alerts` and must match between [scraper/fc
 
 ### Flutter app shape
 
-[app/lib/main.dart](app/lib/main.dart) initializes Supabase, then conditionally initializes Firebase + `NotificationService` only when `!kIsWeb && (Android || iOS)` — Linux/macOS/Windows/web skip Firebase. `ArticleRepository` ([app/lib/repositories/article_repository.dart](app/lib/repositories/article_repository.dart)) is the only Supabase reader; both `HomeScreen` and `DigestScreen` go through it. `ThemeNotifier` + `provider` drive light/dark switching.
+[app/lib/main.dart](app/lib/main.dart) initializes Supabase, then conditionally initializes Firebase + `NotificationService` only when `!kIsWeb && (Android || iOS)` — Linux/macOS/Windows/web skip Firebase. `ArticleRepository` ([app/lib/repositories/article_repository.dart](app/lib/repositories/article_repository.dart)) is the only Supabase reader wired into screens; both `HomeScreen` and `DigestScreen` go through it. (`CveRepository`, for the VEX catalogue, exists but no screen uses it yet.) `ThemeNotifier` + `provider` drive light/dark switching.
 
 **Mobile vs desktop layout split.** `HomeScreen.build` routes at `_desktopBreakpoint = 900` between `_buildMobile` (BottomNav + IndexedStack of feed/versions/cves/saved/settings) and `_buildDesktop` (left sidebar nav + grid + right sidebar with OCP versions, latest CVEs, top sources, popular tags). Same state, repository, and search backing — completely different shells. Editing the feed UI usually means updating both paths.
 
@@ -336,3 +353,4 @@ The workflow's `concurrency` group (`scrape`, no cancel-in-progress) keeps a man
 SQL migration files live in `app/lib/sql/`. Run them manually in the Supabase dashboard SQL editor in phase order. They are not executed by the app.
 
 - **phase9** ([phase9_cve_vex.sql](app/lib/sql/phase9_cve_vex.sql)): VEX-sourced CVE catalogue — `cve_records`, `cve_product_status`, `rh_advisories` (public select-only) plus `vex_sync_state` / `vex_sync_failures` (RLS on, no policies: service role only). Written by the Phase 2 VEX store; `cve_alerts` is untouched for now. RHCOS-only CVEs are stored, flagged `node_os_only = true`, not dropped.
+- **phase10** ([phase10_cve_facets.sql](app/lib/sql/phase10_cve_facets.sql)): two facet views, `cve_component_facets` (component → `cve_count`) and `cve_family_facets` (family → `cve_count`), select-only for anon/authenticated. Both are `security_invoker = true`, so they obey `cve_records`' RLS. **Without that flag a view runs as its owner and bypasses RLS**, so any new view over these tables needs it too.

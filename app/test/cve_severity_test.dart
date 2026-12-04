@@ -44,6 +44,53 @@ void main() {
     });
   });
 
+  group('CveSeverity.wordsFor', () {
+    // Literal on purpose: every raw word from both vocabularies. If
+    // fromWord gains a word, the scraper's TestDartContract (which pins
+    // fromWord at six words) fails first.
+    const allWords = [
+      'critical',
+      'important', // Red Hat
+      'high', // NVD
+      'moderate', // Red Hat
+      'medium', // NVD
+      'low',
+    ];
+
+    test('is the exact inverse of fromWord over all six words', () {
+      for (final bucket in CveSeverity.values) {
+        final expected =
+            allWords.where((w) => CveSeverity.fromWord(w) == bucket).toSet();
+        expect(CveSeverity.wordsFor(bucket).toSet(), expected,
+            reason: bucket.name);
+        expect(CveSeverity.wordsFor(bucket).length, expected.length,
+            reason: '${bucket.name} lists a word twice');
+      }
+      final union = {
+        for (final b in CveSeverity.values) ...CveSeverity.wordsFor(b),
+      };
+      expect(union, allWords.toSet());
+    });
+
+    test('HIGH includes Red Hat important, not just NVD high', () {
+      // Red Hat's words carry ~93% of the traffic (CLAUDE.md "Tag
+      // conventions"). A HIGH filter sending only 'high' looks right and
+      // silently empties most of the bucket.
+      expect(CveSeverity.wordsFor(CveSeverity.high),
+          unorderedEquals(['important', 'high']));
+    });
+
+    test('MEDIUM includes Red Hat moderate, not just NVD medium', () {
+      expect(CveSeverity.wordsFor(CveSeverity.medium),
+          unorderedEquals(['moderate', 'medium']));
+    });
+
+    test('critical and low are shared words', () {
+      expect(CveSeverity.wordsFor(CveSeverity.critical), ['critical']);
+      expect(CveSeverity.wordsFor(CveSeverity.low), ['low']);
+    });
+  });
+
   group('CveSeverity badge styling', () {
     test('every display bucket has a distinct styled color', () {
       // The regression this guards: a bucket with no case in the switch
