@@ -16,6 +16,13 @@
 | 1.3.3     | 19 | R      | Rolling Restart |
 | 1.3.4     | 20 | S      | Sidecar Sync |
 | 1.3.5     | 21 | T      | Taint Toleration |
+| 1.3.6     | 22 | U      | Uncordon Upgrade |
+
+## 1.3.6 — Uncordon Upgrade
+
+- New CVE catalogue built from Red Hat's VEX data: every CVE affecting OpenShift and its operators, with fix status per product stream and linked advisories.
+- Filter CVEs by severity, fix status, product family and component, and sort by published date, fix date or CVE ID.
+- Side-by-side list and detail view on wide screens; the desktop sidebar's Latest CVEs now open straight into that detail.
 
 ## 1.3.5 — Taint Toleration
 
