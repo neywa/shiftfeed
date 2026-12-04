@@ -508,11 +508,6 @@ class _CveScreenState extends State<CveScreen> {
       letterSpacing: 1.5,
       fontWeight: FontWeight.w700,
     );
-    // Both labels occupy the width of the wider one, so the sort buttons
-    // and the severity pills share a left edge. Measured rather than
-    // hardcoded: 'FILTER' is wider than 'SORT' by an amount that depends
-    // on the resolved font and the user's text scale.
-    final labelWidth = _labelColumnWidth(context, labelStyle);
     final hPad = desktop ? 12.0 : 16.0;
     final count = _selection.activeCount;
 
@@ -525,14 +520,7 @@ class _CveScreenState extends State<CveScreen> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              SizedBox(
-                width: labelWidth,
-                height: FilterPill.heightOf(context),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text('SORT', style: labelStyle, softWrap: false),
-                ),
-              ),
+              _rowLabel('SORT', labelStyle),
               const SizedBox(width: _labelGap),
               // A Wrap, like the FILTER row: three dense buttons don't fit
               // beside the label on a 384dp phone, and a sideways scroll
@@ -557,14 +545,7 @@ class _CveScreenState extends State<CveScreen> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              SizedBox(
-                width: labelWidth,
-                height: FilterPill.heightOf(context),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text('FILTER', style: labelStyle, softWrap: false),
-                ),
-              ),
+              _rowLabel('FILTER', labelStyle),
               const SizedBox(width: _labelGap),
               Expanded(
                 child: Wrap(
@@ -644,26 +625,43 @@ class _CveScreenState extends State<CveScreen> {
     );
   }
 
-  /// Width of the widest row label, so both rows' controls start at the
-  /// same x. Measures the MERGED style the [Text] will resolve to; the
-  /// bare style omits the theme's font, which would under-measure and
-  /// clip 'FILTER'. Same reasoning as [FilterPill.heightOf].
-  double _labelColumnWidth(BuildContext context, TextStyle style) {
-    final merged = DefaultTextStyle.of(context).style.merge(style);
-    final scaler = MediaQuery.textScalerOf(context);
-    var widest = 0.0;
-    for (final label in const ['SORT', 'FILTER']) {
-      final painter = TextPainter(
-        text: TextSpan(text: label, style: merged),
-        textDirection: TextDirection.ltr,
-        textScaler: scaler,
-      )..layout();
-      if (painter.width > widest) widest = painter.width;
-    }
-    // Rounded up: on web the rendered glyphs come out a fraction wider than
-    // the TextPainter measures, and at the exact width 'FILTER' wrapped to
-    // 'FILTE / R'. softWrap: false on the labels backs this up.
-    return widest.ceilToDouble();
+  static const _rowLabels = ['SORT', 'FILTER'];
+
+  /// A row label whose slot is as wide as the widest of [_rowLabels], so
+  /// the sort buttons and the severity pills share a left edge.
+  ///
+  /// The width comes from layout, not from a TextPainter in build: each
+  /// slot stacks invisible copies of the other labels. A build-time
+  /// measurement froze the width before IBM Plex had loaded on web, so it
+  /// measured the fallback font, and once Plex arrived 'FILTER' rendered
+  /// wider than its slot and lost the leg of its R (and, before
+  /// softWrap: false, wrapped to 'FILTE / R'). Layout re-runs when the font
+  /// lands, so the slot always fits the font actually drawn, at any text
+  /// scale.
+  Widget _rowLabel(String label, TextStyle style) {
+    return SizedBox(
+      height: FilterPill.heightOf(context),
+      child: Stack(
+        alignment: Alignment.centerLeft,
+        children: [
+          for (final other in _rowLabels)
+            if (other != label)
+              Visibility(
+                visible: false,
+                maintainSize: true,
+                maintainAnimation: true,
+                maintainState: true,
+                child: Text(other, style: style, softWrap: false),
+              ),
+          Text(
+            label,
+            key: ValueKey('cve-row-label-$label'),
+            style: style,
+            softWrap: false,
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _sortButton(String label, CveSort value) {

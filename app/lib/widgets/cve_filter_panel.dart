@@ -401,11 +401,21 @@ class CveFilterSheet {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(12)),
       ),
-      builder: (sheetContext) => _SheetBody(
-        initial: initial,
-        loadFamilyFacets: loadFamilyFacets,
-        searchComponents: searchComponents,
-        onChanged: (s) => draft = s,
+      // The keyboard inset pads the sheet, not the list inside it. Padding
+      // the list left its viewport running behind the keyboard, so a
+      // focused component search counted as on screen and was never
+      // scrolled into view (seen on the S22 Ultra). With the sheet itself
+      // ending above the keyboard, EditableText's showOnScreen scrolls it.
+      builder: (sheetContext) => Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(sheetContext).bottom,
+        ),
+        child: _SheetBody(
+          initial: initial,
+          loadFamilyFacets: loadFamilyFacets,
+          searchComponents: searchComponents,
+          onChanged: (s) => draft = s,
+        ),
       ),
     );
     return draft;
@@ -496,12 +506,7 @@ class _SheetBodyState extends State<_SheetBody> {
           Expanded(
             child: ListView(
               controller: controller,
-              padding: EdgeInsets.fromLTRB(
-                16,
-                16,
-                16,
-                16 + MediaQuery.viewInsetsOf(context).bottom,
-              ),
+              padding: const EdgeInsets.all(16),
               children: [
                 CveFilterPanel(
                   selection: _draft,

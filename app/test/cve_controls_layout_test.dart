@@ -234,21 +234,25 @@ void main() {
       );
     });
 
-    testWidgets('row labels never wrap', (tester) async {
-      // On web 'FILTER' rendered fractionally wider than measured and
-      // wrapped to 'FILTE / R'. The test font can't reproduce that, so pin
-      // the two guards instead: no soft wrap, and a whole-pixel column.
+    testWidgets('row labels never wrap and share one column width', (
+      tester,
+    ) async {
+      // On web 'FILTER' was measured in build() before IBM Plex loaded, so
+      // its slot was sized for the fallback font and the R lost its leg.
+      // The slot is now sized at layout time by the widest label. Pin
+      // that: no soft wrap, both slots equal, each at least its text.
       await pumpScreen(tester);
+      final widths = <double>[];
       for (final label in ['SORT', 'FILTER']) {
-        final text = tester.widget<Text>(find.text(label));
+        final key = find.byKey(ValueKey('cve-row-label-$label'));
+        final text = tester.widget<Text>(key);
         expect(text.softWrap, isFalse, reason: label);
-        final column = find
-            .ancestor(of: find.text(label), matching: find.byType(SizedBox))
-            .first;
-        final w = tester.getSize(column).width;
-        expect(w, w.ceilToDouble(), reason: '$label column not rounded up');
-        expect(w, greaterThanOrEqualTo(tester.getSize(find.text(label)).width));
+        final slot = find.ancestor(of: key, matching: find.byType(Stack)).first;
+        final w = tester.getSize(slot).width;
+        expect(w, greaterThanOrEqualTo(tester.getSize(key).width));
+        widths.add(w);
       }
+      expect(widths[0], widths[1], reason: 'label slots differ in width');
     });
 
     test('the control block is not hosted in MainAppBar.bottom', () {

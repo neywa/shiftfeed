@@ -103,6 +103,27 @@ void main() {
     expect(find.text('OpenShift Container Platform  120'), findsOneWidget);
   });
 
+  testWidgets('the soft keyboard never covers the focused component search', (
+    tester,
+  ) async {
+    // Regression from the S22 Ultra: the keyboard inset padded the list, not
+    // the sheet, so the list's viewport ran behind the keyboard and the
+    // focused field was never scrolled into view.
+    await _openSheet(tester);
+    await tester.tap(find.byType(TextField));
+    await tester.pump();
+    const keyboardDp = 330.0;
+    tester.view.viewInsets = FakeViewPadding(
+      bottom: keyboardDp * tester.view.devicePixelRatio,
+    );
+    await tester.pumpAndSettle();
+    final screenH =
+        tester.view.physicalSize.height / tester.view.devicePixelRatio;
+    final field = tester.getRect(find.byType(TextField));
+    expect(field.bottom, lessThanOrEqualTo(screenH - keyboardDp));
+    expect(field.top, greaterThanOrEqualTo(0));
+  });
+
   group('component search', () {
     Future<List<String>> pumpPanel(WidgetTester tester) async {
       final queries = <String>[];

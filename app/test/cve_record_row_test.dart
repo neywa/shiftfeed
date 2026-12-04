@@ -15,8 +15,9 @@ Future<void> _pump(
   CveRecord r, {
   CveSort sort = CveSort.published,
   ThemeData? theme,
+  double width = 384,
 }) async {
-  setSurface(tester, 384);
+  setSurface(tester, width);
   await tester.pumpWidget(
     host(
       Scaffold(
@@ -75,20 +76,22 @@ void main() {
   });
 
   group('line 3 summary', () {
-    test('two families shown, the rest as +N', () {
-      expect(familySummary(['A', 'B', 'C']), 'A, B +1');
-      expect(familySummary(['A', 'B', 'C', 'D']), 'A, B +2');
-      expect(familySummary(['A', 'B']), 'A, B');
-      expect(familySummary([]), '');
+    test('two families shown, the rest counted separately', () {
+      expect(familyLabels(['A', 'B', 'C']), 'A, B');
+      expect(familyOverflow(['A', 'B', 'C']), 1);
+      expect(familyOverflow(['A', 'B', 'C', 'D']), 2);
+      expect(familyOverflow(['A', 'B']), 0);
+      expect(familyLabels([]), '');
     });
 
-    test('first component, then +N more', () {
-      expect(componentSummary(['a', 'b', 'c']), 'a +2 more');
-      expect(componentSummary(['a']), 'a');
-      expect(componentSummary([]), '');
+    test('first component, the rest counted separately', () {
+      expect(componentLabel(['a', 'b', 'c']), 'a');
+      expect(componentOverflow(['a', 'b', 'c']), 2);
+      expect(componentOverflow(['a']), 0);
+      expect(componentLabel([]), '');
     });
 
-    testWidgets('renders families · components on the row', (tester) async {
+    testWidgets('renders families +N · component +N more', (tester) async {
       await _pump(
         tester,
         record(
@@ -96,8 +99,47 @@ void main() {
           families: ['OCP', 'ACM', 'GitOps'],
           components: ['kube-apiserver', 'etcd', 'oauth'],
         ),
+        width: 1000,
       );
-      expect(find.text('OCP, ACM +1 · kube-apiserver +2 more'), findsOneWidget);
+      expect(find.text('OCP, ACM'), findsOneWidget);
+      expect(find.text(' +1'), findsOneWidget);
+      expect(find.text(' · '), findsOneWidget);
+      expect(find.text('kube-apiserver'), findsOneWidget);
+      expect(find.text(' +2 more'), findsOneWidget);
+    });
+
+    testWidgets('a long family name never hides the +N', (tester) async {
+      // The live case from the device: "Advanced Cluster Management,
+      // OpenShift Container Platform" ellipsised the count away.
+      await _pump(
+        tester,
+        record(
+          'CVE-2026-1',
+          families: [
+            'Advanced Cluster Management',
+            'OpenShift Container Platform',
+            'Other Red Hat operators',
+          ],
+          components: ['openshift4/ose-kube-apiserver-rhel9', 'b'],
+        ),
+      );
+      expect(tester.takeException(), isNull);
+      final plus = find.text(' +1');
+      expect(plus, findsOneWidget);
+      // Laid out at full width inside the card, i.e. not clipped.
+      final card = tester.getRect(find.byType(CveRecordRow));
+      final r = tester.getRect(plus);
+      expect(r.width, greaterThan(0));
+      expect(r.right, lessThanOrEqualTo(card.right));
+
+      // The component is either shown with a usable width or dropped,
+      // never squeezed to a bare "…".
+      final comp = find.text('openshift4/ose-kube-apiserver-rhel9');
+      if (comp.evaluate().isNotEmpty) {
+        final box = find.ancestor(of: comp, matching: find.byType(SizedBox));
+        expect(tester.getSize(box.first).width,
+            greaterThanOrEqualTo(CveRowSummary.minComponentWidth));
+      }
     });
   });
 
@@ -129,5 +171,35 @@ void main() {
     await _pump(tester, record('CVE-2026-1'));
     final card = tester.widget<Card>(find.byType(Card));
     expect(card.margin, EdgeInsets.zero);
+  });
+
+  group('line 3 is legible text (>= 4.5:1 on the card)', () {
+    for (final theme in [appTheme(), lightTheme()]) {
+      testWidgets(theme.brightness.name, (tester) async {
+        await _pump(
+          tester,
+          record(
+            'CVE-2026-1',
+            families: ['OCP', 'ACM', 'GitOps'],
+            nodeOsOnly: true,
+          ),
+          theme: theme,
+        );
+        final ctx = tester.element(find.byType(CveRecordRow));
+        final surface = surfaceOf(ctx);
+        for (final f in [
+          find.text(' +1'),
+          find.text('RHCOS'),
+          find.textContaining('Published'),
+        ]) {
+          final color = tester.widget<Text>(f).style!.color!;
+          expect(
+            contrast(color, surface),
+            greaterThanOrEqualTo(4.5),
+            reason: '$f',
+          );
+        }
+      });
+    }
   });
 }

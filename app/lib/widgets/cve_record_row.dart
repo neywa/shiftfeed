@@ -104,22 +104,25 @@ class CveFixLight extends StatelessWidget {
   }
 }
 
-/// The families part of a row's third line: up to two labels, then `+N`.
+/// The families shown on a row's third line: at most two labels. The
+/// rest is [familyOverflow], rendered as a separate "+N" so the ellipsis
+/// on a long family name can never swallow the count.
 @visibleForTesting
-String familySummary(List<String> families) {
-  if (families.isEmpty) return '';
-  final shown = families.take(2).join(', ');
-  final rest = families.length - 2;
-  return rest > 0 ? '$shown +$rest' : shown;
-}
+String familyLabels(List<String> families) => families.take(2).join(', ');
 
-/// The components part: the first component, then `+N more`.
+/// How many families [familyLabels] leaves out.
 @visibleForTesting
-String componentSummary(List<String> components) {
-  if (components.isEmpty) return '';
-  final rest = components.length - 1;
-  return rest > 0 ? '${components.first} +$rest more' : components.first;
-}
+int familyOverflow(List<String> families) =>
+    families.length > 2 ? families.length - 2 : 0;
+
+/// The first component; the rest is [componentOverflow] ("+N more").
+@visibleForTesting
+String componentLabel(List<String> components) =>
+    components.isEmpty ? '' : components.first;
+
+@visibleForTesting
+int componentOverflow(List<String> components) =>
+    components.length > 1 ? components.length - 1 : 0;
 
 /// The trailing meta text, which follows the active sort: the fix date
 /// under [CveSort.fixDate], otherwise the publication date.
@@ -159,17 +162,23 @@ class CveRecordRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final textPrimary = textPrimaryOf(context);
-    final textMuted = textMutedOf(context);
+    // Line 3 (families, components, RHCOS, date) is textSecondary, not
+    // textMuted. Measured on the S22 Ultra review: muted is 2.33:1 on the
+    // dark surface and 2.61:1 on the light one, too faint for the "+N"
+    // and the RHCOS chip. Secondary is 4.91:1 and 6.84:1.
+    final textMeta = textSecondaryOf(context);
     final severity = record.severity;
     final cvss = record.cvssScore;
     final fix = record.fixStatus;
     // Severity colour is spent on the edge stripe and the badge only, as
     // on the old article row.
     final accent = severity?.color ?? borderOf(context);
-    final mutedStyle = AppTextStyles.caption.copyWith(color: textMuted);
+    final metaStyle = AppTextStyles.caption.copyWith(color: textMeta);
 
-    final families = familySummary(record.families);
-    final components = componentSummary(record.components);
+    final families = familyLabels(record.families);
+    final familyRest = familyOverflow(record.families);
+    final component = componentLabel(record.components);
+    final componentRest = componentOverflow(record.components);
     final meta = rowMeta(record, sort);
 
     return Card(
@@ -250,34 +259,26 @@ class CveRecordRow extends StatelessWidget {
                     Expanded(
                       child: Row(
                         children: [
-                          // One line, ellipsised. Component names are long
-                          // tokens with no spaces
-                          // (openshift4/ose-kube-apiserver-rhel9); allowed
-                          // to wrap, they break one character per line when
-                          // the date squeezes this line at large text
-                          // scales.
-                          if (families.isNotEmpty || components.isNotEmpty)
-                            Flexible(
-                              child: Text(
-                                [
-                                  families,
-                                  components,
-                                ].where((s) => s.isNotEmpty).join(' · '),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: mutedStyle,
+                          if (families.isNotEmpty || component.isNotEmpty)
+                            Expanded(
+                              child: CveRowSummary(
+                                families: families,
+                                familyRest: familyRest,
+                                component: component,
+                                componentRest: componentRest,
+                                style: metaStyle,
                               ),
                             ),
                           if (record.nodeOsOnly) ...[
                             const SizedBox(width: 6),
-                            CveBadge(label: 'RHCOS', color: textMuted),
+                            CveBadge(label: 'RHCOS', color: textMeta),
                           ],
                         ],
                       ),
                     ),
                     if (meta != null) ...[
                       const SizedBox(width: 8),
-                      Text(meta, style: mutedStyle),
+                      Text(meta, style: metaStyle),
                     ],
                   ],
                 ),
@@ -286,6 +287,121 @@ class CveRecordRow extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// A row's third-line summary: `families +N · component +N more`, on one
+/// line that can never overflow.
+///
+/// Laid out by measurement (TextPainter over the merged style at the
+/// current text scale), not by flex. Two loose Flexibles split the line by
+/// ratio and don't hand unused space to each other, which on the S22 Ultra
+/// squeezed the component to a bare "…" beside empty space. The rules:
+/// - The "+N" counts are reserved first and never ellipsised. A single
+///   ellipsised string used to cut "+N" off after a long family name.
+/// - Family and component names share what's left in proportion to their
+///   natural widths, and only ellipsise when both can't fit.
+/// - When the component part would get less than [minComponentWidth], it's
+///   dropped. The families and their "+N" matter more than half a token.
+class CveRowSummary extends StatelessWidget {
+  final String families;
+  final int familyRest;
+  final String component;
+  final int componentRest;
+  final TextStyle style;
+
+  static const double minComponentWidth = 48;
+
+  const CveRowSummary({
+    super.key,
+    required this.families,
+    required this.familyRest,
+    required this.component,
+    required this.componentRest,
+    required this.style,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final merged = DefaultTextStyle.of(context).style.merge(style);
+    final scaler = MediaQuery.textScalerOf(context);
+    final dir = Directionality.of(context);
+    double w(String s) => s.isEmpty
+        ? 0
+        : (TextPainter(
+            text: TextSpan(text: s, style: merged),
+            textDirection: dir,
+            textScaler: scaler,
+            maxLines: 1,
+          )..layout()).width.ceilToDouble();
+    Widget text(String s, double width) => SizedBox(
+      width: width,
+      child: Text(
+        s,
+        maxLines: 1,
+        softWrap: false,
+        overflow: TextOverflow.ellipsis,
+        style: style,
+      ),
+    );
+
+    final famCount = familyRest > 0 ? ' +$familyRest' : '';
+    final sep = families.isNotEmpty && component.isNotEmpty ? ' · ' : '';
+    final compCount = componentRest > 0 ? ' +$componentRest more' : '';
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final maxW = constraints.maxWidth;
+        final famCountW = w(famCount);
+        final famW = w(families);
+        var showComponent = component.isNotEmpty;
+        var fixed = famCountW;
+        double sepW = 0, compCountW = 0, compW = 0;
+        if (showComponent) {
+          sepW = w(sep);
+          compCountW = w(compCount);
+          compW = w(component);
+        }
+
+        double famAlloc = famW, compAlloc = compW;
+        if (showComponent) {
+          final rest = maxW - fixed - sepW - compCountW;
+          if (famW + compW > rest) {
+            // Proportional split, then drop the component if it's too thin.
+            compAlloc = rest * compW / (famW + compW);
+            if (compAlloc < minComponentWidth && families.isNotEmpty) {
+              showComponent = false;
+            } else {
+              famAlloc = rest - compAlloc;
+            }
+          }
+        }
+        if (!showComponent) {
+          famAlloc = (maxW - fixed).clamp(0, famW).toDouble();
+        }
+        if (famAlloc < 0) famAlloc = 0;
+
+        final children = <Widget>[
+          if (families.isNotEmpty) text(families, famAlloc),
+          if (famCount.isNotEmpty && famCountW <= maxW)
+            text(famCount, famCountW),
+          if (showComponent) ...[
+            if (sep.isNotEmpty) text(sep, sepW),
+            text(component, compAlloc.clamp(0, compW).toDouble()),
+            if (compCount.isNotEmpty) text(compCount, compCountW),
+          ],
+        ];
+        // The allocations above already fit maxW in every normal case. The
+        // non-scrolling scroll view is the last guard for degenerate ones
+        // (the counts alone wider than the line at a huge text scale): it
+        // clips instead of raising a RenderFlex overflow.
+        return SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          physics: const NeverScrollableScrollPhysics(),
+          child: Row(mainAxisSize: MainAxisSize.min, children: children),
+        );
+      },
     );
   }
 }
