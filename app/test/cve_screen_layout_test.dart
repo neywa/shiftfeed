@@ -58,7 +58,10 @@ void main() {
       expect(find.byType(CveDetailView), findsNothing);
       expect(find.text('Select a CVE'), findsNothing);
       expect(find.byKey(const ValueKey('cve-filters-button')), findsOneWidget);
-      expect(find.byKey(const ValueKey('cve-inline-filters')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('cve-more-filters-toggle')),
+        findsNothing,
+      );
 
       await tester.tap(find.byType(CveRecordRow).first);
       await tester.pumpAndSettle();
@@ -80,10 +83,14 @@ void main() {
 
       expect(find.byType(CveDetailView), findsNothing);
       expect(find.text('Select a CVE'), findsNothing);
-      // The inline desktop controls are still there.
+      // The desktop controls: the MORE FILTERS toggle, not the FILTERS
+      // pill. Collapsed, the fix-status pills are not built at all.
       expect(find.byKey(const ValueKey('cve-filters-button')), findsNothing);
-      expect(find.byKey(const ValueKey('cve-inline-filters')), findsOneWidget);
-      expect(find.byType(CveFixStatusPills), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('cve-more-filters-toggle')),
+        findsOneWidget,
+      );
+      expect(find.byType(CveFixStatusPills), findsNothing);
 
       await tester.tap(find.byType(CveRecordRow).first);
       await tester.pumpAndSettle();
@@ -103,13 +110,16 @@ void main() {
     await tester.pumpWidget(host(CveScreen(repository: _repo())));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('cve-filters-button')), findsOneWidget);
-    expect(find.byKey(const ValueKey('cve-inline-filters')), findsNothing);
+    expect(find.byKey(const ValueKey('cve-more-filters-toggle')), findsNothing);
 
     setSurface(tester, 900);
     await tester.pumpWidget(host(CveScreen(repository: _repo())));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('cve-filters-button')), findsNothing);
-    expect(find.byKey(const ValueKey('cve-inline-filters')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('cve-more-filters-toggle')),
+      findsOneWidget,
+    );
     expect(kCveDesktopBreakpoint, 900);
   });
 
@@ -202,20 +212,24 @@ void main() {
       await tester.pumpWidget(host(CveScreen(repository: _repo())));
       await tester.pumpAndSettle();
 
-      // Inline: sort, severity, fix status. Not: family, component, RHCOS.
-      final fixLabel = find.byKey(const ValueKey('cve-row-label-FIX STATUS'));
-      expect(fixLabel, findsOneWidget);
-      // By key: the label slots hold invisible copies of all five desktop
+      // Collapsed: SORT and FILTER only. Fix status, family, component and
+      // RHCOS are all behind the toggle, and not built while collapsed.
+      // By key: the label slots hold invisible copies of all six desktop
       // labels even while collapsed, so find.text would match those.
+      final fixLabel = find.byKey(const ValueKey('cve-row-label-FIX STATUS'));
       final familyLabel = find.byKey(
         const ValueKey('cve-row-label-PRODUCT FAMILY'),
       );
+      expect(fixLabel, findsNothing);
       expect(familyLabel, findsNothing);
+      expect(find.byType(CveFixStatusPills), findsNothing);
       expect(find.byType(Switch), findsNothing);
       expect(find.text('MORE FILTERS'), findsOneWidget);
 
       await tester.tap(find.text('MORE FILTERS'));
       await tester.pumpAndSettle();
+      expect(fixLabel, findsOneWidget);
+      expect(find.byType(CveFixStatusPills), findsOneWidget);
       expect(familyLabel, findsOneWidget);
       expect(
         find.byKey(const ValueKey('cve-row-label-COMPONENT')),
@@ -227,36 +241,56 @@ void main() {
       );
       expect(find.byType(Switch), findsOneWidget);
       expect(find.byType(SwitchListTile), findsNothing);
-      // Not twice: the expanded panel has no FIX STATUS heading of its own.
-      // (find.text would also match the label slots' invisible copies.)
-      expect(fixLabel, findsOneWidget, reason: 'not twice');
-      // The panel's label slots hold invisible width copies of every
-      // desktop label; none of its 'FIX STATUS' texts may be visible.
-      final inPanel = find.descendant(
-        of: find.byKey(const ValueKey('cve-more-filters')),
-        matching: find.text('FIX STATUS'),
+      // FIX STATUS is shown once, as the row label: no 9px heading too.
+      // The label slots also hold invisible width copies of every desktop
+      // label, so count only the visible 'FIX STATUS' texts.
+      final visibleFix = find
+          .descendant(
+            of: find.byKey(const ValueKey('cve-more-filters')),
+            matching: find.text('FIX STATUS'),
+          )
+          .evaluate()
+          .where(
+            (e) => find
+                .ancestor(
+                  of: find.byWidget(e.widget),
+                  matching: find.byWidgetPredicate(
+                    (w) => w is Visibility && !w.visible,
+                  ),
+                )
+                .evaluate()
+                .isEmpty,
+          )
+          .toList();
+      expect(visibleFix, hasLength(1), reason: 'one visible FIX STATUS');
+      expect(
+        visibleFix.single.widget.key,
+        const ValueKey('cve-row-label-FIX STATUS'),
       );
-      for (final e in inPanel.evaluate()) {
-        final hidden = find.ancestor(
-          of: find.byWidget(e.widget),
-          matching: find.byWidgetPredicate(
-            (w) => w is Visibility && !w.visible,
-          ),
-        );
-        expect(hidden, findsWidgets, reason: 'a visible FIX STATUS heading');
-      }
 
-      // The toggle counts the filters behind it, like the mobile button.
+      // The toggle counts every filter behind it, fix status included,
+      // and shows the count while collapsed.
+      final toggle = find.byKey(const ValueKey('cve-more-filters-toggle'));
+      await tester.tap(find.widgetWithText(FilterPill, 'NOT FIXED'));
+      await tester.pumpAndSettle();
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(find.byType(CveFixStatusPills), findsNothing);
+      expect(find.text('MORE FILTERS · 1'), findsOneWidget);
+
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
       await tester.tap(find.text('OPENSHIFT CONTAINER PLATFORM'));
+      await tester.pumpAndSettle();
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(find.text('MORE FILTERS · 2'), findsOneWidget);
+
+      await tester.tap(toggle);
       await tester.pumpAndSettle();
       await tester.tap(find.byType(Switch));
       await tester.pumpAndSettle();
-      expect(find.text('MORE FILTERS · 2'), findsOneWidget);
-
-      // Fix status is inline, so it doesn't count toward the toggle.
-      await tester.tap(find.text('FIXED').last);
-      await tester.pumpAndSettle();
-      expect(find.text('MORE FILTERS · 2'), findsOneWidget);
+      expect(find.text('MORE FILTERS · 3'), findsOneWidget);
     });
 
     for (final scale in [1.0, 1.3]) {
@@ -270,41 +304,38 @@ void main() {
         await tester.pumpAndSettle();
 
         double leftOf(Finder f) => tester.getRect(f.first).left;
-        final fixPills = find.descendant(
-          of: find.byKey(const ValueKey('cve-inline-filters')),
-          matching: find.byType(FilterPill),
+        final severityPill = find.widgetWithText(
+          FilterPill,
+          CveSeverity.values.first.label,
         );
         final sort = leftOf(find.byKey(const ValueKey('cve-sort-published')));
-        final severity = leftOf(
-          find.widgetWithText(FilterPill, CveSeverity.values.first.label),
-        );
-        final fix = leftOf(fixPills);
+        final severity = leftOf(severityPill);
         expect(severity, sort, reason: 'FILTER row');
-        expect(fix, sort, reason: 'FIX STATUS row');
 
-        // MORE FILTERS sits at the FIX STATUS row's right end: on the
-        // controls' right edge (the list's 12dp hPad), on the pills' line.
+        // MORE FILTERS sits at the FILTER row's right end: on the controls'
+        // right edge (the list's 12dp hPad), on the severity pills' line.
         final toggle = tester.getRect(
           find.byKey(const ValueKey('cve-more-filters-toggle')),
         );
+        final severityRect = tester.getRect(severityPill);
+        // ignore: avoid_print
+        print(
+          'text scale $scale: MORE FILTERS toggle $toggle; first severity '
+          'pill centre y ${severityRect.center.dy}',
+        );
         expect((toggle.right - (1280 - 12)).abs(), lessThanOrEqualTo(1));
         expect(
-          (toggle.center.dy - tester.getRect(fixPills.first).center.dy).abs(),
-          lessThanOrEqualTo(1),
-        );
-
-        // FIX STATUS is a labelled row: its label sits on the pills' line.
-        final label = tester.getRect(
-          find.byKey(const ValueKey('cve-row-label-FIX STATUS')),
-        );
-        expect(
-          (label.center.dy - tester.getRect(fixPills.first).center.dy).abs(),
+          (toggle.center.dy - severityRect.center.dy).abs(),
           lessThanOrEqualTo(1),
         );
 
         await tester.tap(find.byKey(const ValueKey('cve-more-filters-toggle')));
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
+        final fixPills = find.descendant(
+          of: find.byType(CveFixStatusPills),
+          matching: find.byType(FilterPill),
+        );
         final familyPill = find.widgetWithText(
           FilterPill,
           'OPENSHIFT CONTAINER PLATFORM',
@@ -313,21 +344,42 @@ void main() {
           of: find.byKey(const ValueKey('cve-more-filters')),
           matching: find.byType(TextField),
         );
+        expect(leftOf(fixPills), sort, reason: 'fix-status pills');
         expect(leftOf(familyPill), sort, reason: 'family pills');
         expect(
           (leftOf(field) - sort).abs(),
           lessThanOrEqualTo(1),
           reason: 'component search field',
         );
+        expect(
+          tester.getSize(fixPills.first).height,
+          severityRect.height,
+          reason: 'fix pill vs severity pill height',
+        );
 
-        // PRODUCT FAMILY and COMPONENT are labelled rows: in the shared
-        // column at hPad, the pills' font size, centred on the first line
-        // of their first control.
+        // FIX STATUS is the panel's first section.
+        expect(
+          tester
+              .getRect(find.byKey(const ValueKey('cve-row-label-FIX STATUS')))
+              .top,
+          lessThan(
+            tester
+                .getRect(
+                  find.byKey(const ValueKey('cve-row-label-PRODUCT FAMILY')),
+                )
+                .top,
+          ),
+        );
+
+        // FIX STATUS, PRODUCT FAMILY and COMPONENT are labelled rows: in
+        // the shared column at hPad, the pills' font size, centred on the
+        // first line of their first control.
         final sortLabel = tester.getRect(
           find.byKey(const ValueKey('cve-row-label-SORT')),
         );
         expect((sortLabel.left - 12).abs(), lessThanOrEqualTo(1));
         for (final (label, control) in [
+          ('FIX STATUS', fixPills),
           ('PRODUCT FAMILY', familyPill),
           ('COMPONENT', field),
         ]) {
@@ -507,7 +559,7 @@ void main() {
         );
         final fix = heightOf(
           find.descendant(
-            of: find.byKey(const ValueKey('cve-inline-filters')),
+            of: find.byType(CveFixStatusPills),
             matching: find.byType(FilterPill),
           ),
         );
@@ -523,57 +575,32 @@ void main() {
       });
     }
 
-    testWidgets('900dp, text scale 1.3: the toggle stays on the FIX STATUS '
-        'row', (tester) async {
+    testWidgets('900dp, text scale 1.3: the toggle stays on the FILTER '
+        "row's first line", (tester) async {
       setSurface(tester, 900, heightDp: 900);
       await tester.pumpWidget(
         host(CveScreen(repository: _repo()), textScale: 1.3),
       );
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      final firstFix = tester.getRect(
-        find
-            .descendant(
-              of: find.byKey(const ValueKey('cve-inline-filters')),
-              matching: find.byType(FilterPill),
-            )
-            .first,
+      final firstSeverity = tester.getRect(
+        find.widgetWithText(FilterPill, CveSeverity.values.first.label),
       );
       final toggle = tester.getRect(
         find.byKey(const ValueKey('cve-more-filters-toggle')),
       );
       expect(
-        (toggle.center.dy - firstFix.center.dy).abs(),
+        (toggle.center.dy - firstSeverity.center.dy).abs(),
         lessThanOrEqualTo(1),
       );
       expect((toggle.right - (900 - 12)).abs(), lessThanOrEqualTo(1));
-      expect(toggle.left, greaterThan(firstFix.right));
+      expect(toggle.left, greaterThan(firstSeverity.right));
     });
 
-    testWidgets('desktop 8dp rhythm below the FIX STATUS row', (tester) async {
+    testWidgets('desktop 8dp rhythm below the FILTER row', (tester) async {
       setSurface(tester, 1280, heightDp: 900);
       await tester.pumpWidget(host(CveScreen(repository: _repo())));
       await tester.pumpAndSettle();
-      // The row's bottom is its tallest child; nothing sits on a line of
-      // its own below it any more.
-      final fixRow = find
-          .ancestor(
-            of: find.byKey(const ValueKey('cve-inline-filters')),
-            matching: find.byType(Row),
-          )
-          .first;
-      final rowBottom = tester.getRect(fixRow).bottom;
-      final divider = tester.getRect(find.byType(Divider).first);
-      expect(divider.top - rowBottom, moreOrLessEquals(8));
-
-      await tester.tap(find.byKey(const ValueKey('cve-more-filters-toggle')));
-      await tester.pumpAndSettle();
-      final panel = tester.getRect(
-        find.byKey(const ValueKey('cve-more-filters')),
-      );
-      expect(panel.top - tester.getRect(fixRow).bottom, moreOrLessEquals(16));
-
-      // PRODUCT FAMILY → 16 → COMPONENT → 8 → HIDE RHCOS-ONLY → 8 → divider.
       Rect rowOf(String label) => tester.getRect(
         find
             .ancestor(
@@ -582,11 +609,29 @@ void main() {
             )
             .first,
       );
+      // Collapsed: SORT -> 8 -> FILTER -> 8 -> divider. The FILTER row's
+      // bottom is its tallest child (pills or the toggle).
+      final filterRow = rowOf('FILTER');
+      final divider = tester.getRect(find.byType(Divider).first);
+      expect(filterRow.top - rowOf('SORT').bottom, moreOrLessEquals(8));
+      expect(divider.top - filterRow.bottom, moreOrLessEquals(8));
+
+      await tester.tap(find.byKey(const ValueKey('cve-more-filters-toggle')));
+      await tester.pumpAndSettle();
+      final panel = tester.getRect(
+        find.byKey(const ValueKey('cve-more-filters')),
+      );
+      expect(panel.top - rowOf('FILTER').bottom, moreOrLessEquals(16));
+
+      // FIX STATUS -> 16 -> PRODUCT FAMILY -> 16 -> COMPONENT -> 8 ->
+      // HIDE RHCOS-ONLY -> 8 -> divider.
+      final fix = rowOf('FIX STATUS');
       final family = rowOf('PRODUCT FAMILY');
       final component = rowOf('COMPONENT');
-      expect(family.top, moreOrLessEquals(panel.top));
-      expect(component.top - family.bottom, moreOrLessEquals(16));
       final rhcos = rowOf('HIDE RHCOS-ONLY');
+      expect(fix.top, moreOrLessEquals(panel.top));
+      expect(family.top - fix.bottom, moreOrLessEquals(16));
+      expect(component.top - family.bottom, moreOrLessEquals(16));
       expect(rhcos.top - component.bottom, moreOrLessEquals(8));
       expect(rhcos.bottom, moreOrLessEquals(panel.bottom));
       final dividerAfter = tester.getRect(find.byType(Divider).first);

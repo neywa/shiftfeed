@@ -45,6 +45,38 @@ void main() {
       );
     });
 
+    test('moreCount counts fix status and equals activeCount', () {
+      // Desktop's MORE FILTERS hides the same set as the mobile sheet, so
+      // the two counts agree for every selection, and none counts twice.
+      for (final sel in const [
+        CveFilterSelection(),
+        CveFilterSelection(fixStatuses: {CveFixStatus.none}),
+        CveFilterSelection(
+          fixStatuses: {CveFixStatus.none},
+          families: {'OpenShift'},
+        ),
+        CveFilterSelection(
+          fixStatuses: {CveFixStatus.none, CveFixStatus.full},
+          families: {'ACM'},
+          components: {'etcd'},
+          hideNodeOsOnly: true,
+        ),
+      ]) {
+        expect(sel.moreCount, sel.activeCount);
+      }
+      expect(
+        const CveFilterSelection(fixStatuses: {CveFixStatus.none}).moreCount,
+        1,
+      );
+      expect(
+        const CveFilterSelection(
+          fixStatuses: {CveFixStatus.none},
+          families: {'OpenShift'},
+        ).moreCount,
+        2,
+      );
+    });
+
     test('equality ignores set order', () {
       expect(
         const CveFilterSelection(families: {'A', 'B'}),
@@ -105,6 +137,27 @@ void main() {
     expect(f.hideNodeOsOnly, isTrue);
     expect(repo.calls.last.offset, 0);
     expect(find.text('FILTERS · 3'), findsOneWidget);
+  });
+
+  testWidgets('mobile FILTERS count: one fix status, then plus a family', (
+    tester,
+  ) async {
+    // The same selections as desktop's MORE FILTERS · 1 / · 2: the mobile
+    // count is unchanged by fix status moving into desktop's panel.
+    await _openSheet(tester);
+    await tester.tap(find.widgetWithText(FilterPill, 'NOT FIXED'));
+    await tester.pump();
+    await _closeWithDone(tester);
+    expect(find.text('FILTERS · 1'), findsOneWidget);
+
+    await tester.tap(_button);
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.widgetWithText(FilterPill, 'OPENSHIFT CONTAINER PLATFORM'),
+    );
+    await tester.pump();
+    await _closeWithDone(tester);
+    expect(find.text('FILTERS · 2'), findsOneWidget);
   });
 
   testWidgets('a barrier dismiss applies the draft too', (tester) async {
