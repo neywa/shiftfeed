@@ -124,6 +124,31 @@ void main() {
   });
 
   group('widths', () {
+    // The row's one-line table layout follows the screen's own breakpoint.
+    for (final (width, wide) in [
+      (384.0, false),
+      (899.0, false),
+      (900.0, true),
+      (1280.0, true),
+    ]) {
+      testWidgets(
+        '${width.toInt()}dp: rows are ${wide ? 'one line' : 'two lines'}',
+        (tester) async {
+          setSurface(tester, width, heightDp: 900);
+          await tester.pumpWidget(host(CveScreen(repository: _repo())));
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          final rows = tester.widgetList<CveRecordRow>(
+            find.byType(CveRecordRow),
+          );
+          expect(rows, isNotEmpty);
+          for (final r in rows) {
+            expect(r.wide, wide);
+          }
+        },
+      );
+    }
+
     testWidgets('1920dp: the list spans the full width', (tester) async {
       setSurface(tester, 1920, heightDp: 1080);
       await tester.pumpWidget(host(CveScreen(repository: _repo())));

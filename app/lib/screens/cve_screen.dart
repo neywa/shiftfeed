@@ -418,6 +418,7 @@ class _CveScreenState extends State<CveScreen> {
                   return CveRecordRow(
                     record: r,
                     sort: _sort,
+                    wide: desktop,
                     onTap: () => _pushDetail(r.cveId),
                   );
                 },

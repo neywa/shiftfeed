@@ -1,10 +1,13 @@
 // CveRecordRow content: the dot-only fix light (colour, tooltip, semantics,
-// the hollow unknown ring), the RHCOS chip on line 1, the sort-dependent
-// date on line 1, and that families and components are no longer shown.
+// the hollow unknown ring), the sort-dependent date and its style, the
+// fixed-width severity and CVSS badges, and that families, components and
+// the RHCOS chip are not shown.
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shiftfeed/models/cve_fix_status.dart';
 import 'package:shiftfeed/models/cve_record.dart';
+import 'package:shiftfeed/models/cve_severity.dart';
 import 'package:shiftfeed/repositories/cve_repository.dart';
 import 'package:shiftfeed/theme/app_theme.dart';
 import 'package:shiftfeed/widgets/cve_record_row.dart';
@@ -16,18 +19,45 @@ Future<void> _pump(
   CveRecord r, {
   CveSort sort = CveSort.published,
   ThemeData? theme,
-  double width = 384,
+  double? width,
+  bool wide = false,
   VoidCallback? onTap,
 }) async {
-  setSurface(tester, width);
+  setSurface(tester, width ?? (wide ? 1280 : 384));
   await tester.pumpWidget(
     host(
       Scaffold(
-        body: CveRecordRow(record: r, sort: sort, onTap: onTap ?? () {}),
+        body: CveRecordRow(
+          record: r,
+          sort: sort,
+          wide: wide,
+          onTap: onTap ?? () {},
+        ),
       ),
       theme: theme,
     ),
   );
+}
+
+/// The visible date, id and title. `find.text` would also find the
+/// invisible copies the fixed-width columns are sized by.
+final _date = find.byKey(const ValueKey('cve-row-date'));
+final _id = find.byKey(const ValueKey('cve-row-id'));
+final _title = find.byKey(const ValueKey('cve-row-title'));
+
+/// The visible badge of a fixed-width column: the last [T] under it (the
+/// reserve copies come first in its Stack).
+Finder _visibleIn<T>(String column) => find
+    .descendant(
+      of: find.byKey(ValueKey('cve-row-col-$column')),
+      matching: find.byType(T),
+    )
+    .last;
+
+/// The natural (label-wide) width of [badge], laid out on its own.
+Future<double> _naturalWidth(WidgetTester tester, Widget badge) async {
+  await tester.pumpWidget(host(Scaffold(body: Center(child: badge))));
+  return tester.getSize(find.byWidget(badge)).width;
 }
 
 bool _overlapsVertically(Rect a, Rect b) =>
@@ -126,25 +156,114 @@ void main() {
     }
   });
 
-  group('RHCOS chip', () {
-    testWidgets('shown on line 1 when node_os_only', (tester) async {
-      // Real Plex/mono metrics: the test font's square glyphs are wider and
-      // would wrap RHCOS to a second badge run at 384dp.
-      await loadAppFonts();
-      await _pump(tester, record('CVE-2026-1', nodeOsOnly: true));
-      expect(find.text('RHCOS'), findsOneWidget);
-      expect(
-        _overlapsVertically(
-          tester.getRect(find.text('RHCOS')),
-          tester.getRect(find.text('CVE-2026-1')),
-        ),
-        isTrue,
-      );
-    });
-    testWidgets('hidden otherwise', (tester) async {
-      await _pump(tester, record('CVE-2026-1'));
-      expect(find.text('RHCOS'), findsNothing);
-    });
+  group('no RHCOS chip on the row', () {
+    for (final wide in [false, true]) {
+      testWidgets(wide ? 'wide' : 'narrow', (tester) async {
+        final r = record('CVE-2026-1', nodeOsOnly: true);
+        expect(r.nodeOsOnly, isTrue);
+        await _pump(tester, r, wide: wide);
+        expect(find.textContaining('RHCOS'), findsNothing);
+      });
+    }
+  });
+
+  group('fixed-width badges', () {
+    for (final wide in [false, true]) {
+      final layout = wide ? 'wide' : 'narrow';
+      testWidgets('every severity badge is the widest label\'s width, '
+          'label centred ($layout)', (tester) async {
+        await loadAppFonts();
+        var widest = 0.0;
+        for (final s in CveSeverity.values) {
+          final w = await _naturalWidth(
+            tester,
+            CveBadge(label: s.label, color: s.color),
+          );
+          if (w > widest) widest = w;
+        }
+        final natural = {
+          for (final s in CveSeverity.values)
+            s: await _naturalWidth(tester, CveSeverityBadge(s)),
+        };
+        // The labels really differ, or this test proves nothing.
+        expect(natural.values.toSet().length, greaterThan(1));
+        for (final s in CveSeverity.values) {
+          await _pump(
+            tester,
+            record('CVE-2026-1', severity: s.label.toLowerCase()),
+            wide: wide,
+          );
+          expect(tester.takeException(), isNull);
+          final badge = _visibleIn<CveSeverityBadge>('severity');
+          expect(tester.widget<CveSeverityBadge>(badge).severity, s);
+          final rect = tester.getRect(badge);
+          expect(rect.width, closeTo(widest, 0.01), reason: s.label);
+          final label = tester.getRect(
+            find.descendant(of: badge, matching: find.text(s.label)),
+          );
+          expect(label.center.dx, closeTo(rect.center.dx, 0.5));
+        }
+      });
+
+      testWidgets('CVSS 1.0 and CVSS 10.0 badges have one width '
+          '($layout)', (tester) async {
+        await loadAppFonts();
+        final widest = await _naturalWidth(
+          tester,
+          const CveBadge(label: 'CVSS 10.0', color: Colors.white),
+        );
+        final narrow = await _naturalWidth(
+          tester,
+          const CveBadge(label: 'CVSS 1.0', color: Colors.white),
+        );
+        expect(narrow, lessThan(widest));
+        for (final score in [1.0, 10.0]) {
+          await _pump(tester, record('CVE-2026-1', cvss: score), wide: wide);
+          final badge = _visibleIn<CveBadge>('cvss');
+          final label = 'CVSS ${score.toStringAsFixed(1)}';
+          expect(tester.widget<CveBadge>(badge).label, label);
+          expect(tester.getSize(badge).width, closeTo(widest, 0.01));
+        }
+      });
+    }
+  });
+
+  group('the date takes the title\'s face, in textSecondary', () {
+    for (final wide in [false, true]) {
+      for (final sort in CveSort.values) {
+        testWidgets('${wide ? 'wide' : 'narrow'}, ${sort.name}', (
+          tester,
+        ) async {
+          await loadAppFonts();
+          await _pump(
+            tester,
+            record(
+              'CVE-2026-1',
+              published: DateTime.utc(2026, 5, 30),
+              lastFix: DateTime.utc(2026, 5, 30),
+            ),
+            sort: sort,
+            wide: wide,
+          );
+          final date = tester.widget<Text>(_date);
+          final title = tester.widget<Text>(_title);
+          expect(date.style!.fontFamily, title.style!.fontFamily);
+          expect(date.style!.fontFamily, kFontSans);
+          expect(date.style!.fontSize, title.style!.fontSize);
+          expect(date.style!.fontWeight, title.style!.fontWeight);
+          final ctx = tester.element(_date);
+          expect(date.style!.color, textSecondaryOf(ctx));
+          expect(date.maxLines, 1);
+          expect(date.softWrap, isFalse);
+          expect(date.overflow, isNot(TextOverflow.ellipsis));
+          final p = tester.renderObject<RenderParagraph>(_date);
+          expect(
+            p.size.width,
+            closeTo(p.getMaxIntrinsicWidth(double.infinity), 0.01),
+          );
+        });
+      }
+    }
   });
 
   group('the date follows the sort', () {
@@ -195,8 +314,8 @@ void main() {
     testWidgets('on line 1, left of the fix dot', (tester) async {
       await loadAppFonts();
       await _pump(tester, fixed);
-      final date = tester.getRect(find.text('20 Nov 2026'));
-      final id = tester.getRect(find.text('CVE-2026-1'));
+      final date = tester.getRect(_date);
+      final id = tester.getRect(_id);
       final dot = tester.getRect(find.byType(CveFixDot));
       expect(_overlapsVertically(date, id), isTrue);
       expect(date.right, lessThanOrEqualTo(dot.left));
@@ -209,32 +328,18 @@ void main() {
     expect(card.margin, EdgeInsets.zero);
   });
 
-  group(
-    'the line-1 date and RHCOS are legible text (>= 4.5:1 on the card)',
-    () {
-      for (final theme in [appTheme(), lightTheme()]) {
-        testWidgets(theme.brightness.name, (tester) async {
-          await _pump(
-            tester,
-            record(
-              'CVE-2026-1',
-              nodeOsOnly: true,
-              published: DateTime.utc(2026, 11, 20),
-            ),
-            theme: theme,
-          );
-          final ctx = tester.element(find.byType(CveRecordRow));
-          final surface = surfaceOf(ctx);
-          for (final f in [find.text('20 Nov 2026'), find.text('RHCOS')]) {
-            final color = tester.widget<Text>(f).style!.color!;
-            expect(
-              contrast(color, surface),
-              greaterThanOrEqualTo(4.5),
-              reason: '$f',
-            );
-          }
-        });
-      }
-    },
-  );
+  group('the date is legible text (>= 4.5:1 on the card)', () {
+    for (final theme in [appTheme(), lightTheme()]) {
+      testWidgets(theme.brightness.name, (tester) async {
+        await _pump(
+          tester,
+          record('CVE-2026-1', published: DateTime.utc(2026, 11, 20)),
+          theme: theme,
+        );
+        final ctx = tester.element(find.byType(CveRecordRow));
+        final color = tester.widget<Text>(_date).style!.color!;
+        expect(contrast(color, surfaceOf(ctx)), greaterThanOrEqualTo(4.5));
+      });
+    }
+  });
 }

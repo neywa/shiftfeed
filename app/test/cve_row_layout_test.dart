@@ -1,9 +1,11 @@
-// Layout tests for CveRecordRow at the real phone width.
+// Layout tests for CveRecordRow: the two-line row at the real phone width,
+// and the one-line table row (`wide`) at a desktop width.
 //
 // What can go wrong is invisible to the analyzer: line 1 (id + severity +
-// CVSS + RHCOS on the left, the date and fix dot on the right) overflowing
-// or clipping the date at 384dp, which is a render error or a silent cut,
-// not a compile one; or the title growing past two lines.
+// CVSS on the left, the date and fix dot on the right) overflowing or
+// clipping the date at 384dp, which is a render error or a silent cut, not
+// a compile one; the title growing past two lines; or, on desktop, a
+// column drifting between rows, so the table stops lining up.
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -43,41 +45,206 @@ const _long =
     'with chunked transfer encoding bypasses admission and allows an '
     'authenticated user to smuggle a second request past the proxy layer';
 
+final _date = find.byKey(const ValueKey('cve-row-date'));
+final _title = find.byKey(const ValueKey('cve-row-title'));
+
+/// The desktop rows: 5-, 6- and 7-digit ids (CVE-2017-1000117 is a real
+/// 7-digit id in the catalogue), each severity and none, CVSS
+/// present (1.0 to 10.0) and absent, short and long titles, fixed and
+/// unfixed, with and without a public date. May is the widest month in
+/// IBM Plex Sans.
+final _desktopRows = [
+  record(
+    'CVE-2026-12345',
+    severity: 'critical',
+    cvss: 10.0,
+    published: DateTime.utc(2026, 5, 30),
+    lastFix: DateTime.utc(2026, 5, 30),
+    title: 'Short title',
+  ),
+  record(
+    'CVE-2026-123456',
+    severity: 'important',
+    cvss: null,
+    title: '$_long $_long',
+    published: DateTime.utc(2026, 1, 1),
+  ),
+  record(
+    'CVE-2025-1234',
+    severity: 'moderate',
+    cvss: 1.0,
+    lastFix: DateTime.utc(2026, 7, 1),
+  ),
+  record('CVE-2024-99999', severity: 'low', cvss: 5.3, title: _long),
+  record(
+    'CVE-2017-1000117',
+    severity: 'important',
+    cvss: 8.8,
+    lastFix: DateTime.utc(2017, 8, 10),
+    title: 'git: arbitrary code execution via a crafted ssh:// URL',
+  ),
+  record(
+    'CVE-2026-100000',
+    severity: null,
+    cvss: null,
+    fix: null,
+    noPublicDate: true,
+    title: 'Unrated',
+  ),
+];
+
 void main() {
-  // Longest real line 1: a 6-digit sequence, CRITICAL, CVSS, RHCOS, and the
-  // longest dates ("20 Nov 2026" vs "No fix yet"). The badges may wrap to a
-  // second run; the date must never be clipped or ellipsised.
+  // Longest real line 1: a 6-digit sequence, CRITICAL, CVSS 10.0, and the
+  // widest dates ("30 May 2026", "Fixed 30 May 2026"; May is the widest
+  // month in Plex). The badges may wrap to a second run; the date must
+  // never be clipped or ellipsised, and the row stays two lines.
   for (final scale in [1.0, 1.3]) {
     for (final (sort, date) in [
-      (CveSort.published, '20 Nov 2026'),
+      (CveSort.published, '30 May 2026'),
+      (CveSort.fixDate, 'Fixed 30 May 2026'),
       (CveSort.fixDate, 'No fix yet'),
     ]) {
       testWidgets('the widest line 1 does not overflow at 384dp '
-          '(${sort.name}, text scale $scale)', (tester) async {
+          '("$date", text scale $scale)', (tester) async {
         await loadAppFonts();
         await _rowHeight(
           tester,
           record(
             'CVE-2026-123456',
             severity: 'critical',
-            cvss: 9.8,
-            nodeOsOnly: true,
+            cvss: 10.0,
             fix: CveFixStatus.partial,
-            published: DateTime.utc(2026, 11, 20),
+            published: DateTime.utc(2026, 5, 30),
+            lastFix: date == 'No fix yet' ? null : DateTime.utc(2026, 5, 30),
           ),
           textScale: scale,
           sort: sort,
         );
         expect(tester.takeException(), isNull);
-        final p = tester.renderObject<RenderParagraph>(find.text(date));
+        expect(tester.widget<Text>(_date).data, date);
+        final p = tester.renderObject<RenderParagraph>(_date);
         expect(p.didExceedMaxLines, isFalse);
         expect(
           p.size.width,
           greaterThanOrEqualTo(p.getMaxIntrinsicWidth(double.infinity) - 0.01),
         );
+        // Still two lines: the title sits below line 1.
+        expect(
+          tester.getRect(_title).top,
+          greaterThanOrEqualTo(tester.getRect(_date).bottom),
+        );
       });
     }
   }
+
+  group('desktop: one line per row, columns aligned', () {
+    for (final scale in [1.0, 1.3]) {
+      for (final sort in [CveSort.published, CveSort.fixDate]) {
+        testWidgets('1280dp, ${sort.name}, text scale $scale', (tester) async {
+          await loadAppFonts();
+          setSurface(tester, 1280);
+          await tester.pumpWidget(
+            host(
+              Scaffold(
+                body: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Column(
+                    children: [
+                      for (final r in _desktopRows) ...[
+                        CveRecordRow(
+                          record: r,
+                          sort: sort,
+                          wide: true,
+                          onTap: () {},
+                        ),
+                        const SizedBox(height: 8),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+              textScale: scale,
+            ),
+          );
+          expect(tester.takeException(), isNull);
+
+          final rows = find.byType(CveRecordRow);
+          expect(rows, findsNWidgets(_desktopRows.length));
+          Rect part(int i, String key) => tester.getRect(
+            find.descendant(
+              of: rows.at(i),
+              matching: find.byKey(ValueKey(key)),
+            ),
+          );
+          final edges = <String, List<double>>{
+            'severity left': [],
+            'CVSS left': [],
+            'title left': [],
+            'date right': [],
+            'id width': [],
+            'row height': [],
+          };
+          for (var i = 0; i < _desktopRows.length; i++) {
+            edges['severity left']!.add(part(i, 'cve-row-col-severity').left);
+            edges['CVSS left']!.add(part(i, 'cve-row-col-cvss').left);
+            edges['title left']!.add(part(i, 'cve-row-title').left);
+            edges['date right']!.add(part(i, 'cve-row-col-date').right);
+            edges['id width']!.add(part(i, 'cve-row-col-id').width);
+            edges['row height']!.add(tester.getSize(rows.at(i)).height);
+
+            // One line: the title is one line, and it shares the id's line.
+            final title = part(i, 'cve-row-title');
+            final id = part(i, 'cve-row-id');
+            expect(title.center.dy, closeTo(id.center.dy, 0.5));
+            final p = tester.renderObject<RenderParagraph>(
+              find.descendant(
+                of: rows.at(i),
+                matching: find.byKey(const ValueKey('cve-row-title')),
+              ),
+            );
+            expect(p.maxLines, 1);
+            // The title ends before the date column starts: it ellipsises
+            // instead of pushing the date.
+            expect(
+              title.right,
+              lessThanOrEqualTo(part(i, 'cve-row-col-date').left),
+            );
+            final isLong = _desktopRows[i].title.startsWith(_long);
+            expect(p.didExceedMaxLines, isLong, reason: 'row $i');
+          }
+          for (final MapEntry(:key, :value) in edges.entries) {
+            for (final v in value) {
+              expect(v, closeTo(value.first, 0.5), reason: key);
+            }
+          }
+
+          // Every date renders at its full intrinsic width.
+          for (final e
+              in find.descendant(of: rows, matching: _date).evaluate()) {
+            final p = e.renderObject! as RenderParagraph;
+            expect(
+              p.size.width,
+              greaterThanOrEqualTo(
+                p.getMaxIntrinsicWidth(double.infinity) - 0.01,
+              ),
+            );
+          }
+
+          // ignore: avoid_print
+          print(
+            'CVE row columns @ 1280, ${sort.name}, text scale $scale: '
+            'id ${part(0, 'cve-row-col-id').width.toStringAsFixed(1)}, '
+            'severity '
+            '${part(0, 'cve-row-col-severity').width.toStringAsFixed(1)}, '
+            'CVSS ${part(0, 'cve-row-col-cvss').width.toStringAsFixed(1)}, '
+            'date ${part(0, 'cve-row-col-date').width.toStringAsFixed(1)}, '
+            'title ${part(0, 'cve-row-title').width.toStringAsFixed(1)}, '
+            'row height ${edges['row height']!.first.toStringAsFixed(1)}',
+          );
+        });
+      }
+    }
+  });
 
   testWidgets('an unrated, unscored record without fix status renders', (
     tester,
@@ -116,7 +283,7 @@ void main() {
         textScale: scale,
       );
       expect(tester.takeException(), isNull);
-      final title = tester.widget<Text>(find.text('$_long $_long'));
+      final title = tester.widget<Text>(_title);
       expect(title.maxLines, 2);
       expect(title.overflow, TextOverflow.ellipsis);
       // The long title must not make the card taller than a title that
