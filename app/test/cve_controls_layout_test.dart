@@ -228,6 +228,48 @@ void main() {
       });
     }
 
+    testWidgets('desktop: the label column fits all six labels, in Plex', (
+      tester,
+    ) async {
+      // Desktop's label set is all six labels, collapsed or expanded, so
+      // the column is the widest of them (HIDE RHCOS-ONLY). Measured with
+      // the bundled IBM Plex, so the printed width is the device's.
+      await loadAppFonts();
+      setSurface(tester, 1280, heightDp: 900);
+      await tester.pumpWidget(host(CveScreen(repository: FakeCveRepository())));
+      await tester.pumpAndSettle();
+      Finder slotOf() => find
+          .ancestor(
+            of: find.byKey(const ValueKey('cve-row-label-SORT')),
+            matching: find.byType(Stack),
+          )
+          .first;
+      final collapsed = tester.getSize(slotOf()).width;
+      await tester.tap(find.byKey(const ValueKey('cve-more-filters-toggle')));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(slotOf()).width, collapsed);
+      final widths = {
+        for (final label in [
+          'SORT',
+          'FILTER',
+          'FIX STATUS',
+          'PRODUCT FAMILY',
+          'COMPONENT',
+          'HIDE RHCOS-ONLY',
+        ])
+          label: tester
+              .getSize(find.byKey(ValueKey('cve-row-label-$label')))
+              .width,
+      };
+      final widest = widths.values.reduce((a, b) => a > b ? a : b);
+      expect(collapsed, widest);
+      // ignore: avoid_print
+      print(
+        'IBM Plex, text scale 1.0: label column ${collapsed.toStringAsFixed(1)}'
+        'dp; labels ${widths.map((k, v) => MapEntry(k, v.toStringAsFixed(1)))}',
+      );
+    });
+
     test('the control block is not hosted in MainAppBar.bottom', () {
       // MainAppBar.preferredSize is read before `bottom` is laid out, so a
       // block moved into the app bar needs a measured bottomHeight >= its
