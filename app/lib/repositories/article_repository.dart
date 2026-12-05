@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -274,6 +275,10 @@ class ArticleRepository {
     'https://api.github.com/repos/Neywa/shiftfeed/actions/workflows/scrape.yml/runs?per_page=1&status=success',
   );
 
+  /// A hung GitHub request must not hang the System Status card:
+  /// `ScraperStatusPoller` never starts a second fetch while one is in flight.
+  static const Duration _scrapeRunsTimeout = Duration(seconds: 15);
+
   Future<DateTime?> fetchLastScrapedAt() async {
     try {
       final response = await http.get(
@@ -282,7 +287,7 @@ class ArticleRepository {
           'Accept': 'application/vnd.github+json',
           'X-GitHub-Api-Version': '2022-11-28',
         },
-      );
+      ).timeout(_scrapeRunsTimeout);
       if (response.statusCode != 200) return null;
       final body = jsonDecode(response.body) as Map<String, dynamic>;
       final runs = body['workflow_runs'] as List?;
@@ -291,6 +296,10 @@ class ArticleRepository {
       final raw = (run['updated_at'] ?? run['run_started_at']) as String?;
       if (raw == null) return null;
       return DateTime.parse(raw).toLocal();
+    } on TimeoutException {
+      // ignore: avoid_print
+      print('fetchLastScrapedAt: timed out after $_scrapeRunsTimeout');
+      return null;
     } catch (e) {
       // ignore: avoid_print
       print('fetchLastScrapedAt error: $e');
