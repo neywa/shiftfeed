@@ -158,15 +158,11 @@ class CveRecordRow extends StatelessWidget {
   final CveSort sort;
   final VoidCallback onTap;
 
-  /// Highlights the row selected in the desktop master-detail pane.
-  final bool selected;
-
   const CveRecordRow({
     super.key,
     required this.record,
     required this.onTap,
     this.sort = CveSort.published,
-    this.selected = false,
   });
 
   static const double _radius = 6;
@@ -203,10 +199,7 @@ class CveRecordRow extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(_radius),
-        side: BorderSide(
-          color: selected ? kRed : borderOf(context),
-          width: selected ? 1.5 : 0.5,
-        ),
+        side: BorderSide(color: borderOf(context), width: 0.5),
       ),
       child: InkWell(
         onTap: onTap,
@@ -409,7 +402,8 @@ class CveRowSummary extends StatelessWidget {
         double shortW = 0;
         if (!showComponent) {
           if (component.isNotEmpty) {
-            final candidate = '${families.isNotEmpty ? ' · ' : ''}'
+            final candidate =
+                '${families.isNotEmpty ? ' · ' : ''}'
                 '${componentCountLabel(componentRest + 1)}';
             final cw = w(candidate);
             if (fixed + cw <= maxW) {
