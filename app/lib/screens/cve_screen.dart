@@ -491,9 +491,11 @@ class _CveScreenState extends State<CveScreen> {
 
   /// The 8dp rhythm governing the whole control block: red rule → SORT
   /// row → FILTER row → (desktop: FIX STATUS row, with the MORE FILTERS
-  /// toggle at its right end → expanded panel, which sits 2 × [_gap] below
-  /// that row) → grey divider → first CVE card. One constant so the gaps
-  /// can't drift apart.
+  /// toggle at its right end; expanded: → 2 × [_gap] → PRODUCT FAMILY row
+  /// → 2 × [_gap] → COMPONENT row → [_gap] → RHCOS switch) → [_gap] → grey
+  /// divider → first CVE card. One constant so the gaps can't drift apart.
+  /// (The two gaps inside the panel are [CveFilterPanel]'s own 16 / 8,
+  /// shared with the mobile sheet.)
   static const double _gap = 8;
 
   /// Gap between a row's label and its controls.
@@ -606,18 +608,19 @@ class _CveScreenState extends State<CveScreen> {
             // the list pushed it down.
             if (_moreFiltersExpanded) ...[
               const SizedBox(height: _gap * 2),
-              _onPillAxis(
-                CveFilterPanel(
-                  key: const ValueKey('cve-more-filters'),
-                  selection: _selection,
-                  onChanged: _applySelection,
-                  familyFacets: _familyFacets,
-                  familyFacetsFailed: _familyFacetsFailed,
-                  searchComponents: _repository.searchComponentFacets,
-                  showFixStatus: false,
-                ),
-                labelStyle,
-                labels,
+              // PRODUCT FAMILY and COMPONENT are labelled rows in the shared
+              // label column; the RHCOS switch (null label) sits on the
+              // pill axis.
+              CveFilterPanel(
+                key: const ValueKey('cve-more-filters'),
+                selection: _selection,
+                onChanged: _applySelection,
+                familyFacets: _familyFacets,
+                familyFacetsFailed: _familyFacetsFailed,
+                searchComponents: _repository.searchComponentFacets,
+                showFixStatus: false,
+                sectionBuilder: (label, child) =>
+                    _labelledRow(label, child, labelStyle, labels),
               ),
             ],
           ],
@@ -647,17 +650,39 @@ class _CveScreenState extends State<CveScreen> {
   /// The labelled rows each layout shows. The label column is as wide as
   /// the widest label of the set in use; mobile has no FIX STATUS row, so
   /// its column is sized by SORT / FILTER alone.
-  static const _desktopRowLabels = ['SORT', 'FILTER', 'FIX STATUS'];
+  ///
+  /// Desktop holds all five labels ALWAYS, the two MORE FILTERS rows
+  /// included, collapsed or not: if the column only widened on expand,
+  /// every pill row above would shift right when the panel opens.
+  static const _desktopRowLabels = [
+    'SORT',
+    'FILTER',
+    'FIX STATUS',
+    'PRODUCT FAMILY',
+    'COMPONENT',
+  ];
   static const _mobileRowLabels = ['SORT', 'FILTER'];
 
-  /// [child] (the expanded MORE FILTERS panel) indented to
-  /// the pill axis: a blank label slot plus [_labelGap], so the indent
-  /// comes from the same layout as the labelled rows, never a number.
-  Widget _onPillAxis(Widget child, TextStyle style, List<String> labels) {
+  /// A MORE FILTERS section as a labelled row: [label] in the shared label
+  /// column, [child] on the pill axis after [_labelGap]. A null [label]
+  /// gives a blank slot, so the indent comes from the same layout as the
+  /// labelled rows, never a number.
+  ///
+  /// Baseline-aligned through [CveRowAnchor]: the label slot and the
+  /// panel's first-line controls each report their centre as baseline, so
+  /// the label centres on the first line of a control taller than a pill
+  /// (the component search field) as exactly as on a pill.
+  Widget _labelledRow(
+    String? label,
+    Widget child,
+    TextStyle style,
+    List<String> labels,
+  ) {
     return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.baseline,
+      textBaseline: TextBaseline.alphabetic,
       children: [
-        _rowLabel(null, style, labels),
+        CveRowAnchor(child: _rowLabel(label, style, labels)),
         const SizedBox(width: _labelGap),
         Expanded(
           child: Align(alignment: Alignment.topLeft, child: child),

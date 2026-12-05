@@ -178,10 +178,20 @@ void main() {
       await tester.pumpAndSettle();
       final after = tester.getRect(find.byType(CveRecordRow).first).top;
       expect(after, before);
+      final controls = tester.getRect(
+        find.byKey(const ValueKey('cve-controls')),
+      );
+      final slot = find
+          .ancestor(
+            of: find.byKey(const ValueKey('cve-row-label-SORT')),
+            matching: find.byType(Stack),
+          )
+          .first;
       // ignore: avoid_print
       print(
-        '1280dp controls top -> first row: '
-        '${before - tester.getRect(find.byKey(const ValueKey('cve-controls'))).top}dp',
+        '1280dp controls top -> first row: ${before - controls.top}dp; '
+        'controls height (collapsed): ${controls.height}dp; '
+        'label column: ${tester.getSize(slot).width}dp',
       );
     });
 
@@ -195,27 +205,44 @@ void main() {
       // Inline: sort, severity, fix status. Not: family, component, RHCOS.
       final fixLabel = find.byKey(const ValueKey('cve-row-label-FIX STATUS'));
       expect(fixLabel, findsOneWidget);
-      expect(find.text('PRODUCT FAMILY'), findsNothing);
+      // By key: the label slots hold invisible copies of all five desktop
+      // labels even while collapsed, so find.text would match those.
+      final familyLabel = find.byKey(
+        const ValueKey('cve-row-label-PRODUCT FAMILY'),
+      );
+      expect(familyLabel, findsNothing);
       expect(find.byType(SwitchListTile), findsNothing);
       expect(find.text('MORE FILTERS'), findsOneWidget);
 
       await tester.tap(find.text('MORE FILTERS'));
       await tester.pumpAndSettle();
-      expect(find.text('PRODUCT FAMILY'), findsOneWidget);
+      expect(familyLabel, findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('cve-row-label-COMPONENT')),
+        findsOneWidget,
+      );
       expect(find.byType(SwitchListTile), findsOneWidget);
       // Not twice: the expanded panel has no FIX STATUS heading of its own.
       // (find.text would also match the label slots' invisible copies.)
       expect(fixLabel, findsOneWidget, reason: 'not twice');
-      expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('cve-more-filters')),
-          matching: find.text('FIX STATUS'),
-        ),
-        findsNothing,
+      // The panel's label slots hold invisible width copies of every
+      // desktop label; none of its 'FIX STATUS' texts may be visible.
+      final inPanel = find.descendant(
+        of: find.byKey(const ValueKey('cve-more-filters')),
+        matching: find.text('FIX STATUS'),
       );
+      for (final e in inPanel.evaluate()) {
+        final hidden = find.ancestor(
+          of: find.byWidget(e.widget),
+          matching: find.byWidgetPredicate(
+            (w) => w is Visibility && !w.visible,
+          ),
+        );
+        expect(hidden, findsWidgets, reason: 'a visible FIX STATUS heading');
+      }
 
       // The toggle counts the filters behind it, like the mobile button.
-      await tester.tap(find.text('OpenShift Container Platform  120'));
+      await tester.tap(find.text('OPENSHIFT CONTAINER PLATFORM'));
       await tester.pumpAndSettle();
       await tester.tap(find.byType(SwitchListTile));
       await tester.pumpAndSettle();
@@ -272,11 +299,51 @@ void main() {
 
         await tester.tap(find.byKey(const ValueKey('cve-more-filters-toggle')));
         await tester.pumpAndSettle();
-        final family = leftOf(
-          find.widgetWithText(FilterPill, 'OpenShift Container Platform  120'),
-        );
-        expect(family, sort, reason: 'expanded more-filters panel');
         expect(tester.takeException(), isNull);
+        final familyPill = find.widgetWithText(
+          FilterPill,
+          'OPENSHIFT CONTAINER PLATFORM',
+        );
+        final field = find.descendant(
+          of: find.byKey(const ValueKey('cve-more-filters')),
+          matching: find.byType(TextField),
+        );
+        expect(leftOf(familyPill), sort, reason: 'family pills');
+        expect(
+          (leftOf(field) - sort).abs(),
+          lessThanOrEqualTo(1),
+          reason: 'component search field',
+        );
+
+        // PRODUCT FAMILY and COMPONENT are labelled rows: in the shared
+        // column at hPad, the pills' font size, centred on the first line
+        // of their first control.
+        final sortLabel = tester.getRect(
+          find.byKey(const ValueKey('cve-row-label-SORT')),
+        );
+        expect((sortLabel.left - 12).abs(), lessThanOrEqualTo(1));
+        for (final (label, control) in [
+          ('PRODUCT FAMILY', familyPill),
+          ('COMPONENT', field),
+        ]) {
+          final key = find.byKey(ValueKey('cve-row-label-$label'));
+          final rect = tester.getRect(key);
+          expect(
+            (rect.left - sortLabel.left).abs(),
+            lessThanOrEqualTo(1),
+            reason: '$label left edge',
+          );
+          expect(
+            tester.widget<Text>(key).style?.fontSize,
+            FilterPill.fontSize,
+            reason: '$label size',
+          );
+          expect(
+            (rect.center.dy - tester.getRect(control.first).center.dy).abs(),
+            lessThanOrEqualTo(1),
+            reason: '$label centred on its control',
+          );
+        }
       });
     }
 
@@ -329,6 +396,72 @@ void main() {
         find.byKey(const ValueKey('cve-more-filters')),
       );
       expect(panel.top - tester.getRect(fixRow).bottom, moreOrLessEquals(16));
+
+      // PRODUCT FAMILY → 16 → COMPONENT → 8 → RHCOS → 8 → divider.
+      Rect rowOf(String label) => tester.getRect(
+        find
+            .ancestor(
+              of: find.byKey(ValueKey('cve-row-label-$label')),
+              matching: find.byType(Row),
+            )
+            .first,
+      );
+      final family = rowOf('PRODUCT FAMILY');
+      final component = rowOf('COMPONENT');
+      expect(family.top, moreOrLessEquals(panel.top));
+      expect(component.top - family.bottom, moreOrLessEquals(16));
+      final rhcos = tester.getRect(find.byType(SwitchListTile));
+      expect(rhcos.top - component.bottom, moreOrLessEquals(8));
+      final dividerAfter = tester.getRect(find.byType(Divider).first);
+      expect(dividerAfter.top - panel.bottom, moreOrLessEquals(8));
+    });
+
+    testWidgets('the label column does not widen on expand', (tester) async {
+      setSurface(tester, 1280, heightDp: 900);
+      await tester.pumpWidget(host(CveScreen(repository: _repo())));
+      await tester.pumpAndSettle();
+      final sort = find.byKey(const ValueKey('cve-sort-published'));
+      final before = tester.getRect(sort).left;
+      await tester.tap(find.byKey(const ValueKey('cve-more-filters-toggle')));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(sort).left, before);
+    });
+
+    testWidgets('900dp, text scale 1.3, expanded: no overflow', (tester) async {
+      setSurface(tester, 900, heightDp: 900);
+      await tester.pumpWidget(
+        host(CveScreen(repository: _repo()), textScale: 1.3),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('cve-more-filters-toggle')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('cve-row-label-COMPONENT')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('family pills: upper-case name, no count, stored value '
+        'selected', (tester) async {
+      final repo = FakeCveRepository(
+        pageFor: (_) => [record('CVE-2026-1')],
+        families: const [CveFacet('OpenShift', 1234)],
+      );
+      setSurface(tester, 1280, heightDp: 900);
+      await tester.pumpWidget(host(CveScreen(repository: repo)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('cve-more-filters-toggle')));
+      await tester.pumpAndSettle();
+
+      final pill = find.widgetWithText(FilterPill, 'OPENSHIFT');
+      expect(pill, findsOneWidget);
+      expect(find.text('OpenShift'), findsNothing);
+      expect(find.textContaining('1234'), findsNothing);
+
+      await tester.tap(pill);
+      await tester.pumpAndSettle();
+      expect(repo.calls.last.filters.families, {'OpenShift'});
     });
 
     testWidgets('expanding More filters does not move the rows above', (
