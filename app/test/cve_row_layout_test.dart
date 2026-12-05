@@ -48,7 +48,8 @@ const _long =
 final _date = find.byKey(const ValueKey('cve-row-date'));
 final _title = find.byKey(const ValueKey('cve-row-title'));
 
-/// The desktop rows: 5- and 6-digit ids, each severity and none, CVSS
+/// The desktop rows: 5-, 6- and 7-digit ids (CVE-2017-1000117 is a real
+/// 7-digit id in the catalogue), each severity and none, CVSS
 /// present (1.0 to 10.0) and absent, short and long titles, fixed and
 /// unfixed, with and without a public date. May is the widest month in
 /// IBM Plex Sans.
@@ -75,6 +76,13 @@ final _desktopRows = [
     lastFix: DateTime.utc(2026, 7, 1),
   ),
   record('CVE-2024-99999', severity: 'low', cvss: 5.3, title: _long),
+  record(
+    'CVE-2017-1000117',
+    severity: 'important',
+    cvss: 8.8,
+    lastFix: DateTime.utc(2017, 8, 10),
+    title: 'git: arbitrary code execution via a crafted ssh:// URL',
+  ),
   record(
     'CVE-2026-100000',
     severity: null,

@@ -267,9 +267,10 @@ class CveRecordRow extends StatelessWidget {
   /// Gap between the desktop columns.
   static const double _columnGap = 12;
 
-  /// The widest real id form: a 6-digit sequence. IBM Plex Mono, so any
+  /// The widest real id form: a 7-digit sequence (CVE-2017-1000117 and
+  /// other older ids are in the catalogue). IBM Plex Mono, so any
   /// digits do.
-  static const String _widestId = 'CVE-0000-000000';
+  static const String _widestId = 'CVE-0000-0000000';
 
   static const String _widestCvss = 'CVSS 10.0';
 

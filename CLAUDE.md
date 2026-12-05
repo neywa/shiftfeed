@@ -314,10 +314,10 @@ Rows are [CveRecordRow](app/lib/widgets/cve_record_row.dart): `Card(margin: zero
 **Fixed widths come from layout:** `_FixedColumn` stacks invisible copies (`Visibility(maintainSize)`) of a column's widest content behind the visible one, the `_rowLabel` technique. Never use a TextPainter in build or a hardcoded number. What each column reserves:
 - **Severity:** all four `CveSeverity` labels. The visible `CveSeverityBadge(fill: true)` is `Positioned.fill` with its label centred, so every severity badge is the widest label's width.
 - **CVSS:** `CVSS 10.0`, filled the same way.
-- **Id (desktop):** `CVE-0000-000000`.
+- **Id (desktop):** `CVE-0000-0000000`, the 7-digit form. Older ids such as CVE-2017-1000117 have 7-digit sequences and are in the catalogue.
 - **Date (desktop):** the widest forms for the active sort, which are day 30 in **all twelve months** plus `No fix yet` under Fixed. Plex digits are tabular, but the widest month is May (83.8 vs Sep's 82.1 at 14/w600), so a single guessed month would clip.
 
-Severity and CVSS are fixed-width on mobile too. On desktop an empty cell (no severity, no CVSS, no date) still reserves its column, so nothing shifts between rows. At IBM Plex and text scale 1.0 the widths are id 111.0, severity 62.6, CVSS 65.7, and date 86.5 (Published / CVE ID) or 127.5 (Fixed). That leaves the title 835.2 / 794.2 on a 1280 window. `CveBadge(alignment:)` and `CveSeverityBadge(fill:)` default to off, so the detail view's badges keep their natural width.
+Severity and CVSS are fixed-width on mobile too. On desktop an empty cell (no severity, no CVSS, no date) still reserves its column, so nothing shifts between rows. At IBM Plex and text scale 1.0 the widths are id 118.4, severity 62.6, CVSS 65.7, and date 86.5 (Published / CVE ID) or 127.5 (Fixed). That leaves the title 827.8 / 786.8 on a 1280 window. `CveBadge(alignment:)` and `CveSeverityBadge(fill:)` default to off, so the detail view's badges keep their natural width.
 
 **Testing consequence:** the copies are real `Text`, so `find.text` finds them too. Find the row's parts by key: `cve-row-id`, `cve-row-title`, `cve-row-date` and `cve-row-col-{id,severity,cvss,date}`. They also mean `find.byType(CveBadge)` matches more than one widget per row. The copies are plain `CveBadge`s, so `find.byType(CveSeverityBadge)` still finds exactly one.
 
@@ -329,7 +329,7 @@ Severity and CVSS are fixed-width on mobile too. On desktop an empty cell (no se
 
 What the tests pin:
 - **`cve_row_layout_test.dart`, mobile:** the widest line 1 (6-digit id, CRITICAL, CVSS 10.0, `30 May 2026` / `Fixed 30 May 2026` / `No fix yet`) at 384dp, text scale 1.0 and 1.3. It checks the date renders at its full intrinsic width and the title stays on line 2.
-- **`cve_row_layout_test.dart`, desktop:** at 1280dp, 1.0 and 1.3, Published and Fixed, the severity, CVSS and title left edges and the date column's right edge are identical across varied rows (within 0.5dp), and every row is one line. It prints the column widths.
+- **`cve_row_layout_test.dart`, desktop:** at 1280dp, 1.0 and 1.3, Published and Fixed, the severity, CVSS and title left edges and the date column's right edge are identical across varied rows, 5- to 7-digit ids included (within 0.5dp), and every row is one line. It prints the column widths.
 - **`cve_record_row_test.dart`:** the fixed badge widths, the date style and the absence of RHCOS.
 
 The detail groups streams by family → product with a numeric version order (`groupStreams`: minors ascending, then the major-only "N.x (other versions)" row), since the repository's text order puts "4" before "4.22". `FilterPill` gained an optional `leading` widget for the fix-status dots; it must stay no taller than the line box, or the pill outgrows `heightOf`. Widget tests inject a fake through `CveScreen(repository:)`, and `test/cve_test_support.dart` holds it.
