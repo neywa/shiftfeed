@@ -247,12 +247,19 @@ void main() {
           find.widgetWithText(FilterPill, CveSeverity.values.first.label),
         );
         final fix = leftOf(fixPills);
-        final toggle = leftOf(
-          find.byKey(const ValueKey('cve-more-filters-toggle')),
-        );
         expect(severity, sort, reason: 'FILTER row');
         expect(fix, sort, reason: 'FIX STATUS row');
-        expect(toggle, sort, reason: 'MORE FILTERS toggle');
+
+        // MORE FILTERS sits at the FIX STATUS row's right end: on the
+        // controls' right edge (the list's 12dp hPad), on the pills' line.
+        final toggle = tester.getRect(
+          find.byKey(const ValueKey('cve-more-filters-toggle')),
+        );
+        expect((toggle.right - (1280 - 12)).abs(), lessThanOrEqualTo(1));
+        expect(
+          (toggle.center.dy - tester.getRect(fixPills.first).center.dy).abs(),
+          lessThanOrEqualTo(1),
+        );
 
         // FIX STATUS is a labelled row: its label sits on the pills' line.
         final label = tester.getRect(
@@ -272,6 +279,57 @@ void main() {
         expect(tester.takeException(), isNull);
       });
     }
+
+    testWidgets('900dp, text scale 1.3: the toggle stays on the FIX STATUS '
+        'row', (tester) async {
+      setSurface(tester, 900, heightDp: 900);
+      await tester.pumpWidget(
+        host(CveScreen(repository: _repo()), textScale: 1.3),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final firstFix = tester.getRect(
+        find
+            .descendant(
+              of: find.byKey(const ValueKey('cve-inline-filters')),
+              matching: find.byType(FilterPill),
+            )
+            .first,
+      );
+      final toggle = tester.getRect(
+        find.byKey(const ValueKey('cve-more-filters-toggle')),
+      );
+      expect(
+        (toggle.center.dy - firstFix.center.dy).abs(),
+        lessThanOrEqualTo(1),
+      );
+      expect((toggle.right - (900 - 12)).abs(), lessThanOrEqualTo(1));
+      expect(toggle.left, greaterThan(firstFix.right));
+    });
+
+    testWidgets('desktop 8dp rhythm below the FIX STATUS row', (tester) async {
+      setSurface(tester, 1280, heightDp: 900);
+      await tester.pumpWidget(host(CveScreen(repository: _repo())));
+      await tester.pumpAndSettle();
+      // The row's bottom is its tallest child; nothing sits on a line of
+      // its own below it any more.
+      final fixRow = find
+          .ancestor(
+            of: find.byKey(const ValueKey('cve-inline-filters')),
+            matching: find.byType(Row),
+          )
+          .first;
+      final rowBottom = tester.getRect(fixRow).bottom;
+      final divider = tester.getRect(find.byType(Divider).first);
+      expect(divider.top - rowBottom, moreOrLessEquals(8));
+
+      await tester.tap(find.byKey(const ValueKey('cve-more-filters-toggle')));
+      await tester.pumpAndSettle();
+      final panel = tester.getRect(
+        find.byKey(const ValueKey('cve-more-filters')),
+      );
+      expect(panel.top - tester.getRect(fixRow).bottom, moreOrLessEquals(16));
+    });
 
     testWidgets('expanding More filters does not move the rows above', (
       tester,
