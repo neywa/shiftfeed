@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 
 import '../models/cve_record.dart';
@@ -20,14 +18,6 @@ import '../widgets/toggle_button.dart';
 /// Navigation is the same on both sides: a tap pushes the detail route.
 const double kCveDesktopBreakpoint = 900;
 
-/// The widest the list (controls and rows) is drawn, in dp. On a wide
-/// window the rows would otherwise stretch to ~1900dp, which puts the
-/// title and the date at opposite ends of the screen and makes a row
-/// hard to read across. The scroll view itself stays full width: the cap
-/// is horizontal padding, so the scrollbar and pull-to-refresh sit at the
-/// window edge and the wheel scrolls anywhere in the window.
-const double kCveListMaxWidth = 1100;
-
 /// The widest the pushed detail page's content is drawn, in dp. Advisory
 /// and description text stretched across a 1920 window runs far past a
 /// readable line length. Phones are far narrower, so mobile is unaffected.
@@ -41,8 +31,7 @@ const double kCveDetailMaxWidth = 860;
 ///
 /// At every width it's a list, and a tap pushes the detail as a route.
 /// Below [kCveDesktopBreakpoint] the non-severity filters sit in a bottom
-/// sheet. At or above it they are inline, and the list is centred at no
-/// more than [kCveListMaxWidth].
+/// sheet. At or above it they are inline.
 class CveScreen extends StatefulWidget {
   /// Whether this screen is the visible tab. Inside the mobile
   /// `IndexedStack` the State is kept alive, so `initState` runs only once
@@ -376,13 +365,9 @@ class _CveScreenState extends State<CveScreen> {
   }
 
   /// Horizontal padding for the list's controls and rows, which share it
-  /// so they share a left edge. 16 on mobile; on desktop 12, growing to
-  /// centre the content once the window is wider than [kCveListMaxWidth]
-  /// plus that 12 each side.
-  static double _hPadFor(double width) {
-    if (width < kCveDesktopBreakpoint) return 16;
-    return math.max(12.0, (width - kCveListMaxWidth) / 2);
-  }
+  /// so they share a left edge: 16 on mobile, 12 on desktop.
+  static double _hPadFor(double width) =>
+      width < kCveDesktopBreakpoint ? 16 : 12;
 
   Widget _buildList({required bool desktop, required double hPad}) {
     final controls = SliverToBoxAdapter(
