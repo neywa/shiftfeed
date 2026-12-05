@@ -28,9 +28,10 @@ class FilterPill extends StatelessWidget {
   /// visual language as the content they filter. Was 20 — a true pill —
   /// which read as a different design system from the cards below it.
   ///
-  /// Note this is now the same radius as `ToggleButton`. The two are no
-  /// longer told apart by shape, only by size (the toggle is taller, with
-  /// 12px type) and by their SORT / FILTER row labels.
+  /// Also the radius of `ToggleButton`, which is now only the feed's
+  /// full-size desktop Latest / Top. On the CVE screen every control row,
+  /// sort included, is this pill; the SORT / FILTER / FIX STATUS labels
+  /// and the fill colours are what tell single-select from multi-select.
   static const double _radius = 6;
 
   static const TextStyle _labelStyle = TextStyle(

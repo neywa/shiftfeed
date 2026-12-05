@@ -7,6 +7,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shiftfeed/models/cve_record.dart';
+import 'package:shiftfeed/models/cve_severity.dart';
 import 'package:shiftfeed/repositories/cve_repository.dart';
 import 'package:shiftfeed/screens/cve_screen.dart';
 import 'package:shiftfeed/widgets/cve_detail_view.dart';
@@ -82,7 +83,7 @@ void main() {
       // The inline desktop controls are still there.
       expect(find.byKey(const ValueKey('cve-filters-button')), findsNothing);
       expect(find.byKey(const ValueKey('cve-inline-filters')), findsOneWidget);
-      expect(find.byType(CveFilterPanel), findsOneWidget);
+      expect(find.byType(CveFixStatusPills), findsOneWidget);
 
       await tester.tap(find.byType(CveRecordRow).first);
       await tester.pumpAndSettle();
@@ -192,7 +193,8 @@ void main() {
       await tester.pumpAndSettle();
 
       // Inline: sort, severity, fix status. Not: family, component, RHCOS.
-      expect(find.text('FIX STATUS'), findsOneWidget);
+      final fixLabel = find.byKey(const ValueKey('cve-row-label-FIX STATUS'));
+      expect(fixLabel, findsOneWidget);
       expect(find.text('PRODUCT FAMILY'), findsNothing);
       expect(find.byType(SwitchListTile), findsNothing);
       expect(find.text('MORE FILTERS'), findsOneWidget);
@@ -201,7 +203,16 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('PRODUCT FAMILY'), findsOneWidget);
       expect(find.byType(SwitchListTile), findsOneWidget);
-      expect(find.text('FIX STATUS'), findsOneWidget, reason: 'not twice');
+      // Not twice: the expanded panel has no FIX STATUS heading of its own.
+      // (find.text would also match the label slots' invisible copies.)
+      expect(fixLabel, findsOneWidget, reason: 'not twice');
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('cve-more-filters')),
+          matching: find.text('FIX STATUS'),
+        ),
+        findsNothing,
+      );
 
       // The toggle counts the filters behind it, like the mobile button.
       await tester.tap(find.text('OpenShift Container Platform  120'));
@@ -214,6 +225,65 @@ void main() {
       await tester.tap(find.text('FIXED').last);
       await tester.pumpAndSettle();
       expect(find.text('MORE FILTERS · 2'), findsOneWidget);
+    });
+
+    for (final scale in [1.0, 1.3]) {
+      testWidgets('every row starts on one axis at text scale $scale', (
+        tester,
+      ) async {
+        setSurface(tester, 1280, heightDp: 900);
+        await tester.pumpWidget(
+          host(CveScreen(repository: _repo()), textScale: scale),
+        );
+        await tester.pumpAndSettle();
+
+        double leftOf(Finder f) => tester.getRect(f.first).left;
+        final fixPills = find.descendant(
+          of: find.byKey(const ValueKey('cve-inline-filters')),
+          matching: find.byType(FilterPill),
+        );
+        final sort = leftOf(find.byKey(const ValueKey('cve-sort-published')));
+        final severity = leftOf(
+          find.widgetWithText(FilterPill, CveSeverity.values.first.label),
+        );
+        final fix = leftOf(fixPills);
+        final toggle = leftOf(
+          find.byKey(const ValueKey('cve-more-filters-toggle')),
+        );
+        expect(severity, sort, reason: 'FILTER row');
+        expect(fix, sort, reason: 'FIX STATUS row');
+        expect(toggle, sort, reason: 'MORE FILTERS toggle');
+
+        // FIX STATUS is a labelled row: its label sits on the pills' line.
+        final label = tester.getRect(
+          find.byKey(const ValueKey('cve-row-label-FIX STATUS')),
+        );
+        expect(
+          (label.center.dy - tester.getRect(fixPills.first).center.dy).abs(),
+          lessThanOrEqualTo(1),
+        );
+
+        await tester.tap(find.byKey(const ValueKey('cve-more-filters-toggle')));
+        await tester.pumpAndSettle();
+        final family = leftOf(
+          find.widgetWithText(FilterPill, 'OpenShift Container Platform  120'),
+        );
+        expect(family, sort, reason: 'expanded more-filters panel');
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('expanding More filters does not move the rows above', (
+      tester,
+    ) async {
+      setSurface(tester, 1280, heightDp: 900);
+      await tester.pumpWidget(host(CveScreen(repository: _repo())));
+      await tester.pumpAndSettle();
+      final toggle = find.byKey(const ValueKey('cve-more-filters-toggle'));
+      final before = tester.getRect(toggle);
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(tester.getRect(toggle), before);
     });
 
     testWidgets('expanded while loading: one pill-high placeholder', (

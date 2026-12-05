@@ -228,7 +228,7 @@ void main() {
           (tester) async {
         // The CVE fix-status pills carry a dot. A leading widget taller
         // than the line box would grow the pill past heightOf, which the
-        // dense ToggleButton and the app bar both pin to.
+        // CVE control rows and the app bar both pin to.
         await tester.pumpWidget(MaterialApp(
           theme: appTheme(),
           home: MediaQuery(

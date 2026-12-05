@@ -78,6 +78,54 @@ Set<T> _toggled<T>(Set<T> set, T value) {
   return next;
 }
 
+/// The fix-status pills, one per [CveFixStatus], with no heading. Used by
+/// [CveFilterPanel] (under its FIX STATUS heading, in the mobile sheet) and
+/// by the CVE screen's desktop FIX STATUS row, so the two can't drift.
+///
+/// Selected, a pill fills with the status's OWN colour
+/// ([CveFixStatus.selectedFillOf]; never the default red, which made
+/// "Fixed" read as an alarm), and the label and dot take [onAccent] of
+/// that fill, >= 4.5:1 in both themes. The dot keeps a ring so it still
+/// reads as a mark on the solid fill. Unselected, the dot is
+/// [CveFixStatus.colorOf], tuned for 3:1 against the surface.
+class CveFixStatusPills extends StatelessWidget {
+  final CveFilterSelection selection;
+  final ValueChanged<CveFilterSelection> onChanged;
+
+  const CveFixStatusPills({
+    super.key,
+    required this.selection,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [for (final s in CveFixStatus.values) _pill(context, s)],
+    );
+  }
+
+  Widget _pill(BuildContext context, CveFixStatus s) {
+    final sel = selection;
+    final selected = sel.fixStatuses.contains(s);
+    final fill = s.selectedFillOf(context);
+    final fg = onAccent(fill);
+    return FilterPill(
+      label: s.label.toUpperCase(),
+      selected: selected,
+      selectedColor: fill,
+      leading: CveDot(
+        selected ? fg : s.colorOf(context),
+        ring: selected ? fg : null,
+      ),
+      onTap: () =>
+          onChanged(sel.copyWith(fixStatuses: _toggled(sel.fixStatuses, s))),
+    );
+  }
+}
+
 /// Fix status, product family, component search and the RHCOS switch.
 ///
 /// Stateless about the selection: every change goes to [onChanged] and the
@@ -93,9 +141,10 @@ class CveFilterPanel extends StatefulWidget {
 
   final Future<List<CveFacet>> Function(String query) searchComponents;
 
-  /// Which sections to show. The mobile sheet shows both; the desktop
-  /// control block shows fix status always and the rest behind its
-  /// "More filters" toggle.
+  /// Which sections to show. The mobile sheet shows both, fix status as a
+  /// heading above its pills. The desktop control block shows only the
+  /// rest (`showFixStatus: false`), behind its "More filters" toggle: it
+  /// hosts [CveFixStatusPills] itself, in a labelled FIX STATUS row.
   final bool showFixStatus;
   final bool showRest;
 
@@ -187,39 +236,11 @@ class _CveFilterPanelState extends State<CveFilterPanel> {
       children: [
         if (widget.showFixStatus) ...[
           heading('FIX STATUS'),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [for (final s in CveFixStatus.values) _fixPill(s, sel)],
-          ),
+          CveFixStatusPills(selection: sel, onChanged: widget.onChanged),
         ],
         if (widget.showFixStatus && widget.showRest) const SizedBox(height: 16),
         if (widget.showRest) ..._buildRest(sel, heading),
       ],
-    );
-  }
-
-  /// A fix-status pill. Selected, it fills with the status's OWN colour
-  /// ([CveFixStatus.selectedFillOf]; never the default red, which made
-  /// "Fixed" read as an alarm), and the label and dot take [onAccent] of
-  /// that fill, >= 4.5:1 in both themes. The dot keeps a ring so it still
-  /// reads as a mark on the solid fill. Unselected, the dot is
-  /// [CveFixStatus.colorOf], tuned for 3:1 against the surface.
-  Widget _fixPill(CveFixStatus s, CveFilterSelection sel) {
-    final selected = sel.fixStatuses.contains(s);
-    final fill = s.selectedFillOf(context);
-    final fg = onAccent(fill);
-    return FilterPill(
-      label: s.label.toUpperCase(),
-      selected: selected,
-      selectedColor: fill,
-      leading: CveDot(
-        selected ? fg : s.colorOf(context),
-        ring: selected ? fg : null,
-      ),
-      onTap: () => widget.onChanged(
-        sel.copyWith(fixStatuses: _toggled(sel.fixStatuses, s)),
-      ),
     );
   }
 
