@@ -10,6 +10,7 @@ import 'package:timeago/timeago.dart' as timeago;
 import '../models/article.dart';
 import '../models/cve_record.dart';
 import '../models/ocp_version.dart';
+import '../models/scraper_health.dart';
 import '../repositories/article_repository.dart';
 import '../repositories/cve_repository.dart';
 import '../services/bookmark_service.dart';
@@ -45,8 +46,6 @@ const Color _kSecurityOrange = Color(0xFFFF6600);
 const String _kOcpVersionsSource = 'OCP Versions';
 
 
-enum _ScraperStatus { ok, delayed, issue, unknown }
-
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
@@ -71,8 +70,16 @@ class _HomeScreenState extends State<HomeScreen> {
   final CveRepository _cveRepository = CveRepository();
   List<String> _topTags = [];
   Map<String, bool> _bookmarkStates = {};
-  DateTime? _lastScrapedAt;
-  _ScraperStatus _scraperStatus = _ScraperStatus.unknown;
+  /// Last-known scrape run plus fetch throttling. Health is derived from
+  /// it at render time (see scraper_health.dart), never stored.
+  late final ScraperStatusPoller _statusPoller =
+      ScraperStatusPoller(fetch: _repository.fetchLastScrapedAt);
+  Timer? _statusTimer;
+  AppLifecycleListener? _lifecycle;
+
+  /// False while the app is paused / hidden (a background browser tab on
+  /// web). The status tick does nothing then.
+  bool _appActive = true;
   String? _selectedSource;
   String? _tagFilter;
   String _searchQuery = '';
@@ -121,6 +128,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _loadLatestCves();
     _loadTopTags();
     _loadScraperStatus();
+    _startStatusRefresh();
     _bootstrapEntitlement();
     _loadBookmarkStates();
     EntitlementService.instance.addListener(_onEntitlementChanged);
@@ -198,67 +206,54 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() => _topTags = tags);
   }
 
+  /// Throttled by [ScraperStatusPoller.refresh] (60 s), so pagination
+  /// calling this once per page costs at most one GitHub call a minute.
   Future<void> _loadScraperStatus() async {
-    final last = await _repository.fetchLastScrapedAt();
-    if (!mounted) return;
-    if (last == null) {
-      setState(() {
-        _lastScrapedAt = null;
-        _scraperStatus = _ScraperStatus.unknown;
-      });
-      return;
-    }
-    final age = DateTime.now().difference(last);
-    setState(() {
-      _lastScrapedAt = last;
-      if (age.inHours < 2) {
-        _scraperStatus = _ScraperStatus.ok;
-      } else if (age.inHours < 4) {
-        _scraperStatus = _ScraperStatus.delayed;
-      } else {
-        _scraperStatus = _ScraperStatus.issue;
-      }
-    });
+    final fetched = await _statusPoller.refresh();
+    if (fetched && mounted) setState(() {});
   }
 
-  Color get _scraperStatusColor {
+  /// Keeps the System Status card honest while the app stays open: a
+  /// one-minute tick re-renders it (so age and bucket advance) and refetches
+  /// every 10 min; returning to the app refetches right away.
+  void _startStatusRefresh() {
+    final initial = WidgetsBinding.instance.lifecycleState;
+    // Web can report null before the first lifecycle event.
+    _appActive = initial == null || initial == AppLifecycleState.resumed;
+    _lifecycle = AppLifecycleListener(onStateChange: _onLifecycleChange);
+    _statusTimer = Timer.periodic(kScraperStatusTick, (_) => _onStatusTick());
+  }
+
+  void _onLifecycleChange(AppLifecycleState state) {
+    final wasActive = _appActive;
+    _appActive = state == AppLifecycleState.resumed;
+    if (!mounted || wasActive || !_appActive) return;
+    setState(() {});
+    _loadScraperStatus();
+  }
+
+  void _onStatusTick() {
+    if (!mounted || !_appActive) return;
+    // The card only exists in the desktop shell; skip the work on mobile.
+    if (MediaQuery.sizeOf(context).width < _desktopBreakpoint) return;
+    setState(() {});
+    if (_statusPoller.refetchDue) _loadScraperStatus();
+  }
+
+  Color _scraperStatusColor(ScraperHealth health) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    switch (_scraperStatus) {
-      case _ScraperStatus.ok:
+    switch (health) {
+      case ScraperHealth.ok:
         return isDark
             ? const Color(0xFF00FF88)
             : const Color(0xFF007A3D);
-      case _ScraperStatus.delayed:
+      case ScraperHealth.delayed:
         return const Color(0xFFFFAA00);
-      case _ScraperStatus.issue:
+      case ScraperHealth.issue:
         return const Color(0xFFFF0000);
-      case _ScraperStatus.unknown:
+      case ScraperHealth.unknown:
         return const Color(0xFF888888);
     }
-  }
-
-  String get _scraperStatusLabel {
-    switch (_scraperStatus) {
-      case _ScraperStatus.ok:
-        return 'ALL SYSTEMS OPERATIONAL';
-      case _ScraperStatus.delayed:
-        return 'SCRAPER DELAYED';
-      case _ScraperStatus.issue:
-        return 'SCRAPER ISSUE';
-      case _ScraperStatus.unknown:
-        return 'STATUS UNKNOWN';
-    }
-  }
-
-  String get _scraperStatusDetail {
-    if (_lastScrapedAt == null) {
-      return 'Unable to determine last scrape time';
-    }
-    final age = DateTime.now().difference(_lastScrapedAt!);
-    if (age.inMinutes < 60) {
-      return 'Last scraped ${age.inMinutes}m ago · runs every 60 min';
-    }
-    return 'Last scraped ${age.inHours}h ago · runs every 60 min';
   }
 
   @override
@@ -267,6 +262,8 @@ class _HomeScreenState extends State<HomeScreen> {
     _scrollController.dispose();
     _searchController.dispose();
     _searchDebounce?.cancel();
+    _statusTimer?.cancel();
+    _lifecycle?.dispose();
     EntitlementService.instance.removeListener(_onEntitlementChanged);
     super.dispose();
   }
@@ -1959,6 +1956,11 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _systemStatusCard() {
+    // One `now` for dot, label and detail, so they can't disagree.
+    final now = DateTime.now();
+    final lastRun = _statusPoller.lastRun;
+    final health = scraperHealthFor(lastRun, now);
+    final statusColor = _scraperStatusColor(health);
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -1984,17 +1986,17 @@ class _HomeScreenState extends State<HomeScreen> {
                 width: 6,
                 height: 6,
                 decoration: BoxDecoration(
-                  color: _scraperStatusColor,
+                  color: statusColor,
                   shape: BoxShape.circle,
                 ),
               ),
               const SizedBox(width: 8),
               Text(
-                _scraperStatusLabel,
+                scraperHealthLabel(health),
                 style: TextStyle(
                   fontSize: 10,
                   letterSpacing: 1.5,
-                  color: _scraperStatusColor,
+                  color: statusColor,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -2002,7 +2004,7 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           const SizedBox(height: 8),
           Text(
-            _scraperStatusDetail,
+            scraperStatusDetail(lastRun, now),
             style: TextStyle(
               fontSize: 11,
               color: _textMuted,
