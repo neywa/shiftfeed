@@ -1,6 +1,7 @@
 // Layout selection: below 900dp the filters sit in a sheet, at or above it
 // they are inline. At every width a tap pushes the detail route. Pinned at
-// the phone's 384dp, a 1280dp desktop window, and the 1920dp width caps.
+// the phone's 384dp, a 1280dp desktop window, and 1920dp: the list spans
+// the full width there, the pushed detail is capped.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -111,33 +112,20 @@ void main() {
     expect(kCveDesktopBreakpoint, 900);
   });
 
-  group('readability caps', () {
-    testWidgets('1920dp: the list is capped and centred, controls aligned', (
-      tester,
-    ) async {
+  group('widths', () {
+    testWidgets('1920dp: the list spans the full width', (tester) async {
       setSurface(tester, 1920, heightDp: 1080);
       await tester.pumpWidget(host(CveScreen(repository: _repo())));
       await tester.pumpAndSettle();
       final row = tester.getRect(find.byType(CveRecordRow).first);
-      expect(row.width, lessThanOrEqualTo(kCveListMaxWidth));
-      expect((row.left - (1920 - row.right)).abs(), lessThanOrEqualTo(1));
+      expect(row.left, 12);
+      expect(row.width, 1920 - 2 * 12);
       // Controls and rows share one left edge: the controls' padding is
       // the rows' padding, so the label column starts where the card does.
       final label = tester.getRect(
         find.byKey(const ValueKey('cve-row-label-SORT')),
       );
       expect(label.left, row.left);
-      // The scroll view itself stays full width.
-      expect(tester.getRect(find.byType(CustomScrollView)).width, 1920);
-    });
-
-    testWidgets('1000dp: the cap is not engaged', (tester) async {
-      setSurface(tester, 1000);
-      await tester.pumpWidget(host(CveScreen(repository: _repo())));
-      await tester.pumpAndSettle();
-      final row = tester.getRect(find.byType(CveRecordRow).first);
-      expect(row.width, 1000 - 2 * 12);
-      expect(row.left, 12);
     });
 
     testWidgets('1920dp: the pushed detail is capped and centred', (
