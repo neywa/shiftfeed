@@ -59,6 +59,25 @@ void main() {
     expect(tile.value, isFalse);
   });
 
+  testWidgets('mobile sheet keeps the RHCOS tile and the taller field', (
+    tester,
+  ) async {
+    // The compact, pill-high rows are desktop only. On a phone a 28dp field
+    // is too small a touch target, and the tile keeps its explanation.
+    await _openSheet(tester);
+    expect(find.byType(SwitchListTile), findsOneWidget);
+    expect(find.text('Hide RHCOS-only'), findsOneWidget);
+    expect(
+      find.text('CVEs whose only exposure is the node OS'),
+      findsOneWidget,
+    );
+    final field = find.byType(TextField);
+    expect(
+      tester.getSize(field).height,
+      greaterThan(FilterPill.heightOf(tester.element(field))),
+    );
+  });
+
   testWidgets('closing with no change does not reload', (tester) async {
     final repo = await _openSheet(tester);
     await _closeWithDone(tester);

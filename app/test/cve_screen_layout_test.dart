@@ -211,7 +211,7 @@ void main() {
         const ValueKey('cve-row-label-PRODUCT FAMILY'),
       );
       expect(familyLabel, findsNothing);
-      expect(find.byType(SwitchListTile), findsNothing);
+      expect(find.byType(Switch), findsNothing);
       expect(find.text('MORE FILTERS'), findsOneWidget);
 
       await tester.tap(find.text('MORE FILTERS'));
@@ -221,7 +221,12 @@ void main() {
         find.byKey(const ValueKey('cve-row-label-COMPONENT')),
         findsOneWidget,
       );
-      expect(find.byType(SwitchListTile), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('cve-row-label-HIDE RHCOS-ONLY')),
+        findsOneWidget,
+      );
+      expect(find.byType(Switch), findsOneWidget);
+      expect(find.byType(SwitchListTile), findsNothing);
       // Not twice: the expanded panel has no FIX STATUS heading of its own.
       // (find.text would also match the label slots' invisible copies.)
       expect(fixLabel, findsOneWidget, reason: 'not twice');
@@ -244,7 +249,7 @@ void main() {
       // The toggle counts the filters behind it, like the mobile button.
       await tester.tap(find.text('OPENSHIFT CONTAINER PLATFORM'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byType(SwitchListTile));
+      await tester.tap(find.byType(Switch));
       await tester.pumpAndSettle();
       expect(find.text('MORE FILTERS · 2'), findsOneWidget);
 
@@ -348,6 +353,137 @@ void main() {
     }
 
     for (final scale in [1.0, 1.3]) {
+      testWidgets('compact rows: search field and RHCOS switch are pill '
+          'height at text scale $scale', (tester) async {
+        setSurface(tester, 1280, heightDp: 900);
+        await tester.pumpWidget(
+          host(CveScreen(repository: _repo()), textScale: scale),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('cve-more-filters-toggle')));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        final familyPill = find.widgetWithText(
+          FilterPill,
+          'OPENSHIFT CONTAINER PLATFORM',
+        );
+        expect(familyPill, findsOneWidget, reason: 'facets loaded');
+        final pillH = tester.getSize(familyPill).height;
+        final field = find.descendant(
+          of: find.byKey(const ValueKey('cve-more-filters')),
+          matching: find.byType(TextField),
+        );
+        final fieldH = tester.getSize(field).height;
+        expect(fieldH, pillH, reason: 'component field height');
+        // The decorated box too, not just the outer SizedBox: the border is
+        // painted at InputDecorator's own height.
+        expect(
+          tester
+              .getSize(
+                find.descendant(
+                  of: field,
+                  matching: find.byType(InputDecorator),
+                ),
+              )
+              .height,
+          pillH,
+          reason: 'InputDecorator height',
+        );
+
+        final labelKey = find.byKey(
+          const ValueKey('cve-row-label-HIDE RHCOS-ONLY'),
+        );
+        final label = tester.getRect(labelKey);
+        final sortLabel = tester.getRect(
+          find.byKey(const ValueKey('cve-row-label-SORT')),
+        );
+        expect((label.left - sortLabel.left).abs(), lessThanOrEqualTo(1));
+        expect(
+          tester.widget<Text>(labelKey).style?.fontSize,
+          FilterPill.fontSize,
+        );
+
+        final sw = tester.getRect(find.byType(Switch));
+        final sortPill = tester.getRect(
+          find.byKey(const ValueKey('cve-sort-published')),
+        );
+        expect((sw.left - sortPill.left).abs(), lessThanOrEqualTo(1));
+        expect((label.center.dy - sw.center.dy).abs(), lessThanOrEqualTo(1));
+
+        final row = find
+            .ancestor(of: labelKey, matching: find.byType(Row))
+            .first;
+        final rowH = tester.getSize(row).height;
+        expect(rowH, FilterPill.heightOf(tester.element(labelKey)));
+        expect(rowH, pillH);
+        // ignore: avoid_print
+        print(
+          'text scale $scale: field=${fieldH}dp pill=${pillH}dp '
+          'rhcos row=${rowH}dp switch=${sw.width}x${sw.height}dp',
+        );
+      });
+    }
+
+    testWidgets('RHCOS row: no subtitle; the switch reloads once', (
+      tester,
+    ) async {
+      final repo = _repo();
+      setSurface(tester, 1280, heightDp: 900);
+      await tester.pumpWidget(host(CveScreen(repository: repo)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('cve-more-filters-toggle')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('CVEs whose only exposure'), findsNothing);
+      expect(
+        tester
+            .widget<Tooltip>(
+              find.ancestor(
+                of: find.byType(Switch),
+                matching: find.byType(Tooltip),
+              ),
+            )
+            .message,
+        'Hide CVEs whose only exposure is the node OS (RHCOS)',
+      );
+
+      final before = repo.calls.length;
+      expect(repo.calls.last.filters.hideNodeOsOnly, isFalse);
+      await tester.tap(find.byType(Switch));
+      await tester.pumpAndSettle();
+      expect(repo.calls.length, before + 1, reason: 'one reload');
+      expect(repo.calls.last.filters.hideNodeOsOnly, isTrue);
+      expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+    });
+
+    testWidgets('RHCOS switch: announced once, by its own label', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      setSurface(tester, 1280, heightDp: 900);
+      await tester.pumpWidget(host(CveScreen(repository: _repo())));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('cve-more-filters-toggle')));
+      await tester.pumpAndSettle();
+      final node = tester.getSemantics(find.byType(Switch));
+      // ignore: avoid_print
+      print(
+        'RHCOS switch semantics: label="${node.label}" '
+        'tooltip="${node.tooltip}"',
+      );
+      expect(node.label, 'Hide RHCOS-only CVEs');
+      expect(
+        node.tooltip,
+        'Hide CVEs whose only exposure is the node OS (RHCOS)',
+      );
+      expect(find.bySemanticsLabel('Hide RHCOS-only CVEs'), findsOneWidget);
+      expect(find.bySemanticsLabel('HIDE RHCOS-ONLY'), findsNothing);
+      // The other row labels are still read.
+      expect(find.bySemanticsLabel('COMPONENT'), findsOneWidget);
+      handle.dispose();
+    });
+
+    for (final scale in [1.0, 1.3]) {
       testWidgets('SORT, severity, fix-status and family pills share one '
           'height at text scale $scale', (tester) async {
         setSurface(tester, 1280, heightDp: 900);
@@ -437,7 +573,7 @@ void main() {
       );
       expect(panel.top - tester.getRect(fixRow).bottom, moreOrLessEquals(16));
 
-      // PRODUCT FAMILY → 16 → COMPONENT → 8 → RHCOS → 8 → divider.
+      // PRODUCT FAMILY → 16 → COMPONENT → 8 → HIDE RHCOS-ONLY → 8 → divider.
       Rect rowOf(String label) => tester.getRect(
         find
             .ancestor(
@@ -450,8 +586,9 @@ void main() {
       final component = rowOf('COMPONENT');
       expect(family.top, moreOrLessEquals(panel.top));
       expect(component.top - family.bottom, moreOrLessEquals(16));
-      final rhcos = tester.getRect(find.byType(SwitchListTile));
+      final rhcos = rowOf('HIDE RHCOS-ONLY');
       expect(rhcos.top - component.bottom, moreOrLessEquals(8));
+      expect(rhcos.bottom, moreOrLessEquals(panel.bottom));
       final dividerAfter = tester.getRect(find.byType(Divider).first);
       expect(dividerAfter.top - panel.bottom, moreOrLessEquals(8));
     });
@@ -461,10 +598,35 @@ void main() {
       await tester.pumpWidget(host(CveScreen(repository: _repo())));
       await tester.pumpAndSettle();
       final sort = find.byKey(const ValueKey('cve-sort-published'));
+      final slot = find
+          .ancestor(
+            of: find.byKey(const ValueKey('cve-row-label-SORT')),
+            matching: find.byType(Stack),
+          )
+          .first;
       final before = tester.getRect(sort).left;
+      final slotBefore = tester.getSize(slot).width;
       await tester.tap(find.byKey(const ValueKey('cve-more-filters-toggle')));
       await tester.pumpAndSettle();
       expect(tester.getRect(sort).left, before);
+      expect(tester.getSize(slot).width, slotBefore);
+      // The column already holds all six labels, the widest included.
+      for (final label in [
+        'SORT',
+        'FILTER',
+        'FIX STATUS',
+        'PRODUCT FAMILY',
+        'COMPONENT',
+        'HIDE RHCOS-ONLY',
+      ]) {
+        expect(
+          slotBefore,
+          greaterThanOrEqualTo(
+            tester.getSize(find.byKey(ValueKey('cve-row-label-$label'))).width,
+          ),
+          reason: label,
+        );
+      }
     });
 
     testWidgets('900dp, text scale 1.3, expanded: no overflow', (tester) async {

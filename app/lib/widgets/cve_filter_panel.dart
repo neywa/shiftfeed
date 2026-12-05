@@ -128,9 +128,15 @@ class CveFixStatusPills extends StatelessWidget {
 }
 
 /// Lays out one [CveFilterPanel] section: [label] beside [child]. A null
-/// [label] means the section has no label of its own (the RHCOS switch) and
-/// sits on the pill axis, after a blank label slot.
-typedef CveSectionBuilder = Widget Function(String? label, Widget child);
+/// [label] means the section has no label of its own and sits on the pill
+/// axis, after a blank label slot.
+///
+/// [announceLabel] false keeps the visible label out of the semantics tree,
+/// for a control that carries its own Semantics label (the RHCOS switch):
+/// otherwise a screen reader reads the row's label and then the control's.
+/// Implementations default it to true.
+typedef CveSectionBuilder =
+    Widget Function(String? label, Widget child, {bool announceLabel});
 
 /// Reports its child's vertical centre as its alphabetic baseline.
 ///
@@ -192,11 +198,16 @@ class CveFilterPanel extends StatefulWidget {
 
   /// How the rest's sections are laid out. Null (the mobile sheet): a
   /// 9px heading above each section. The desktop control block passes a
-  /// builder that puts PRODUCT FAMILY and COMPONENT in its shared label
-  /// column, as labelled rows like SORT / FILTER / FIX STATUS, and the
-  /// RHCOS switch (null label) on the pill axis. The sections' first-line
-  /// controls are wrapped in [CveRowAnchor] so such a row can centre its
-  /// label on them.
+  /// builder that puts PRODUCT FAMILY, COMPONENT and HIDE RHCOS-ONLY in its
+  /// shared label column, as labelled rows like SORT / FILTER / FIX STATUS.
+  /// The sections' first-line controls are wrapped in [CveRowAnchor] so
+  /// such a row can centre its label on them.
+  ///
+  /// With a builder, the rows are also compact: the component search field
+  /// and the RHCOS switch are exactly [FilterPill.heightOf] tall, and the
+  /// switch drops the tile's title and subtitle (its label is the row's,
+  /// the explanation a Tooltip). Without one (the mobile sheet) the field
+  /// keeps its 40-48dp touch target and the switch stays a two-line tile.
   final CveSectionBuilder? sectionBuilder;
 
   /// How long typing must pause before a component search is sent.
@@ -300,8 +311,24 @@ class _CveFilterPanelState extends State<CveFilterPanel> {
     CveFilterSelection sel,
     Widget Function(String) heading,
   ) {
+    final section = widget.sectionBuilder;
     final families = _buildFamilies(sel);
-    final component = _buildComponentSearch(sel);
+    final component = _buildComponentSearch(sel, compact: section != null);
+    if (section != null) {
+      return [
+        section('PRODUCT FAMILY', families),
+        const SizedBox(height: 16),
+        section('COMPONENT', component),
+        const SizedBox(height: 8),
+        // The switch carries its own Semantics label, so the visible row
+        // label stays out of the tree: read once, not twice.
+        section(
+          'HIDE RHCOS-ONLY',
+          _buildRhcosSwitch(sel),
+          announceLabel: false,
+        ),
+      ];
+    }
     final rhcos = SwitchListTile.adaptive(
       contentPadding: EdgeInsets.zero,
       dense: true,
@@ -317,16 +344,6 @@ class _CveFilterPanelState extends State<CveFilterPanel> {
       activeTrackColor: kRed,
       onChanged: (v) => widget.onChanged(sel.copyWith(hideNodeOsOnly: v)),
     );
-    final section = widget.sectionBuilder;
-    if (section != null) {
-      return [
-        section('PRODUCT FAMILY', families),
-        const SizedBox(height: 16),
-        section('COMPONENT', component),
-        const SizedBox(height: 8),
-        section(null, rhcos),
-      ];
-    }
     return [
       heading('PRODUCT FAMILY'),
       families,
@@ -390,7 +407,91 @@ class _CveFilterPanelState extends State<CveFilterPanel> {
     );
   }
 
-  Widget _buildComponentSearch(CveFilterSelection sel) {
+  /// Desktop's one-line RHCOS switch, for the HIDE RHCOS-ONLY row. The box
+  /// is exactly [FilterPill.heightOf], measured in its own context (as the
+  /// row labels are), and a switch taller than that is scaled down to it,
+  /// so the row is pill height like every other. The tile's subtitle lives
+  /// on as a Tooltip; the Semantics label stands in for the row label,
+  /// which the row keeps out of the tree.
+  Widget _buildRhcosSwitch(CveFilterSelection sel) {
+    return CveRowAnchor(
+      // One merged node: the label, the toggled state and the Tooltip's
+      // explanation, so a screen reader gets all three on the switch.
+      child: MergeSemantics(
+        child: Tooltip(
+          message: 'Hide CVEs whose only exposure is the node OS (RHCOS)',
+          child: Semantics(
+            label: 'Hide RHCOS-only CVEs',
+            child: Builder(
+              builder: (context) => SizedBox(
+                height: FilterPill.heightOf(context),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Switch.adaptive(
+                    value: sel.hideNodeOsOnly,
+                    activeTrackColor: kRed,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    onChanged: (v) =>
+                        widget.onChanged(sel.copyWith(hideNodeOsOnly: v)),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// The search field itself. A non-null [compactHeight] (desktop's
+  /// [FilterPill.heightOf]) boxes it at exactly that height.
+  ///
+  /// The SizedBox alone isn't enough: unless it expands, InputDecorator
+  /// sizes its container to its content, so the box would be pill-high but
+  /// the border painted at the content's shorter height. Zero vertical
+  /// padding plus a prefix icon box of [compactHeight] makes the content,
+  /// and so the decorated field, exactly that tall, and centred text puts
+  /// the text, hint and cursor on the icon's line at any text scale.
+  Widget _searchField({double? compactHeight}) {
+    final muted = textMutedOf(context);
+    final h = compactHeight;
+    OutlineInputBorder outline(Color color) => OutlineInputBorder(
+      borderRadius: BorderRadius.circular(6),
+      borderSide: BorderSide(color: color),
+    );
+    final field = TextField(
+      controller: _search,
+      onChanged: _onQueryChanged,
+      style: TextStyle(color: textPrimaryOf(context), fontSize: 13),
+      textAlignVertical: h == null ? null : TextAlignVertical.center,
+      decoration: InputDecoration(
+        isDense: true,
+        contentPadding: h == null ? null : EdgeInsets.zero,
+        hintText: 'Search components, e.g. kube-apiserver',
+        hintStyle: TextStyle(color: muted, fontSize: 13),
+        prefixIcon: Icon(Icons.search, size: 18, color: muted),
+        prefixIconConstraints: h == null
+            ? null
+            : BoxConstraints.tightFor(width: h, height: h),
+        filled: true,
+        fillColor: surface2Of(context),
+        border: outline(borderOf(context)),
+        enabledBorder: outline(borderOf(context)),
+        focusedBorder: outline(kRed),
+      ),
+    );
+    if (h == null) return field;
+    return SizedBox(height: h, child: field);
+  }
+
+  /// The component search. [compact] (desktop) makes the field exactly
+  /// [FilterPill.heightOf] tall; the mobile sheet keeps its taller field,
+  /// a touch target a 28dp box would be too small for.
+  Widget _buildComponentSearch(
+    CveFilterSelection sel, {
+    required bool compact,
+  }) {
     final muted = textMutedOf(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -430,31 +531,12 @@ class _CveFilterPanelState extends State<CveFilterPanel> {
           const SizedBox(height: 8),
         ],
         CveRowAnchor(
-          child: TextField(
-            controller: _search,
-            onChanged: _onQueryChanged,
-            style: TextStyle(color: textPrimaryOf(context), fontSize: 13),
-            decoration: InputDecoration(
-              isDense: true,
-              hintText: 'Search components, e.g. kube-apiserver',
-              hintStyle: TextStyle(color: muted, fontSize: 13),
-              prefixIcon: Icon(Icons.search, size: 18, color: muted),
-              filled: true,
-              fillColor: surface2Of(context),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(6),
-                borderSide: BorderSide(color: borderOf(context)),
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(6),
-                borderSide: BorderSide(color: borderOf(context)),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(6),
-                borderSide: const BorderSide(color: kRed),
-              ),
-            ),
-          ),
+          child: compact
+              ? Builder(
+                  builder: (context) =>
+                      _searchField(compactHeight: FilterPill.heightOf(context)),
+                )
+              : _searchField(),
         ),
         for (final s in _suggestions)
           ListTile(
