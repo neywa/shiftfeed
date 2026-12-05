@@ -25,6 +25,8 @@ CveRecord record(
   bool nodeOsOnly = false,
   DateTime? published,
   DateTime? lastFix,
+  // Opt-out for a record with no public_date; [published] is ignored.
+  bool noPublicDate = false,
 }) => CveRecord(
   cveId: id,
   cveYear: int.parse(id.split('-')[1]),
@@ -37,7 +39,7 @@ CveRecord record(
   families: families,
   components: components,
   nodeOsOnly: nodeOsOnly,
-  publicDate: published ?? DateTime.utc(2026, 11, 20),
+  publicDate: noPublicDate ? null : (published ?? DateTime.utc(2026, 11, 20)),
   lastFixDate: lastFix,
 );
 
