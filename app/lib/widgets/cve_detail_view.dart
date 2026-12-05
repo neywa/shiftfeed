@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -128,16 +130,21 @@ Future<void> _open(String url) async {
 
 /// The CVE detail: header, affected products grouped by family, and links.
 ///
-/// The same widget is a pushed route's body on mobile and the right pane
-/// of the master-detail layout on desktop.
+/// The body of the detail route the CVE screen pushes, at every width.
 class CveDetailView extends StatefulWidget {
   final String cveId;
   final CveRepository repository;
+
+  /// Caps the content's width, centred, while the scroll view stays full
+  /// width (so the scrollbar sits at the window edge). Null means no cap.
+  /// Below the cap plus 16dp each side the padding is the usual 16dp.
+  final double? maxContentWidth;
 
   const CveDetailView({
     super.key,
     required this.cveId,
     required this.repository,
+    this.maxContentWidth,
   });
 
   @override
@@ -206,8 +213,21 @@ class _CveDetailViewState extends State<CveDetailView> {
         ),
       );
     }
+    return LayoutBuilder(
+      builder: (context, constraints) =>
+          _buildLoaded(context, d, _hPadFor(constraints.maxWidth)),
+    );
+  }
+
+  double _hPadFor(double width) {
+    final cap = widget.maxContentWidth;
+    if (cap == null || !width.isFinite) return 16;
+    return math.max(16.0, (width - cap) / 2);
+  }
+
+  Widget _buildLoaded(BuildContext context, CveDetail d, double hPad) {
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+      padding: EdgeInsets.fromLTRB(hPad, 16, hPad, 32),
       children: [
         _Header(record: d.record),
         const SizedBox(height: 24),

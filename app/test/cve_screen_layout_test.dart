@@ -1,5 +1,6 @@
-// Layout selection: list + pushed detail below 900dp, master-detail at or
-// above it. Pinned at the phone's 384dp and a 1280dp desktop window.
+// Layout selection: below 900dp the filters sit in a sheet, at or above it
+// they are inline. At every width a tap pushes the detail route. Pinned at
+// the phone's 384dp, a 1280dp desktop window, and the 1920dp width caps.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -64,7 +65,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('1280dp: master-detail; a tap fills the pane, no route', (
+    testWidgets('1280dp: full-width list; a tap pushes the detail route', (
       tester,
     ) async {
       final pushes = _PushCounter();
@@ -75,28 +76,22 @@ void main() {
       await tester.pumpAndSettle();
       final before = pushes.pushes;
 
-      expect(find.text('Select a CVE'), findsOneWidget);
+      expect(find.byType(CveDetailView), findsNothing);
+      expect(find.text('Select a CVE'), findsNothing);
+      // The inline desktop controls are still there.
       expect(find.byKey(const ValueKey('cve-filters-button')), findsNothing);
+      expect(find.byKey(const ValueKey('cve-inline-filters')), findsOneWidget);
       expect(find.byType(CveFilterPanel), findsOneWidget);
 
       await tester.tap(find.byType(CveRecordRow).first);
       await tester.pumpAndSettle();
-      expect(pushes.pushes, before, reason: 'desktop must not push a route');
-      expect(find.text('Select a CVE'), findsNothing);
+      expect(pushes.pushes, before + 1);
       expect(find.byType(CveDetailView), findsOneWidget);
-
-      // The selected row is highlighted.
-      final rows = tester.widgetList<CveRecordRow>(find.byType(CveRecordRow));
-      expect(rows.map((r) => r.selected), [true, false]);
-
-      // Selecting another row swaps the pane in place.
-      await tester.tap(find.byType(CveRecordRow).last);
-      await tester.pumpAndSettle();
       expect(
         tester.widget<CveDetailView>(find.byType(CveDetailView)).cveId,
-        'CVE-2026-2',
+        'CVE-2026-1',
       );
-      expect(pushes.pushes, before);
+      expect(find.text('Select a CVE'), findsNothing);
       expect(tester.takeException(), isNull);
     });
   }
@@ -105,13 +100,77 @@ void main() {
     setSurface(tester, 899);
     await tester.pumpWidget(host(CveScreen(repository: _repo())));
     await tester.pumpAndSettle();
-    expect(find.text('Select a CVE'), findsNothing);
+    expect(find.byKey(const ValueKey('cve-filters-button')), findsOneWidget);
+    expect(find.byKey(const ValueKey('cve-inline-filters')), findsNothing);
 
     setSurface(tester, 900);
     await tester.pumpWidget(host(CveScreen(repository: _repo())));
     await tester.pumpAndSettle();
-    expect(find.text('Select a CVE'), findsOneWidget);
+    expect(find.byKey(const ValueKey('cve-filters-button')), findsNothing);
+    expect(find.byKey(const ValueKey('cve-inline-filters')), findsOneWidget);
     expect(kCveDesktopBreakpoint, 900);
+  });
+
+  group('readability caps', () {
+    testWidgets('1920dp: the list is capped and centred, controls aligned', (
+      tester,
+    ) async {
+      setSurface(tester, 1920, heightDp: 1080);
+      await tester.pumpWidget(host(CveScreen(repository: _repo())));
+      await tester.pumpAndSettle();
+      final row = tester.getRect(find.byType(CveRecordRow).first);
+      expect(row.width, lessThanOrEqualTo(kCveListMaxWidth));
+      expect((row.left - (1920 - row.right)).abs(), lessThanOrEqualTo(1));
+      // Controls and rows share one left edge: the controls' padding is
+      // the rows' padding, so the label column starts where the card does.
+      final label = tester.getRect(
+        find.byKey(const ValueKey('cve-row-label-SORT')),
+      );
+      expect(label.left, row.left);
+      // The scroll view itself stays full width.
+      expect(tester.getRect(find.byType(CustomScrollView)).width, 1920);
+    });
+
+    testWidgets('1000dp: the cap is not engaged', (tester) async {
+      setSurface(tester, 1000);
+      await tester.pumpWidget(host(CveScreen(repository: _repo())));
+      await tester.pumpAndSettle();
+      final row = tester.getRect(find.byType(CveRecordRow).first);
+      expect(row.width, 1000 - 2 * 12);
+      expect(row.left, 12);
+    });
+
+    testWidgets('1920dp: the pushed detail is capped and centred', (
+      tester,
+    ) async {
+      setSurface(tester, 1920, heightDp: 1080);
+      await tester.pumpWidget(host(CveScreen(repository: _repo())));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(CveRecordRow).first);
+      await tester.pumpAndSettle();
+      // The header is a direct ListView child, so it spans the content
+      // width.
+      final header = tester.getRect(
+        find.byWidgetPredicate((w) => w.runtimeType.toString() == '_Header'),
+      );
+      expect(header.width, lessThanOrEqualTo(kCveDetailMaxWidth));
+      expect((header.left - (1920 - header.right)).abs(), lessThanOrEqualTo(1));
+      expect(tester.getRect(find.byType(ListView)).width, 1920);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('384dp: the detail keeps its 16dp padding', (tester) async {
+      setSurface(tester, 384);
+      await tester.pumpWidget(host(CveScreen(repository: _repo())));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(CveRecordRow).first);
+      await tester.pumpAndSettle();
+      final header = tester.getRect(
+        find.byWidgetPredicate((w) => w.runtimeType.toString() == '_Header'),
+      );
+      expect(header.left, 16);
+      expect(header.width, 384 - 32);
+    });
   });
 
   group('desktop filters', () {

@@ -2118,8 +2118,9 @@ class _ToggleBtn extends StatelessWidget {
 /// [CveRepository.fetchLatestCveRecords].
 ///
 /// The header (and VIEW ALL) calls [onViewAll], which opens the CVE screen.
-/// A row opens the same screen with that CVE pre-selected
-/// ([CveScreen.initialCveId]). Renders nothing when [records] is empty.
+/// A row opens the same screen, which pushes that CVE's detail route once
+/// after the first frame ([CveScreen.initialCveId]), so back lands on the
+/// CVE list. Renders nothing when [records] is empty.
 ///
 /// Its own widget, not a HomeScreen method, so it can be tested without
 /// HomeScreen's Supabase-backed state.

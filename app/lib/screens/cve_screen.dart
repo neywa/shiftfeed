@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../models/cve_record.dart';
@@ -13,9 +15,23 @@ import '../widgets/main_app_bar.dart';
 import '../widgets/offline_banner.dart';
 import '../widgets/toggle_button.dart';
 
-/// Width at which the screen switches to master-detail. Mirrors
-/// `_desktopBreakpoint` in home_screen.dart.
+/// Width at which the controls switch from the bottom-sheet layout to the
+/// inline desktop one. Mirrors `_desktopBreakpoint` in home_screen.dart.
+/// Navigation is the same on both sides: a tap pushes the detail route.
 const double kCveDesktopBreakpoint = 900;
+
+/// The widest the list (controls and rows) is drawn, in dp. On a wide
+/// window the rows would otherwise stretch to ~1900dp, which puts the
+/// title and the date at opposite ends of the screen and makes a row
+/// hard to read across. The scroll view itself stays full width: the cap
+/// is horizontal padding, so the scrollbar and pull-to-refresh sit at the
+/// window edge and the wheel scrolls anywhere in the window.
+const double kCveListMaxWidth = 1100;
+
+/// The widest the pushed detail page's content is drawn, in dp. Advisory
+/// and description text stretched across a 1920 window runs far past a
+/// readable line length. Phones are far narrower, so mobile is unaffected.
+const double kCveDetailMaxWidth = 860;
 
 /// The CVE catalogue: `cve_records` from the phase9 VEX tables, with
 /// server-side sorting and filtering through [CveRepository].
@@ -23,9 +39,10 @@ const double kCveDesktopBreakpoint = 900;
 /// Free for everyone; there is no Pro gate on viewing. See the seam
 /// marked "PRO SEAM" in [_CveScreenState._buildAppBarActions].
 ///
-/// Below [kCveDesktopBreakpoint] it's a list, the non-severity filters sit
-/// in a bottom sheet, and a tap pushes the detail as a route. At or above
-/// it, the filters are inline and the detail is a right-hand pane.
+/// At every width it's a list, and a tap pushes the detail as a route.
+/// Below [kCveDesktopBreakpoint] the non-severity filters sit in a bottom
+/// sheet. At or above it they are inline, and the list is centred at no
+/// more than [kCveListMaxWidth].
 class CveScreen extends StatefulWidget {
   /// Whether this screen is the visible tab. Inside the mobile
   /// `IndexedStack` the State is kept alive, so `initState` runs only once
@@ -45,10 +62,9 @@ class CveScreen extends StatefulWidget {
   final CveRepository? repository;
 
   /// A CVE to open on arrival: the desktop sidebar's LATEST CVES rows pass
-  /// their id. At desktop width it is pre-selected in the detail pane; below
-  /// [kCveDesktopBreakpoint] its detail route is pushed once after the first
-  /// frame. It need not be on the first page of the list: the detail view
-  /// fetches by id.
+  /// their id. Its detail route is pushed once after the first frame, at
+  /// every width, so back lands on the list. It need not be on the first
+  /// page of the list: the detail view fetches by id.
   final String? initialCveId;
 
   const CveScreen({
@@ -84,9 +100,6 @@ class _CveScreenState extends State<CveScreen> {
   Set<CveSeverity> _severities = {};
   CveFilterSelection _selection = const CveFilterSelection();
 
-  /// The CVE shown in the desktop detail pane.
-  String? _selectedId;
-
   List<CveFacet>? _familyFacets;
   bool _familyFacetsFailed = false;
   bool _familyFacetsRequested = false;
@@ -95,14 +108,13 @@ class _CveScreenState extends State<CveScreen> {
   /// collapsed again on the next launch.
   bool _moreFiltersExpanded = false;
 
-  /// True until a narrow layout has pushed [CveScreen.initialCveId]'s
-  /// detail route, so it is pushed at most once.
+  /// True until [CveScreen.initialCveId]'s detail route has been pushed, so
+  /// it is pushed at most once (a resize rebuilds the LayoutBuilder).
   bool _initialRoutePending = false;
 
   @override
   void initState() {
     super.initState();
-    _selectedId = widget.initialCveId;
     _initialRoutePending = widget.initialCveId != null;
     _scrollController.addListener(_onScroll);
     _load();
@@ -283,14 +295,6 @@ class _CveScreenState extends State<CveScreen> {
     _applySelection(result);
   }
 
-  void _openDetail(CveRecord r, {required bool desktop}) {
-    if (desktop) {
-      setState(() => _selectedId = r.cveId);
-      return;
-    }
-    _pushDetail(r.cveId);
-  }
-
   void _pushDetail(String cveId) {
     Navigator.push(
       context,
@@ -305,7 +309,11 @@ class _CveScreenState extends State<CveScreen> {
               child: Container(height: 1, color: kRed),
             ),
           ),
-          body: CveDetailView(cveId: cveId, repository: _repository),
+          body: CveDetailView(
+            cveId: cveId,
+            repository: _repository,
+            maxContentWidth: kCveDetailMaxWidth,
+          ),
         ),
       ),
     );
@@ -339,36 +347,17 @@ class _CveScreenState extends State<CveScreen> {
           Expanded(
             child: LayoutBuilder(
               builder: (context, constraints) {
-                final desktop = constraints.maxWidth >= kCveDesktopBreakpoint;
-                if (!desktop) {
-                  final initial = widget.initialCveId;
-                  if (_initialRoutePending && initial != null) {
-                    _initialRoutePending = false;
-                    WidgetsBinding.instance.addPostFrameCallback((_) {
-                      if (mounted) _pushDetail(initial);
-                    });
-                  }
-                  return _buildList(desktop: false);
+                final width = constraints.maxWidth;
+                final desktop = width >= kCveDesktopBreakpoint;
+                final initial = widget.initialCveId;
+                if (_initialRoutePending && initial != null) {
+                  _initialRoutePending = false;
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (mounted) _pushDetail(initial);
+                  });
                 }
-                // Desktop shows it in the pane already; don't push it later
-                // if the window is narrowed.
-                _initialRoutePending = false;
-                _ensureFamilyFacets();
-                final listWidth = (constraints.maxWidth * 0.4).clamp(
-                  380.0,
-                  520.0,
-                );
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    SizedBox(
-                      width: listWidth,
-                      child: _buildList(desktop: true),
-                    ),
-                    VerticalDivider(width: 1, color: borderOf(context)),
-                    Expanded(child: _buildDetailPane()),
-                  ],
-                );
+                if (desktop) _ensureFamilyFacets();
+                return _buildList(desktop: desktop, hPad: _hPadFor(width));
               },
             ),
           ),
@@ -386,22 +375,18 @@ class _CveScreenState extends State<CveScreen> {
     return const [];
   }
 
-  Widget _buildDetailPane() {
-    final id = _selectedId;
-    if (id == null) {
-      return Center(
-        child: Text(
-          'Select a CVE',
-          style: TextStyle(color: textMutedOf(context)),
-        ),
-      );
-    }
-    return CveDetailView(key: ValueKey(id), cveId: id, repository: _repository);
+  /// Horizontal padding for the list's controls and rows, which share it
+  /// so they share a left edge. 16 on mobile; on desktop 12, growing to
+  /// centre the content once the window is wider than [kCveListMaxWidth]
+  /// plus that 12 each side.
+  static double _hPadFor(double width) {
+    if (width < kCveDesktopBreakpoint) return 16;
+    return math.max(12.0, (width - kCveListMaxWidth) / 2);
   }
 
-  Widget _buildList({required bool desktop}) {
+  Widget _buildList({required bool desktop, required double hPad}) {
     final controls = SliverToBoxAdapter(
-      child: _buildControls(desktop: desktop),
+      child: _buildControls(desktop: desktop, hPad: hPad),
     );
 
     if (_loadFailed && _records.isEmpty) {
@@ -419,8 +404,6 @@ class _CveScreenState extends State<CveScreen> {
         ],
       );
     }
-
-    final hPad = desktop ? 12.0 : 16.0;
 
     return RefreshIndicator(
       onRefresh: _load,
@@ -451,8 +434,7 @@ class _CveScreenState extends State<CveScreen> {
                   return CveRecordRow(
                     record: r,
                     sort: _sort,
-                    selected: desktop && r.cveId == _selectedId,
-                    onTap: () => _openDetail(r, desktop: desktop),
+                    onTap: () => _pushDetail(r.cveId),
                   );
                 },
               ),
@@ -531,7 +513,7 @@ class _CveScreenState extends State<CveScreen> {
   /// Gap between a row's label and its controls.
   static const double _labelGap = 10;
 
-  Widget _buildControls({required bool desktop}) {
+  Widget _buildControls({required bool desktop, required double hPad}) {
     // textSecondary, not textMuted: muted is #555555, which against the
     // #0D0D0D dark background is 2.61:1. Secondary clears 5:1.
     final labelStyle = TextStyle(
@@ -540,7 +522,6 @@ class _CveScreenState extends State<CveScreen> {
       letterSpacing: 1.5,
       fontWeight: FontWeight.w700,
     );
-    final hPad = desktop ? 12.0 : 16.0;
     final count = _selection.activeCount;
 
     return Padding(
