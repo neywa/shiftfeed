@@ -109,12 +109,13 @@ void main() {
     tester,
   ) async {
     final repo = FakeCveRepository(
-      pageFor: (c) => c.offset == 0 ? _page(1, 50) : _page(51, 50),
+      // A short page 2 means there is no page 3, whatever the row height.
+      pageFor: (c) => c.offset == 0 ? _page(1, 50) : _page(51, 10),
     );
     await _pump(tester, CveScreen(repository: repo));
     await tester.drag(find.byType(CustomScrollView), const Offset(0, -20000));
     await tester.pumpAndSettle();
-    expect(repo.calls.last.offset, 50);
+    expect(repo.calls.map((c) => c.offset), [0, 50]);
 
     // Scroll back to the controls and change a filter.
     await tester.drag(find.byType(CustomScrollView), const Offset(0, 40000));
