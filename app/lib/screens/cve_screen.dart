@@ -492,7 +492,7 @@ class _CveScreenState extends State<CveScreen> {
   /// The 8dp rhythm governing the whole control block: red rule → SORT
   /// row → FILTER row → (desktop: FIX STATUS row, with the MORE FILTERS
   /// toggle at its right end; expanded: → 2 × [_gap] → PRODUCT FAMILY row
-  /// → 2 × [_gap] → COMPONENT row → [_gap] → RHCOS switch) → [_gap] → grey
+  /// → 2 × [_gap] → COMPONENT row → [_gap] → HIDE RHCOS-ONLY row) → [_gap] → grey
   /// divider → first CVE card. One constant so the gaps can't drift apart.
   /// (The two gaps inside the panel are [CveFilterPanel]'s own 16 / 8,
   /// shared with the mobile sheet.)
@@ -608,9 +608,8 @@ class _CveScreenState extends State<CveScreen> {
             // the list pushed it down.
             if (_moreFiltersExpanded) ...[
               const SizedBox(height: _gap * 2),
-              // PRODUCT FAMILY and COMPONENT are labelled rows in the shared
-              // label column; the RHCOS switch (null label) sits on the
-              // pill axis.
+              // PRODUCT FAMILY, COMPONENT and HIDE RHCOS-ONLY are labelled
+              // rows in the shared label column, each pill height.
               CveFilterPanel(
                 key: const ValueKey('cve-more-filters'),
                 selection: _selection,
@@ -619,8 +618,14 @@ class _CveScreenState extends State<CveScreen> {
                 familyFacetsFailed: _familyFacetsFailed,
                 searchComponents: _repository.searchComponentFacets,
                 showFixStatus: false,
-                sectionBuilder: (label, child) =>
-                    _labelledRow(label, child, labelStyle, labels),
+                sectionBuilder: (label, child, {announceLabel = true}) =>
+                    _labelledRow(
+                      label,
+                      child,
+                      labelStyle,
+                      labels,
+                      announceLabel: announceLabel,
+                    ),
               ),
             ],
           ],
@@ -651,7 +656,7 @@ class _CveScreenState extends State<CveScreen> {
   /// the widest label of the set in use; mobile has no FIX STATUS row, so
   /// its column is sized by SORT / FILTER alone.
   ///
-  /// Desktop holds all five labels ALWAYS, the two MORE FILTERS rows
+  /// Desktop holds all six labels ALWAYS, the three MORE FILTERS rows
   /// included, collapsed or not: if the column only widened on expand,
   /// every pill row above would shift right when the panel opens.
   static const _desktopRowLabels = [
@@ -660,13 +665,16 @@ class _CveScreenState extends State<CveScreen> {
     'FIX STATUS',
     'PRODUCT FAMILY',
     'COMPONENT',
+    'HIDE RHCOS-ONLY',
   ];
   static const _mobileRowLabels = ['SORT', 'FILTER'];
 
   /// A MORE FILTERS section as a labelled row: [label] in the shared label
   /// column, [child] on the pill axis after [_labelGap]. A null [label]
   /// gives a blank slot, so the indent comes from the same layout as the
-  /// labelled rows, never a number.
+  /// labelled rows, never a number. [announceLabel] false keeps the
+  /// visible label out of the semantics tree, for a control that carries
+  /// its own Semantics label (the RHCOS switch), so it is read once.
   ///
   /// Baseline-aligned through [CveRowAnchor]: the label slot and the
   /// panel's first-line controls each report their centre as baseline, so
@@ -676,13 +684,19 @@ class _CveScreenState extends State<CveScreen> {
     String? label,
     Widget child,
     TextStyle style,
-    List<String> labels,
-  ) {
+    List<String> labels, {
+    bool announceLabel = true,
+  }) {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.baseline,
       textBaseline: TextBaseline.alphabetic,
       children: [
-        CveRowAnchor(child: _rowLabel(label, style, labels)),
+        CveRowAnchor(
+          child: ExcludeSemantics(
+            excluding: !announceLabel,
+            child: _rowLabel(label, style, labels),
+          ),
+        ),
         const SizedBox(width: _labelGap),
         Expanded(
           child: Align(alignment: Alignment.topLeft, child: child),
