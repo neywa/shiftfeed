@@ -207,6 +207,27 @@ void main() {
       expect(tester.getSize(slot.first).width, widest);
     });
 
+    for (final (width, labels) in [
+      (384.0, ['SORT', 'FILTER']),
+      (1280.0, ['SORT', 'FILTER', 'FIX STATUS']),
+    ]) {
+      testWidgets('row labels use the pills\' font size at ${width}dp', (
+        tester,
+      ) async {
+        setSurface(tester, width, heightDp: 900);
+        await tester.pumpWidget(
+          host(CveScreen(repository: FakeCveRepository())),
+        );
+        await tester.pumpAndSettle();
+        for (final label in labels) {
+          final text = tester.widget<Text>(
+            find.byKey(ValueKey('cve-row-label-$label')),
+          );
+          expect(text.style?.fontSize, FilterPill.fontSize, reason: label);
+        }
+      });
+    }
+
     test('the control block is not hosted in MainAppBar.bottom', () {
       // MainAppBar.preferredSize is read before `bottom` is laid out, so a
       // block moved into the app bar needs a measured bottomHeight >= its

@@ -490,9 +490,10 @@ class _CveScreenState extends State<CveScreen> {
   }
 
   /// The 8dp rhythm governing the whole control block: red rule → SORT
-  /// row → FILTER row → (desktop: FIX STATUS row → MORE FILTERS toggle →
-  /// expanded panel, which sits 2 × [_gap] below the toggle) → grey
-  /// divider → first CVE card. One constant so the gaps can't drift apart.
+  /// row → FILTER row → (desktop: FIX STATUS row, with the MORE FILTERS
+  /// toggle at its right end → expanded panel, which sits 2 × [_gap] below
+  /// that row) → grey divider → first CVE card. One constant so the gaps
+  /// can't drift apart.
   static const double _gap = 8;
 
   /// Gap between a row's label and its controls.
@@ -500,9 +501,10 @@ class _CveScreenState extends State<CveScreen> {
 
   Widget _buildControls({required bool desktop, required double hPad}) {
     // textSecondary, not textMuted: muted is #555555, which against the
-    // #0D0D0D dark background is 2.61:1. Secondary clears 5:1.
+    // #0D0D0D dark background is 2.61:1. Secondary clears 5:1. The size is
+    // the pills' own, so a label and its pills read as one line of text.
     final labelStyle = TextStyle(
-      fontSize: 9,
+      fontSize: FilterPill.fontSize,
       color: textSecondaryOf(context),
       letterSpacing: 1.5,
       fontWeight: FontWeight.w700,
@@ -577,7 +579,11 @@ class _CveScreenState extends State<CveScreen> {
           if (desktop) ...[
             const SizedBox(height: _gap),
             // A labelled row like SORT and FILTER. The mobile sheet keeps
-            // FIX STATUS as a heading above its pills instead.
+            // FIX STATUS as a heading above its pills instead. The MORE
+            // FILTERS toggle sits at the row's right end, on the controls'
+            // right edge; the row is start-aligned and the toggle is a
+            // FilterPill, so if the fix pills wrap it stays on their first
+            // line.
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -590,10 +596,10 @@ class _CveScreenState extends State<CveScreen> {
                     onChanged: _applySelection,
                   ),
                 ),
+                const SizedBox(width: 8),
+                _moreFiltersToggle(),
               ],
             ),
-            const SizedBox(height: _gap),
-            _onPillAxis(_moreFiltersToggle(), labelStyle, labels),
             // Family, component and RHCOS sit behind the toggle, collapsed
             // by default: shown inline they put ~490px of controls above
             // the first row at 1280dp, and the family pills arriving after
@@ -644,7 +650,7 @@ class _CveScreenState extends State<CveScreen> {
   static const _desktopRowLabels = ['SORT', 'FILTER', 'FIX STATUS'];
   static const _mobileRowLabels = ['SORT', 'FILTER'];
 
-  /// [child] (the MORE FILTERS toggle, or its expanded panel) indented to
+  /// [child] (the expanded MORE FILTERS panel) indented to
   /// the pill axis: a blank label slot plus [_labelGap], so the indent
   /// comes from the same layout as the labelled rows, never a number.
   Widget _onPillAxis(Widget child, TextStyle style, List<String> labels) {
