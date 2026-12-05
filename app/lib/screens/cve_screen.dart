@@ -490,12 +490,12 @@ class _CveScreenState extends State<CveScreen> {
   }
 
   /// The 8dp rhythm governing the whole control block: red rule → SORT
-  /// row → FILTER row → (desktop: FIX STATUS row, with the MORE FILTERS
-  /// toggle at its right end; expanded: → 2 × [_gap] → PRODUCT FAMILY row
-  /// → 2 × [_gap] → COMPONENT row → [_gap] → HIDE RHCOS-ONLY row) → [_gap] → grey
-  /// divider → first CVE card. One constant so the gaps can't drift apart.
-  /// (The two gaps inside the panel are [CveFilterPanel]'s own 16 / 8,
-  /// shared with the mobile sheet.)
+  /// row → FILTER row (desktop: the MORE FILTERS toggle at its right end;
+  /// expanded: → 2 × [_gap] → FIX STATUS row → 2 × [_gap] → PRODUCT FAMILY
+  /// row → 2 × [_gap] → COMPONENT row → [_gap] → HIDE RHCOS-ONLY row) →
+  /// [_gap] → grey divider → first CVE card. One constant so the gaps can't
+  /// drift apart. (The gaps inside the panel are [CveFilterPanel]'s own
+  /// 16 / 16 / 8, shared with the mobile sheet.)
   static const double _gap = 8;
 
   /// Gap between a row's label and its controls.
@@ -513,7 +513,7 @@ class _CveScreenState extends State<CveScreen> {
     );
     final count = _selection.activeCount;
     // The label column is as wide as the widest label among the rows
-    // actually shown. Mobile has no FIX STATUS row, so it must not widen
+    // actually shown. Mobile has no rows past FILTER, so it must not widen
     // the column there: that would squeeze the sort pills at 384dp.
     final labels = desktop ? _desktopRowLabels : _mobileRowLabels;
 
@@ -548,6 +548,10 @@ class _CveScreenState extends State<CveScreen> {
             ],
           ),
           const SizedBox(height: _gap),
+          // Desktop: the MORE FILTERS toggle sits at the row's right end, on
+          // the controls' right edge, where mobile puts its FILTERS pill.
+          // The row is start-aligned and the toggle is a FilterPill, so if
+          // the severity pills wrap it stays on their first line.
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -576,58 +580,34 @@ class _CveScreenState extends State<CveScreen> {
                   ],
                 ),
               ),
+              if (desktop) ...[const SizedBox(width: 8), _moreFiltersToggle()],
             ],
           ),
-          if (desktop) ...[
-            const SizedBox(height: _gap),
-            // A labelled row like SORT and FILTER. The mobile sheet keeps
-            // FIX STATUS as a heading above its pills instead. The MORE
-            // FILTERS toggle sits at the row's right end, on the controls'
-            // right edge; the row is start-aligned and the toggle is a
-            // FilterPill, so if the fix pills wrap it stays on their first
-            // line.
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _rowLabel('FIX STATUS', labelStyle, labels),
-                const SizedBox(width: _labelGap),
-                Expanded(
-                  child: CveFixStatusPills(
-                    key: const ValueKey('cve-inline-filters'),
-                    selection: _selection,
-                    onChanged: _applySelection,
+          // Fix status, family, component and RHCOS sit behind the toggle,
+          // collapsed by default (and not built while collapsed): shown
+          // inline they put ~490px of controls above the first row at
+          // 1280dp, and the family pills arriving after the list pushed it
+          // down.
+          if (desktop && _moreFiltersExpanded) ...[
+            const SizedBox(height: _gap * 2),
+            // FIX STATUS, PRODUCT FAMILY, COMPONENT and HIDE RHCOS-ONLY are
+            // labelled rows in the shared label column, each pill height.
+            CveFilterPanel(
+              key: const ValueKey('cve-more-filters'),
+              selection: _selection,
+              onChanged: _applySelection,
+              familyFacets: _familyFacets,
+              familyFacetsFailed: _familyFacetsFailed,
+              searchComponents: _repository.searchComponentFacets,
+              sectionBuilder: (label, child, {announceLabel = true}) =>
+                  _labelledRow(
+                    label,
+                    child,
+                    labelStyle,
+                    labels,
+                    announceLabel: announceLabel,
                   ),
-                ),
-                const SizedBox(width: 8),
-                _moreFiltersToggle(),
-              ],
             ),
-            // Family, component and RHCOS sit behind the toggle, collapsed
-            // by default: shown inline they put ~490px of controls above
-            // the first row at 1280dp, and the family pills arriving after
-            // the list pushed it down.
-            if (_moreFiltersExpanded) ...[
-              const SizedBox(height: _gap * 2),
-              // PRODUCT FAMILY, COMPONENT and HIDE RHCOS-ONLY are labelled
-              // rows in the shared label column, each pill height.
-              CveFilterPanel(
-                key: const ValueKey('cve-more-filters'),
-                selection: _selection,
-                onChanged: _applySelection,
-                familyFacets: _familyFacets,
-                familyFacetsFailed: _familyFacetsFailed,
-                searchComponents: _repository.searchComponentFacets,
-                showFixStatus: false,
-                sectionBuilder: (label, child, {announceLabel = true}) =>
-                    _labelledRow(
-                      label,
-                      child,
-                      labelStyle,
-                      labels,
-                      announceLabel: announceLabel,
-                    ),
-              ),
-            ],
           ],
           const SizedBox(height: _gap),
           Divider(color: borderOf(context), height: 1),
@@ -653,10 +633,11 @@ class _CveScreenState extends State<CveScreen> {
   }
 
   /// The labelled rows each layout shows. The label column is as wide as
-  /// the widest label of the set in use; mobile has no FIX STATUS row, so
-  /// its column is sized by SORT / FILTER alone.
+  /// the widest label of the set in use; mobile has no labelled rows past
+  /// FILTER (the rest are in its sheet), so its column is sized by SORT /
+  /// FILTER alone.
   ///
-  /// Desktop holds all six labels ALWAYS, the three MORE FILTERS rows
+  /// Desktop holds all six labels ALWAYS, the four MORE FILTERS rows
   /// included, collapsed or not: if the column only widened on expand,
   /// every pill row above would shift right when the panel opens.
   static const _desktopRowLabels = [

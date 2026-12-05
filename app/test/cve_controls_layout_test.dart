@@ -209,7 +209,10 @@ void main() {
 
     for (final (width, labels) in [
       (384.0, ['SORT', 'FILTER']),
-      (1280.0, ['SORT', 'FILTER', 'FIX STATUS']),
+      // Desktop collapsed shows SORT and FILTER too; FIX STATUS is a row
+      // of the MORE FILTERS panel, its size checked expanded in
+      // cve_screen_layout_test.dart.
+      (1280.0, ['SORT', 'FILTER']),
     ]) {
       testWidgets('row labels use the pills\' font size at ${width}dp', (
         tester,

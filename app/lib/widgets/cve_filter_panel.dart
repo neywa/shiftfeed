@@ -38,10 +38,11 @@ class CveFilterSelection {
 
   bool get isEmpty => activeCount == 0;
 
-  /// The filters behind desktop's "More filters" toggle: everything except
-  /// fix status, which desktop shows inline.
-  int get moreCount =>
-      families.length + components.length + (hideNodeOsOnly ? 1 : 0);
+  /// The filters behind desktop's "More filters" toggle. That is the same set
+  /// the mobile sheet holds (fix status, family, component, RHCOS), so it is
+  /// [activeCount]: one definition, so the two counts can't drift and nothing
+  /// is counted twice.
+  int get moreCount => activeCount;
 
   CveFilterSelection copyWith({
     Set<CveFixStatus>? fixStatuses,
@@ -79,9 +80,11 @@ Set<T> _toggled<T>(Set<T> set, T value) {
   return next;
 }
 
-/// The fix-status pills, one per [CveFixStatus], with no heading. Used by
-/// [CveFilterPanel] (under its FIX STATUS heading, in the mobile sheet) and
-/// by the CVE screen's desktop FIX STATUS row, so the two can't drift.
+/// The fix-status pills, one per [CveFixStatus], with no heading. Used only
+/// by [CveFilterPanel]: under its FIX STATUS heading in the mobile sheet, and
+/// as the first labelled row of desktop's MORE FILTERS panel. Each pill sits
+/// in a [CveRowAnchor], like the family pills, so a labelled row centres its
+/// label on the first line of pills.
 ///
 /// Selected, a pill fills with the status's OWN colour
 /// ([CveFixStatus.selectedFillOf]; never the default red, which made
@@ -113,16 +116,18 @@ class CveFixStatusPills extends StatelessWidget {
     final selected = sel.fixStatuses.contains(s);
     final fill = s.selectedFillOf(context);
     final fg = onAccent(fill);
-    return FilterPill(
-      label: s.label.toUpperCase(),
-      selected: selected,
-      selectedColor: fill,
-      leading: CveDot(
-        selected ? fg : s.colorOf(context),
-        ring: selected ? fg : null,
+    return CveRowAnchor(
+      child: FilterPill(
+        label: s.label.toUpperCase(),
+        selected: selected,
+        selectedColor: fill,
+        leading: CveDot(
+          selected ? fg : s.colorOf(context),
+          ring: selected ? fg : null,
+        ),
+        onTap: () =>
+            onChanged(sel.copyWith(fixStatuses: _toggled(sel.fixStatuses, s))),
       ),
-      onTap: () =>
-          onChanged(sel.copyWith(fixStatuses: _toggled(sel.fixStatuses, s))),
     );
   }
 }
@@ -189,17 +194,10 @@ class CveFilterPanel extends StatefulWidget {
 
   final Future<List<CveFacet>> Function(String query) searchComponents;
 
-  /// Which sections to show. The mobile sheet shows both, fix status as a
-  /// heading above its pills. The desktop control block shows only the
-  /// rest (`showFixStatus: false`), behind its "More filters" toggle: it
-  /// hosts [CveFixStatusPills] itself, in a labelled FIX STATUS row.
-  final bool showFixStatus;
-  final bool showRest;
-
-  /// How the rest's sections are laid out. Null (the mobile sheet): a
-  /// 9px heading above each section. The desktop control block passes a
-  /// builder that puts PRODUCT FAMILY, COMPONENT and HIDE RHCOS-ONLY in its
-  /// shared label column, as labelled rows like SORT / FILTER / FIX STATUS.
+  /// How the sections are laid out. Null (the mobile sheet): a 9px heading
+  /// above each section. The desktop control block passes a builder that
+  /// puts FIX STATUS, PRODUCT FAMILY, COMPONENT and HIDE RHCOS-ONLY, in that
+  /// order, in its shared label column, as labelled rows like SORT / FILTER.
   /// The sections' first-line controls are wrapped in [CveRowAnchor] so
   /// such a row can centre its label on them.
   ///
@@ -220,8 +218,6 @@ class CveFilterPanel extends StatefulWidget {
     required this.familyFacets,
     required this.searchComponents,
     this.familyFacetsFailed = false,
-    this.showFixStatus = true,
-    this.showRest = true,
     this.sectionBuilder,
   });
 
@@ -293,16 +289,26 @@ class _CveFilterPanelState extends State<CveFilterPanel> {
       child: Text(text, style: headingStyle),
     );
 
+    final fixStatus = CveFixStatusPills(
+      selection: sel,
+      onChanged: widget.onChanged,
+    );
+    final section = widget.sectionBuilder;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (widget.showFixStatus) ...[
+        // Fix status first. Desktop: the panel's first labelled row.
+        // Mobile: a heading above the pills.
+        if (section != null)
+          section('FIX STATUS', fixStatus)
+        else ...[
           heading('FIX STATUS'),
-          CveFixStatusPills(selection: sel, onChanged: widget.onChanged),
+          fixStatus,
         ],
-        if (widget.showFixStatus && widget.showRest) const SizedBox(height: 16),
-        if (widget.showRest) ..._buildRest(sel, heading),
+        const SizedBox(height: 16),
+        ..._buildRest(sel, heading),
       ],
     );
   }

@@ -9,6 +9,7 @@
 // that it sends the right sort/filters/offset and resets pagination.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shiftfeed/models/cve_fix_status.dart';
 import 'package:shiftfeed/models/cve_record.dart';
 import 'package:shiftfeed/models/cve_severity.dart';
 import 'package:shiftfeed/repositories/cve_repository.dart';
@@ -123,6 +124,36 @@ void main() {
     await tester.pumpAndSettle();
     expect(repo.calls.last.offset, 0);
     expect(repo.calls.last.filters.severities, {CveSeverity.low});
+  });
+
+  testWidgets('desktop: a fix-status pill in MORE FILTERS reloads page one '
+      'with that filter', (tester) async {
+    final repo = FakeCveRepository();
+    setSurface(tester, 1280, heightDp: 900);
+    await tester.pumpWidget(host(CveScreen(repository: repo)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('cve-more-filters-toggle')));
+    await tester.pumpAndSettle();
+    final before = repo.calls.length;
+
+    // Scoped to the panel: the sort row has a FIXED pill too.
+    Finder fixPill(String label) => find.descendant(
+      of: find.byKey(const ValueKey('cve-more-filters')),
+      matching: find.widgetWithText(FilterPill, label),
+    );
+    await tester.tap(fixPill('NOT FIXED'));
+    await tester.pumpAndSettle();
+    expect(repo.calls, hasLength(before + 1), reason: 'one reload');
+    expect(repo.calls.last.filters.fixStatuses, {CveFixStatus.none});
+    expect(repo.calls.last.offset, 0);
+
+    await tester.tap(fixPill('FIXED'));
+    await tester.pumpAndSettle();
+    expect(repo.calls, hasLength(before + 2));
+    expect(repo.calls.last.filters.fixStatuses, {
+      CveFixStatus.none,
+      CveFixStatus.full,
+    });
   });
 
   testWidgets('a superseded response is dropped', (tester) async {
