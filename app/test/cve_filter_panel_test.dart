@@ -104,9 +104,32 @@ void main() {
     expect(repo.calls.last.filters.fixStatuses, {CveFixStatus.full});
   });
 
-  testWidgets('family facets load with counts', (tester) async {
+  testWidgets('family pills are the upper-case name, no count', (tester) async {
     await _openSheet(tester);
-    expect(find.text('OpenShift Container Platform  120'), findsOneWidget);
+    expect(find.text('OPENSHIFT CONTAINER PLATFORM'), findsOneWidget);
+    expect(find.textContaining('120'), findsNothing);
+  });
+
+  testWidgets('sheet: a family pill selects the stored value', (tester) async {
+    final repo = FakeCveRepository(
+      families: const [CveFacet('OpenShift', 1234)],
+    );
+    setSurface(tester, 384);
+    await tester.pumpWidget(host(CveScreen(repository: repo)));
+    await tester.pumpAndSettle();
+    await tester.tap(_button);
+    await tester.pumpAndSettle();
+
+    final pill = find.widgetWithText(FilterPill, 'OPENSHIFT');
+    expect(pill, findsOneWidget);
+    expect(find.textContaining('1234'), findsNothing);
+    // The mobile sheet keeps its headings above the sections.
+    expect(find.text('PRODUCT FAMILY'), findsOneWidget);
+
+    await tester.tap(pill);
+    await tester.pumpAndSettle();
+    await _closeWithDone(tester);
+    expect(repo.calls.last.filters.families, {'OpenShift'});
   });
 
   testWidgets('the soft keyboard never covers the focused component search', (

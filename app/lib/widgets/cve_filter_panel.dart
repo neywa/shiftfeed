@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 
 import '../models/cve_fix_status.dart';
 import '../repositories/cve_repository.dart' show CveFacet;
@@ -126,6 +127,47 @@ class CveFixStatusPills extends StatelessWidget {
   }
 }
 
+/// Lays out one [CveFilterPanel] section: [label] beside [child]. A null
+/// [label] means the section has no label of its own (the RHCOS switch) and
+/// sits on the pill axis, after a blank label slot.
+typedef CveSectionBuilder = Widget Function(String? label, Widget child);
+
+/// Reports its child's vertical centre as its alphabetic baseline.
+///
+/// A labelled row whose control is taller than a pill (the 40-48dp
+/// component search field) can't centre its pill-high label with start
+/// alignment, and plain baseline alignment is ~1dp off, because the label
+/// (11px) and the field's text (13px) differ in size. Wrapping both the
+/// label slot and each first-line control in an anchor, inside a
+/// baseline-aligned Row, centres the label on the control's first line by
+/// layout alone: [Wrap] reports its highest child baseline and a [Column]
+/// its first, so the anchor of the first line wins, and nothing below it
+/// (suggestions, a second run of pills) moves the label.
+///
+/// Harmless where no parent aligns on baselines, as in the mobile sheet.
+class CveRowAnchor extends SingleChildRenderObjectWidget {
+  const CveRowAnchor({super.key, super.child});
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderRowAnchor();
+}
+
+class _RenderRowAnchor extends RenderProxyBox {
+  @override
+  double? computeDistanceToActualBaseline(TextBaseline baseline) =>
+      hasSize ? size.height / 2 : null;
+
+  @override
+  double? computeDryBaseline(
+    BoxConstraints constraints,
+    TextBaseline baseline,
+  ) {
+    final c = child;
+    if (c == null) return null;
+    return c.getDryLayout(constraints).height / 2;
+  }
+}
+
 /// Fix status, product family, component search and the RHCOS switch.
 ///
 /// Stateless about the selection: every change goes to [onChanged] and the
@@ -148,6 +190,15 @@ class CveFilterPanel extends StatefulWidget {
   final bool showFixStatus;
   final bool showRest;
 
+  /// How the rest's sections are laid out. Null (the mobile sheet): a
+  /// 9px heading above each section. The desktop control block passes a
+  /// builder that puts PRODUCT FAMILY and COMPONENT in its shared label
+  /// column, as labelled rows like SORT / FILTER / FIX STATUS, and the
+  /// RHCOS switch (null label) on the pill axis. The sections' first-line
+  /// controls are wrapped in [CveRowAnchor] so such a row can centre its
+  /// label on them.
+  final CveSectionBuilder? sectionBuilder;
+
   /// How long typing must pause before a component search is sent.
   static const Duration debounce = Duration(milliseconds: 300);
 
@@ -160,6 +211,7 @@ class CveFilterPanel extends StatefulWidget {
     this.familyFacetsFailed = false,
     this.showFixStatus = true,
     this.showRest = true,
+    this.sectionBuilder,
   });
 
   @override
@@ -248,28 +300,41 @@ class _CveFilterPanelState extends State<CveFilterPanel> {
     CveFilterSelection sel,
     Widget Function(String) heading,
   ) {
+    final families = _buildFamilies(sel);
+    final component = _buildComponentSearch(sel);
+    final rhcos = SwitchListTile.adaptive(
+      contentPadding: EdgeInsets.zero,
+      dense: true,
+      title: Text(
+        'Hide RHCOS-only',
+        style: TextStyle(color: textPrimaryOf(context), fontSize: 13),
+      ),
+      subtitle: Text(
+        'CVEs whose only exposure is the node OS',
+        style: AppTextStyles.caption.copyWith(color: textMutedOf(context)),
+      ),
+      value: sel.hideNodeOsOnly,
+      activeTrackColor: kRed,
+      onChanged: (v) => widget.onChanged(sel.copyWith(hideNodeOsOnly: v)),
+    );
+    final section = widget.sectionBuilder;
+    if (section != null) {
+      return [
+        section('PRODUCT FAMILY', families),
+        const SizedBox(height: 16),
+        section('COMPONENT', component),
+        const SizedBox(height: 8),
+        section(null, rhcos),
+      ];
+    }
     return [
       heading('PRODUCT FAMILY'),
-      _buildFamilies(sel),
+      families,
       const SizedBox(height: 16),
       heading('COMPONENT'),
-      _buildComponentSearch(sel),
+      component,
       const SizedBox(height: 8),
-      SwitchListTile.adaptive(
-        contentPadding: EdgeInsets.zero,
-        dense: true,
-        title: Text(
-          'Hide RHCOS-only',
-          style: TextStyle(color: textPrimaryOf(context), fontSize: 13),
-        ),
-        subtitle: Text(
-          'CVEs whose only exposure is the node OS',
-          style: AppTextStyles.caption.copyWith(color: textMutedOf(context)),
-        ),
-        value: sel.hideNodeOsOnly,
-        activeTrackColor: kRed,
-        onChanged: (v) => widget.onChanged(sel.copyWith(hideNodeOsOnly: v)),
-      ),
+      rhcos,
     ];
   }
 
@@ -278,37 +343,47 @@ class _CveFilterPanelState extends State<CveFilterPanel> {
     if (facets == null) {
       // One placeholder row exactly one pill high, so the controls below
       // don't jump by the spinner/pill difference when the facets land.
-      return SizedBox(
-        key: const ValueKey('cve-family-placeholder'),
-        height: FilterPill.heightOf(context),
-        child: const Align(
-          alignment: Alignment.centerLeft,
-          child: SizedBox(
-            width: 16,
-            height: 16,
-            child: CircularProgressIndicator(strokeWidth: 2, color: kRed),
+      return CveRowAnchor(
+        child: SizedBox(
+          key: const ValueKey('cve-family-placeholder'),
+          height: FilterPill.heightOf(context),
+          child: const Align(
+            alignment: Alignment.centerLeft,
+            child: SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2, color: kRed),
+            ),
           ),
         ),
       );
     }
     if (facets.isEmpty) {
-      return Text(
-        widget.familyFacetsFailed
-            ? "Couldn't load product families"
-            : 'No product families yet',
-        style: AppTextStyles.caption.copyWith(color: textMutedOf(context)),
+      return CveRowAnchor(
+        child: Text(
+          widget.familyFacetsFailed
+              ? "Couldn't load product families"
+              : 'No product families yet',
+          style: AppTextStyles.caption.copyWith(color: textMutedOf(context)),
+        ),
       );
     }
     return Wrap(
       spacing: 8,
       runSpacing: 8,
       children: [
+        // The name only, upper-cased like every other pill's label. Display
+        // only: the selection keeps the stored value, because the filter
+        // matches cve_records.families by exact string. No CVE count: the
+        // pill names a family, it doesn't rank it.
         for (final f in facets)
-          FilterPill(
-            label: '${f.value}  ${f.count}',
-            selected: sel.families.contains(f.value),
-            onTap: () => widget.onChanged(
-              sel.copyWith(families: _toggled(sel.families, f.value)),
+          CveRowAnchor(
+            child: FilterPill(
+              label: f.value.toUpperCase(),
+              selected: sel.families.contains(f.value),
+              onTap: () => widget.onChanged(
+                sel.copyWith(families: _toggled(sel.families, f.value)),
+              ),
             ),
           ),
       ],
@@ -329,51 +404,55 @@ class _CveFilterPanelState extends State<CveFilterPanel> {
               for (final c in sel.components.toList()..sort())
                 // A removal chip, not a selection control: tapping the
                 // cross drops the component from the filter.
-                InputChip(
-                  label: Text(
-                    c,
-                    style: AppTextStyles.technicalLabel.copyWith(
-                      color: textPrimaryOf(context),
-                      fontSize: 11,
+                CveRowAnchor(
+                  child: InputChip(
+                    label: Text(
+                      c,
+                      style: AppTextStyles.technicalLabel.copyWith(
+                        color: textPrimaryOf(context),
+                        fontSize: 11,
+                      ),
                     ),
+                    backgroundColor: surface2Of(context),
+                    side: BorderSide(color: borderOf(context)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    deleteIconColor: textSecondaryOf(context),
+                    onDeleted: () => widget.onChanged(
+                      sel.copyWith(components: {...sel.components}..remove(c)),
+                    ),
+                    deleteButtonTooltipMessage: 'Remove $c',
                   ),
-                  backgroundColor: surface2Of(context),
-                  side: BorderSide(color: borderOf(context)),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  deleteIconColor: textSecondaryOf(context),
-                  onDeleted: () => widget.onChanged(
-                    sel.copyWith(components: {...sel.components}..remove(c)),
-                  ),
-                  deleteButtonTooltipMessage: 'Remove $c',
                 ),
             ],
           ),
           const SizedBox(height: 8),
         ],
-        TextField(
-          controller: _search,
-          onChanged: _onQueryChanged,
-          style: TextStyle(color: textPrimaryOf(context), fontSize: 13),
-          decoration: InputDecoration(
-            isDense: true,
-            hintText: 'Search components, e.g. kube-apiserver',
-            hintStyle: TextStyle(color: muted, fontSize: 13),
-            prefixIcon: Icon(Icons.search, size: 18, color: muted),
-            filled: true,
-            fillColor: surface2Of(context),
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(6),
-              borderSide: BorderSide(color: borderOf(context)),
-            ),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(6),
-              borderSide: BorderSide(color: borderOf(context)),
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(6),
-              borderSide: const BorderSide(color: kRed),
+        CveRowAnchor(
+          child: TextField(
+            controller: _search,
+            onChanged: _onQueryChanged,
+            style: TextStyle(color: textPrimaryOf(context), fontSize: 13),
+            decoration: InputDecoration(
+              isDense: true,
+              hintText: 'Search components, e.g. kube-apiserver',
+              hintStyle: TextStyle(color: muted, fontSize: 13),
+              prefixIcon: Icon(Icons.search, size: 18, color: muted),
+              filled: true,
+              fillColor: surface2Of(context),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(6),
+                borderSide: BorderSide(color: borderOf(context)),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(6),
+                borderSide: BorderSide(color: borderOf(context)),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(6),
+                borderSide: const BorderSide(color: kRed),
+              ),
             ),
           ),
         ),
