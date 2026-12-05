@@ -90,7 +90,13 @@ void main() {
 
   testWidgets('a barrier dismiss applies the draft too', (tester) async {
     final repo = await _openSheet(tester);
-    await tester.tap(find.widgetWithText(FilterPill, 'FIXED'));
+    // Scoped to the sheet: the sort row also has a FIXED pill now.
+    await tester.tap(
+      find.descendant(
+        of: find.byType(CveFilterPanel),
+        matching: find.widgetWithText(FilterPill, 'FIXED'),
+      ),
+    );
     await tester.pump();
     await tester.tapAt(const Offset(192, 20)); // above the sheet
     await tester.pumpAndSettle();

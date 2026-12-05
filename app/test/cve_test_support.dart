@@ -157,10 +157,9 @@ Widget host(
 /// full-em square, which is far wider than Plex.
 ///
 /// Also loads Roboto from the Flutter SDK cache. Text with no fontFamily
-/// renders in the platform default, which is Roboto on Android. The dense
-/// ToggleButton's labels are such text: a ButtonStyle.textStyle replaces
-/// the theme's labelLarge instead of merging with it, so they never pick up
-/// IBM Plex.
+/// renders in the platform default, which is Roboto on Android (button
+/// labels whose ButtonStyle.textStyle replaces the theme's labelLarge are
+/// such text, since they never pick up IBM Plex).
 Future<void> loadAppFonts() async {
   Future<void> load(
     String family,
