@@ -290,14 +290,11 @@ void main() {
         await tester.pumpWidget(
           host(
             Scaffold(
-              body: CveFilterPanel(
+              body: CveFixStatusPills(
                 selection: CveFilterSelection(
                   fixStatuses: CveFixStatus.values.toSet(),
                 ),
                 onChanged: (_) {},
-                familyFacets: const [],
-                searchComponents: (_) async => const [],
-                showRest: false,
               ),
             ),
             theme: theme,
@@ -352,12 +349,9 @@ void main() {
         await tester.pumpWidget(
           host(
             Scaffold(
-              body: CveFilterPanel(
+              body: CveFixStatusPills(
                 selection: const CveFilterSelection(),
                 onChanged: (_) {},
-                familyFacets: const [],
-                searchComponents: (_) async => const [],
-                showRest: false,
               ),
             ),
             theme: theme,

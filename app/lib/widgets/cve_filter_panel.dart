@@ -194,11 +194,6 @@ class CveFilterPanel extends StatefulWidget {
 
   final Future<List<CveFacet>> Function(String query) searchComponents;
 
-  /// Which sections to show: fix status first, then the rest. Both the
-  /// mobile sheet and desktop's MORE FILTERS panel show both (the defaults).
-  final bool showFixStatus;
-  final bool showRest;
-
   /// How the sections are laid out. Null (the mobile sheet): a 9px heading
   /// above each section. The desktop control block passes a builder that
   /// puts FIX STATUS, PRODUCT FAMILY, COMPONENT and HIDE RHCOS-ONLY, in that
@@ -223,8 +218,6 @@ class CveFilterPanel extends StatefulWidget {
     required this.familyFacets,
     required this.searchComponents,
     this.familyFacetsFailed = false,
-    this.showFixStatus = true,
-    this.showRest = true,
     this.sectionBuilder,
   });
 
@@ -306,16 +299,16 @@ class _CveFilterPanelState extends State<CveFilterPanel> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (widget.showFixStatus)
-          // Desktop: the panel's first labelled row. Mobile: a heading above.
-          if (section != null)
-            section('FIX STATUS', fixStatus)
-          else ...[
-            heading('FIX STATUS'),
-            fixStatus,
-          ],
-        if (widget.showFixStatus && widget.showRest) const SizedBox(height: 16),
-        if (widget.showRest) ..._buildRest(sel, heading),
+        // Fix status first. Desktop: the panel's first labelled row.
+        // Mobile: a heading above the pills.
+        if (section != null)
+          section('FIX STATUS', fixStatus)
+        else ...[
+          heading('FIX STATUS'),
+          fixStatus,
+        ],
+        const SizedBox(height: 16),
+        ..._buildRest(sel, heading),
       ],
     );
   }
