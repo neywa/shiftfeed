@@ -18,22 +18,41 @@ String formatCveDate(DateTime d) =>
 /// border and the label. Shared by [CveRecordRow] and the detail view.
 class CveSeverityBadge extends StatelessWidget {
   final CveSeverity severity;
-  const CveSeverityBadge(this.severity, {super.key});
+
+  /// Fill the incoming width and centre the label, for a fixed-width
+  /// column (the list row). False keeps the badge at its label's width.
+  final bool fill;
+
+  const CveSeverityBadge(this.severity, {super.key, this.fill = false});
 
   @override
-  Widget build(BuildContext context) =>
-      CveBadge(label: severity.label, color: severity.color);
+  Widget build(BuildContext context) => CveBadge(
+    label: severity.label,
+    color: severity.color,
+    alignment: fill ? Alignment.center : null,
+  );
 }
 
 /// A small tinted label. [color] drives the border, the fill and the text.
 class CveBadge extends StatelessWidget {
   final String label;
   final Color color;
-  const CveBadge({super.key, required this.label, required this.color});
+
+  /// Null (the default) sizes the badge to its label. Set it to fill a
+  /// fixed-width column and place the label inside it.
+  final AlignmentGeometry? alignment;
+
+  const CveBadge({
+    super.key,
+    required this.label,
+    required this.color,
+    this.alignment,
+  });
 
   @override
   Widget build(BuildContext context) {
     return Container(
+      alignment: alignment,
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.15),
@@ -159,34 +178,120 @@ String? rowMeta(CveRecord r, CveSort sort) {
   return p == null ? null : formatCveDate(p);
 }
 
-/// One `cve_records` row in the CVE list, two lines.
+/// Wraps [child] so it takes its full size in layout but paints nothing,
+/// takes no taps and has no semantics. The row's fixed-width columns stack
+/// these behind the visible content (CLAUDE.md, the `_rowLabel` technique).
+Widget _reserve(Widget child) => Visibility(
+  visible: false,
+  maintainSize: true,
+  maintainAnimation: true,
+  maintainState: true,
+  child: child,
+);
+
+/// A column as wide as the widest of [reserve], from layout alone: the
+/// reserve copies are stacked invisibly behind [child]. With [fill], [child]
+/// is stretched over the whole column (a badge with its label centred);
+/// otherwise it is placed by [alignment]. A null [child] still reserves the
+/// width, so an empty cell never shifts the columns after it.
+class _FixedColumn extends StatelessWidget {
+  final List<Widget> reserve;
+  final Widget? child;
+  final AlignmentGeometry alignment;
+  final bool fill;
+
+  const _FixedColumn({
+    super.key,
+    required this.reserve,
+    required this.child,
+    this.alignment = Alignment.center,
+    this.fill = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = child;
+    return Stack(
+      alignment: alignment,
+      children: [
+        for (final r in reserve) _reserve(r),
+        if (c != null) fill ? Positioned.fill(child: c) : c,
+      ],
+    );
+  }
+}
+
+/// One `cve_records` row in the CVE list.
 ///
-/// Line 1: id, severity, CVSS and the RHCOS chip on the left (a Wrap, so
-/// badges move to a second run on a narrow row), then the sort-dependent
-/// date and the [CveFixDot] on the right. The date never ellipsises; the
-/// badges wrap instead. Line 2: the title, at most two lines.
+/// **[wide] (the CVE screen at >= 900dp): one line, a table.** Columns, in
+/// order: id | severity | CVSS | title | date | [CveFixDot]. The id,
+/// severity, CVSS and date columns have fixed widths, so they line up row
+/// to row; the title takes the rest, one line, ellipsised, with the full
+/// title in a Tooltip.
 ///
-/// Families and components are not on the row; the detail view has them.
+/// **Narrow (the default): two lines.** At 384dp there is no room for the
+/// title beside the columns. Line 1 is the id, severity and CVSS (a Wrap,
+/// so badges move to a second run on a narrow row), then the date and the
+/// fix dot on the right; line 2 is the title, at most two lines.
+///
+/// Fixed widths come from layout, never from a measurement in build: each
+/// column stacks invisible copies of its widest content behind the visible
+/// one ([_FixedColumn]). The severity and CVSS badges use them on both
+/// layouts, so every severity badge is the widest bucket label's width and
+/// every CVSS badge is `CVSS 10.0`'s. Because the copies are real Text,
+/// `find.text` also finds them: tests look up the row's parts by their
+/// `cve-row-*` keys.
+///
+/// The date uses the title's family, size and weight in [textSecondaryOf],
+/// and never ellipsises. Families, components and the RHCOS flag are not
+/// on the row; the detail view has them, and the Hide RHCOS-only filter
+/// still works off [CveRecord.nodeOsOnly].
 class CveRecordRow extends StatelessWidget {
   final CveRecord record;
   final CveSort sort;
   final VoidCallback onTap;
+
+  /// One line with table columns (desktop). See the class comment.
+  final bool wide;
 
   const CveRecordRow({
     super.key,
     required this.record,
     required this.onTap,
     this.sort = CveSort.published,
+    this.wide = false,
   });
 
   static const double _radius = 6;
 
+  /// Gap between the desktop columns.
+  static const double _columnGap = 12;
+
+  /// The widest real id form: a 6-digit sequence. IBM Plex Mono, so any
+  /// digits do.
+  static const String _widestId = 'CVE-0000-000000';
+
+  static const String _widestCvss = 'CVSS 10.0';
+
+  /// The widest dates [rowMeta] can produce under [sort]: day 30 in every
+  /// month (Plex digits are tabular, but month names are not, and the
+  /// widest one is May, not the Sep you might guess), plus `No fix yet`
+  /// under the fix-date sort.
+  static List<String> _widestDates(CveSort sort) {
+    final dates = [
+      for (var m = 1; m <= 12; m++)
+        formatCveDate(DateTime.utc(2026, m, 1)).replaceFirst('1 ', '30 '),
+    ];
+    if (sort != CveSort.fixDate) return dates;
+    return [for (final d in dates) 'Fixed $d', 'No fix yet'];
+  }
+
   @override
   Widget build(BuildContext context) {
     final textPrimary = textPrimaryOf(context);
-    // The date and the RHCOS chip are textSecondary, not textMuted.
-    // Measured on the S22 Ultra review: muted is 2.33:1 on the dark surface
-    // and 2.61:1 on the light one. Secondary is 4.91:1 and 6.84:1.
+    // The date is textSecondary, not textMuted. Measured on the S22 Ultra
+    // review: muted is 2.33:1 on the dark surface and 2.61:1 on the light
+    // one. Secondary is 4.91:1 and 6.84:1.
     final textMeta = textSecondaryOf(context);
     final severity = record.severity;
     final cvss = record.cvssScore;
@@ -194,8 +299,51 @@ class CveRecordRow extends StatelessWidget {
     // on the old article row.
     final accent = severity?.color ?? borderOf(context);
     final idStyle = AppTextStyles.technicalLabel.copyWith(color: textPrimary);
+    final titleStyle = TextStyle(
+      fontFamily: kFontSans,
+      fontSize: 14,
+      fontWeight: FontWeight.w600,
+      color: textPrimary,
+      height: 1.35,
+    );
+    // The title's face at the title's size, kept secondary so the title
+    // stays the primary text.
+    final dateStyle = TextStyle(
+      fontFamily: titleStyle.fontFamily,
+      fontSize: titleStyle.fontSize,
+      fontWeight: titleStyle.fontWeight,
+      color: textMeta,
+    );
     final meta = rowMeta(record, sort);
-    final hasBadge = severity != null || cvss != null || record.nodeOsOnly;
+
+    final severityColumn = _FixedColumn(
+      key: const ValueKey('cve-row-col-severity'),
+      fill: true,
+      reserve: [
+        for (final s in CveSeverity.values)
+          CveBadge(label: s.label, color: s.color),
+      ],
+      child: severity == null ? null : CveSeverityBadge(severity, fill: true),
+    );
+    final cvssColumn = _FixedColumn(
+      key: const ValueKey('cve-row-col-cvss'),
+      fill: true,
+      reserve: [CveBadge(label: _widestCvss, color: textPrimary)],
+      child: cvss == null
+          ? null
+          : CveBadge(
+              label: 'CVSS ${cvss.toStringAsFixed(1)}',
+              color: textPrimary,
+              alignment: Alignment.center,
+            ),
+    );
+    Widget dateText(String text) => Text(
+      text,
+      key: const ValueKey('cve-row-date'),
+      maxLines: 1,
+      softWrap: false,
+      style: dateStyle,
+    );
 
     return Card(
       // Material's Card defaults to a 4dp margin on every side. The list's
@@ -220,91 +368,179 @@ class CveRecordRow extends StatelessWidget {
           ),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(17, 14, 14, 14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  // Start, so a second badge run doesn't pull the date and
-                  // dot down off the id's line.
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Text(record.cveId, style: idStyle),
-                          if (severity != null) CveSeverityBadge(severity),
-                          if (cvss != null)
-                            CveBadge(
-                              label: 'CVSS ${cvss.toStringAsFixed(1)}',
-                              color: textPrimary,
-                            ),
-                          if (record.nodeOsOnly)
-                            CveBadge(label: 'RHCOS', color: textMeta),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        // A zero-width, invisible strut as tall as the
-                        // Wrap's first run (the id, plus a badge when line
-                        // 1 has one), so the date and dot centre on the
-                        // id's line. Layout, not a build-time measurement
-                        // (CLAUDE.md: fonts load after the first build).
-                        SizedBox(
-                          width: 0,
-                          child: Visibility(
-                            visible: false,
-                            maintainSize: true,
-                            maintainAnimation: true,
-                            maintainState: true,
-                            child: Stack(
-                              clipBehavior: Clip.none,
-                              children: [
-                                Text('0', style: idStyle, softWrap: false),
-                                if (hasBadge)
-                                  CveBadge(label: '0', color: textMeta),
-                              ],
-                            ),
-                          ),
-                        ),
-                        if (meta != null) ...[
+            child: wide
+                ? _buildWide(
+                    idStyle: idStyle,
+                    titleStyle: titleStyle,
+                    severityColumn: severityColumn,
+                    cvssColumn: cvssColumn,
+                    dateColumn: _FixedColumn(
+                      key: const ValueKey('cve-row-col-date'),
+                      alignment: AlignmentDirectional.centerEnd,
+                      reserve: [
+                        for (final d in _widestDates(sort))
                           Text(
-                            meta,
+                            d,
                             maxLines: 1,
                             softWrap: false,
-                            style: AppTextStyles.caption.copyWith(
-                              color: textMeta,
-                            ),
+                            style: dateStyle,
                           ),
-                          const SizedBox(width: 8),
-                        ],
-                        CveFixDot(record.fixStatus),
                       ],
+                      child: meta == null ? null : dateText(meta),
                     ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  record.title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: textPrimary,
-                    height: 1.35,
+                  )
+                : _buildNarrow(
+                    idStyle: idStyle,
+                    titleStyle: titleStyle,
+                    dateStyle: dateStyle,
+                    severityColumn: severity == null ? null : severityColumn,
+                    cvssColumn: cvss == null ? null : cvssColumn,
+                    date: meta == null ? null : dateText(meta),
+                    textMeta: textMeta,
                   ),
-                ),
-              ],
-            ),
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildWide({
+    required TextStyle idStyle,
+    required TextStyle titleStyle,
+    required Widget severityColumn,
+    required Widget cvssColumn,
+    required Widget dateColumn,
+  }) {
+    return Row(
+      children: [
+        _FixedColumn(
+          key: const ValueKey('cve-row-col-id'),
+          alignment: AlignmentDirectional.centerStart,
+          reserve: [Text(_widestId, softWrap: false, style: idStyle)],
+          child: Text(
+            record.cveId,
+            key: const ValueKey('cve-row-id'),
+            softWrap: false,
+            style: idStyle,
+          ),
+        ),
+        const SizedBox(width: _columnGap),
+        severityColumn,
+        const SizedBox(width: _columnGap),
+        cvssColumn,
+        const SizedBox(width: _columnGap),
+        Expanded(
+          // The full title on hover or long press. Its semantics are off:
+          // the Text below is already read.
+          child: Tooltip(
+            message: record.title,
+            excludeFromSemantics: true,
+            child: Text(
+              record.title,
+              key: const ValueKey('cve-row-title'),
+              maxLines: 1,
+              softWrap: false,
+              overflow: TextOverflow.ellipsis,
+              style: titleStyle,
+            ),
+          ),
+        ),
+        const SizedBox(width: _columnGap),
+        dateColumn,
+        const SizedBox(width: 8),
+        CveFixDot(record.fixStatus),
+      ],
+    );
+  }
+
+  Widget _buildNarrow({
+    required TextStyle idStyle,
+    required TextStyle titleStyle,
+    required TextStyle dateStyle,
+    required Widget? severityColumn,
+    required Widget? cvssColumn,
+    required Widget? date,
+    required Color textMeta,
+  }) {
+    final hasBadge = severityColumn != null || cvssColumn != null;
+    // A zero-width, invisible strut in [style]: it adds a line's height to
+    // its parent without taking any width.
+    Widget strut(String text, TextStyle style) => SizedBox(
+      width: 0,
+      child: _reserve(Text(text, softWrap: false, style: style)),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          // Start, so a second badge run doesn't pull the date and dot
+          // down off the id's line.
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  // The date strut makes the Wrap's first run as tall as
+                  // the right-hand group, which holds the date: the date
+                  // (14px sans) is taller than the id (12px mono). A Stack,
+                  // not a Row: a Row would give the id unbounded width, so
+                  // a long id would overflow instead of wrapping.
+                  Stack(
+                    alignment: AlignmentDirectional.centerStart,
+                    children: [
+                      strut('0', dateStyle),
+                      Text(
+                        record.cveId,
+                        key: const ValueKey('cve-row-id'),
+                        style: idStyle,
+                      ),
+                    ],
+                  ),
+                  ?severityColumn,
+                  ?cvssColumn,
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // A zero-width, invisible strut as tall as the Wrap's first
+                // run (the id, the date's line, plus a badge when line 1
+                // has one), so the date and dot centre on the id's line.
+                // Layout, not a build-time measurement (CLAUDE.md: fonts
+                // load after the first build).
+                SizedBox(
+                  width: 0,
+                  child: _reserve(
+                    Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Text('0', style: idStyle, softWrap: false),
+                        Text('0', style: dateStyle, softWrap: false),
+                        if (hasBadge) CveBadge(label: '0', color: textMeta),
+                      ],
+                    ),
+                  ),
+                ),
+                if (date != null) ...[date, const SizedBox(width: 8)],
+                CveFixDot(record.fixStatus),
+              ],
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Text(
+          record.title,
+          key: const ValueKey('cve-row-title'),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: titleStyle,
+        ),
+      ],
     );
   }
 }
