@@ -483,6 +483,46 @@ void main() {
       handle.dispose();
     });
 
+    for (final scale in [1.0, 1.3]) {
+      testWidgets('SORT, severity, fix-status and family pills share one '
+          'height at text scale $scale', (tester) async {
+        setSurface(tester, 1280, heightDp: 900);
+        await tester.pumpWidget(
+          host(CveScreen(repository: _repo()), textScale: scale),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('cve-more-filters-toggle')));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        final family = find.widgetWithText(
+          FilterPill,
+          'OPENSHIFT CONTAINER PLATFORM',
+        );
+        expect(family, findsOneWidget, reason: 'facets loaded');
+        double heightOf(Finder f) => tester.getSize(f.first).height;
+        final sort = heightOf(find.byKey(const ValueKey('cve-sort-published')));
+        final severity = heightOf(
+          find.widgetWithText(FilterPill, CveSeverity.values.first.label),
+        );
+        final fix = heightOf(
+          find.descendant(
+            of: find.byKey(const ValueKey('cve-inline-filters')),
+            matching: find.byType(FilterPill),
+          ),
+        );
+        final familyH = heightOf(family);
+        // ignore: avoid_print
+        print(
+          'text scale $scale pill heights: sort=$sort severity=$severity '
+          'fix=$fix family=$familyH',
+        );
+        expect(severity, sort, reason: 'severity vs sort');
+        expect(fix, sort, reason: 'fix status vs sort');
+        expect(familyH, sort, reason: 'family vs sort');
+      });
+    }
+
     testWidgets('900dp, text scale 1.3: the toggle stays on the FIX STATUS '
         'row', (tester) async {
       setSurface(tester, 900, heightDp: 900);
