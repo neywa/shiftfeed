@@ -30,6 +30,7 @@ import '../widgets/filter_pill.dart';
 import '../widgets/main_app_bar.dart';
 import '../widgets/offline_banner.dart';
 import '../widgets/paywall_sheet.dart';
+import '../widgets/sidebar_section_header.dart';
 import '../widgets/toggle_button.dart';
 import 'bookmarks_screen.dart';
 import 'cve_screen.dart';
@@ -69,6 +70,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Map<String, int> _stableSourceCounts = {};
   List<OcpVersion> _ocpVersions = [];
   List<CveRecord> _latestCves = [];
+  List<Article> _latestReleases = [];
   final CveRepository _cveRepository = CveRepository();
   List<String> _topTags = [];
   Map<String, bool> _bookmarkStates = {};
@@ -128,6 +130,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _loadSourceCounts();
     _loadOcpVersions();
     _loadLatestCves();
+    _loadLatestReleases();
     _loadTopTags();
     _loadScraperStatus();
     _startStatusRefresh();
@@ -270,11 +273,6 @@ class _HomeScreenState extends State<HomeScreen> {
     super.dispose();
   }
 
-  List<Article> get _latestReleases => _articles
-      .where((a) => a.tags.contains('release'))
-      .take(3)
-      .toList();
-
   void _onScroll() {
     if (!_scrollController.hasClients) return;
     final position = _scrollController.position;
@@ -321,6 +319,18 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() => _latestCves = records);
     } on RepoException catch (e) {
       debugPrint('HomeScreen: latest CVEs load failed: $e');
+    }
+  }
+
+  Future<void> _loadLatestReleases() async {
+    // Its own query, independent of the feed's source/tag filters. A failure
+    // keeps the list empty, which hides the sidebar block.
+    try {
+      final releases = await _repository.fetchLatestReleases(limit: 3);
+      if (!mounted) return;
+      setState(() => _latestReleases = releases);
+    } on RepoException catch (e) {
+      debugPrint('HomeScreen: latest releases load failed: $e');
     }
   }
 
@@ -1618,113 +1628,19 @@ class _HomeScreenState extends State<HomeScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (_displayedOcpVersions.isNotEmpty) ...[
-              Text(
-                'LATEST OPENSHIFT RELEASES',
-                style: AppTextStyles.sectionLabel.copyWith(color: _textMuted),
-              ),
-              const SizedBox(height: 12),
-              for (int i = 0; i < _displayedOcpVersions.length; i++) ...[
-                _ocpVersionRow(
-                  _displayedOcpVersions[i],
-                  _ocpVersionAccent(i),
-                ),
-                const SizedBox(height: 10),
-              ],
-              const SizedBox(height: 8),
-              Align(
-                alignment: Alignment.centerRight,
-                child: GestureDetector(
-                  onTap: () {
-                    final summary = _buildVersionSummary();
-                    if (summary.isEmpty) return;
-                    Clipboard.setData(ClipboardData(text: summary));
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Row(
-                          children: [
-                            const Icon(
-                              Icons.check_circle,
-                              color: Color(0xFF00AA44),
-                              size: 16,
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                summary,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: textPrimaryOf(context),
-                                ),
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ],
-                        ),
-                        backgroundColor: surfaceOf(context),
-                        duration: const Duration(seconds: 3),
-                        behavior: SnackBarBehavior.floating,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(6),
-                          side: BorderSide(color: borderOf(context)),
-                        ),
-                      ),
-                    );
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF00AA44).withValues(alpha: 0.1),
-                      border: Border.all(
-                        color: const Color(0xFF00AA44).withValues(alpha: 0.4),
-                        width: 0.5,
-                      ),
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: const [
-                        Icon(Icons.copy, size: 10, color: Color(0xFF00AA44)),
-                        SizedBox(width: 3),
-                        Text(
-                          'COPY',
-                          style: TextStyle(
-                            fontSize: 9,
-                            color: Color(0xFF00AA44),
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 1.0,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Divider(color: _border),
-              const SizedBox(height: 24),
-            ],
+            LatestOcpReleasesSidebar(
+              versions: _displayedOcpVersions,
+              onViewAll: _openVersions,
+              onCopy: _copyVersionSummary,
+            ),
             // The desktop/web entry point to the CVE catalogue: the
             // counterpart of the mobile bottom-nav tab. Hidden when empty.
             LatestCvesSidebar(records: _latestCves, onViewAll: _openCves),
-            if (_latestReleases.isNotEmpty) ...[
-              Text(
-                'LATEST RELEASES',
-                style: AppTextStyles.sectionLabel.copyWith(color: _textMuted),
-              ),
-              const SizedBox(height: 12),
-              for (final release in _latestReleases) ...[
-                _latestReleaseRow(release),
-                const SizedBox(height: 10),
-              ],
-              const SizedBox(height: 12),
-              Divider(color: _border),
-              const SizedBox(height: 24),
-            ],
+            LatestReleasesSidebar(
+              articles: _latestReleases,
+              onViewAll: _viewAllReleases,
+              onOpen: (article) => _onArticleTap(article, desktop: true),
+            ),
             Text(
               "THIS WEEK'S TOP SOURCES",
               style: AppTextStyles.sectionLabel.copyWith(color: _textMuted),
@@ -1820,91 +1736,56 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Color _ocpVersionAccent(int index) {
-    if (index <= 1) return _kReleaseGreen;
-    if (index <= 3) return const Color(0xFFFFAA00);
-    return _textMuted;
-  }
-
-  Widget _ocpVersionRow(OcpVersion version, Color accent) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: _openVersions,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 2),
-          child: Row(
-            children: [
-              Icon(Icons.layers, size: 12, color: accent),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text.rich(
-                  TextSpan(
-                    children: [
-                      TextSpan(
-                        text: version.minorVersion,
-                        style: TextStyle(
-                          color: _textPrimary,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      TextSpan(
-                        text: '  →  ${version.latestStable}',
-                        style: TextStyle(color: _textSecondary),
-                      ),
-                    ],
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 11),
+  void _copyVersionSummary() {
+    final summary = _buildVersionSummary();
+    if (summary.isEmpty) return;
+    Clipboard.setData(ClipboardData(text: summary));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Row(
+          children: [
+            const Icon(
+              Icons.check_circle,
+              color: Color(0xFF00AA44),
+              size: 16,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                summary,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: textPrimaryOf(context),
                 ),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
               ),
-              const SizedBox(width: 4),
-              Text(
-                timeago.format(version.updatedAt),
-                style: AppTextStyles.caption.copyWith(color: _textMuted),
-              ),
-            ],
-          ),
+            ),
+          ],
+        ),
+        backgroundColor: surfaceOf(context),
+        duration: const Duration(seconds: 3),
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(6),
+          side: BorderSide(color: borderOf(context)),
         ),
       ),
     );
   }
 
-  Widget _latestReleaseRow(Article article) {
-    final when = article.publishedAt ?? article.createdAt;
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: () => _onArticleTap(article, desktop: true),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 2),
-          child: Row(
-            children: [
-              const Icon(
-                Icons.rocket_launch,
-                size: 12,
-                color: _kReleaseGreen,
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  article.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11, color: _textPrimary),
-                ),
-              ),
-              const SizedBox(width: 4),
-              Text(
-                timeago.format(when),
-                style: AppTextStyles.caption.copyWith(color: _textMuted),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
+  // Interim: a dedicated releases screen (prompt 2) replaces this.
+  void _viewAllReleases() {
+    // An active search hides the tag filter, so clear it first.
+    if (_isSearchMode || _searchQuery.isNotEmpty) _clearSearch();
+    _onTagSelected('release');
+    if (_scrollController.hasClients) {
+      _scrollController.animateTo(
+        0,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOut,
+      );
+    }
   }
 
   Widget _topSourceRow(String source, int count, int maxCount) {
@@ -2152,36 +2033,10 @@ class LatestCvesSidebar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (records.isEmpty) return const SizedBox.shrink();
-    final muted = textMutedOf(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: onViewAll,
-            child: Row(
-              children: [
-                Text(
-                  'LATEST CVES',
-                  style: AppTextStyles.sectionLabel.copyWith(color: muted),
-                ),
-                const SizedBox(width: 6),
-                Icon(Icons.arrow_forward, size: 11, color: muted),
-                const Spacer(),
-                const Text(
-                  'VIEW ALL',
-                  style: TextStyle(
-                    fontSize: 9,
-                    color: kRed,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 1,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
+        SidebarSectionHeader(title: 'LATEST CVES', onViewAll: onViewAll),
         const SizedBox(height: 12),
         for (final r in records) ...[
           _row(context, r),
@@ -2264,6 +2119,210 @@ class LatestCvesSidebar extends StatelessWidget {
                 softWrap: false,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: 11, height: 1.35, color: primary),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The desktop right sidebar's "LATEST OCP RELEASES" block: the newest
+/// active OCP minors with their latest stable z-stream, then a COPY chip.
+///
+/// Only the header is interactive: it (and VIEW ALL) calls [onViewAll],
+/// which opens the Versions screen. The rows are plain display, with no
+/// ink, cursor, tap handler or button semantics. COPY calls [onCopy].
+/// Renders nothing when [versions] is empty.
+///
+/// Its own widget, not a HomeScreen method, so it can be tested without
+/// HomeScreen's Supabase-backed state.
+class LatestOcpReleasesSidebar extends StatelessWidget {
+  final List<OcpVersion> versions;
+  final VoidCallback onViewAll;
+  final VoidCallback onCopy;
+
+  const LatestOcpReleasesSidebar({
+    super.key,
+    required this.versions,
+    required this.onViewAll,
+    required this.onCopy,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (versions.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SidebarSectionHeader(
+          title: 'LATEST OCP RELEASES',
+          onViewAll: onViewAll,
+        ),
+        const SizedBox(height: 12),
+        for (int i = 0; i < versions.length; i++) ...[
+          _row(context, versions[i], _accent(context, i)),
+          const SizedBox(height: 10),
+        ],
+        const SizedBox(height: 8),
+        Align(
+          alignment: Alignment.centerRight,
+          child: GestureDetector(
+            onTap: onCopy,
+            child: Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 6,
+                vertical: 3,
+              ),
+              decoration: BoxDecoration(
+                color: const Color(0xFF00AA44).withValues(alpha: 0.1),
+                border: Border.all(
+                  color: const Color(0xFF00AA44).withValues(alpha: 0.4),
+                  width: 0.5,
+                ),
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: const [
+                  Icon(Icons.copy, size: 10, color: Color(0xFF00AA44)),
+                  SizedBox(width: 3),
+                  Text(
+                    'COPY',
+                    style: TextStyle(
+                      fontSize: 9,
+                      color: Color(0xFF00AA44),
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 1.0,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Divider(color: borderOf(context)),
+        const SizedBox(height: 24),
+      ],
+    );
+  }
+
+  Color _accent(BuildContext context, int index) {
+    if (index <= 1) return _kReleaseGreen;
+    if (index <= 3) return const Color(0xFFFFAA00);
+    return textMutedOf(context);
+  }
+
+  Widget _row(BuildContext context, OcpVersion version, Color accent) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        children: [
+          Icon(Icons.layers, size: 12, color: accent),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(
+                    text: version.minorVersion,
+                    style: TextStyle(
+                      color: textPrimaryOf(context),
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  TextSpan(
+                    text: '  →  ${version.latestStable}',
+                    style: TextStyle(color: textSecondaryOf(context)),
+                  ),
+                ],
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 11),
+            ),
+          ),
+          const SizedBox(width: 4),
+          Text(
+            timeago.format(version.updatedAt),
+            style: AppTextStyles.caption.copyWith(color: textMutedOf(context)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The desktop right sidebar's "LATEST RELEASES" block: the three newest
+/// `release`-tagged articles, from [ArticleRepository.fetchLatestReleases].
+/// That is its own query, so the block doesn't follow the feed's source or
+/// tag filters.
+///
+/// The header (and VIEW ALL) calls [onViewAll]; a row calls [onOpen] with
+/// its article. Renders nothing when [articles] is empty.
+class LatestReleasesSidebar extends StatelessWidget {
+  final List<Article> articles;
+  final VoidCallback onViewAll;
+  final ValueChanged<Article> onOpen;
+
+  const LatestReleasesSidebar({
+    super.key,
+    required this.articles,
+    required this.onViewAll,
+    required this.onOpen,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (articles.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SidebarSectionHeader(title: 'LATEST RELEASES', onViewAll: onViewAll),
+        const SizedBox(height: 12),
+        for (final article in articles) ...[
+          _row(context, article),
+          const SizedBox(height: 10),
+        ],
+        const SizedBox(height: 12),
+        Divider(color: borderOf(context)),
+        const SizedBox(height: 24),
+      ],
+    );
+  }
+
+  Widget _row(BuildContext context, Article article) {
+    final when = article.publishedAt ?? article.createdAt;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () => onOpen(article),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Row(
+            children: [
+              const Icon(
+                Icons.rocket_launch,
+                size: 12,
+                color: _kReleaseGreen,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  article.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11, color: textPrimaryOf(context)),
+                ),
+              ),
+              const SizedBox(width: 4),
+              Text(
+                timeago.format(when),
+                style: AppTextStyles.caption.copyWith(
+                  color: textMutedOf(context),
+                ),
               ),
             ],
           ),
