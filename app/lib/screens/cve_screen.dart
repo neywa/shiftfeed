@@ -30,7 +30,8 @@ const double kCveDetailMaxWidth = 860;
 ///
 /// At every width it's a list, and a tap pushes the detail as a route.
 /// Below [kCveDesktopBreakpoint] the non-severity filters sit in a bottom
-/// sheet. At or above it they are inline.
+/// sheet. At or above it every sort and filter control sits behind one
+/// FILTERS toggle, collapsed by default, so the list comes first.
 class CveScreen extends StatefulWidget {
   /// Whether this screen is the visible tab. Inside the mobile
   /// `IndexedStack` the State is kept alive, so `initState` runs only once
@@ -92,9 +93,10 @@ class _CveScreenState extends State<CveScreen> {
   bool _familyFacetsFailed = false;
   bool _familyFacetsRequested = false;
 
-  /// Desktop's "More filters" section. Session-only state: never persisted,
-  /// collapsed again on the next launch.
-  bool _moreFiltersExpanded = false;
+  /// Desktop's FILTERS panel, which holds every sort and filter control.
+  /// Session-only state: never persisted, collapsed again on the next
+  /// launch.
+  bool _filtersExpanded = false;
 
   /// True until [CveScreen.initialCveId]'s detail route has been pushed, so
   /// it is pushed at most once (a resize rebuilds the LayoutBuilder).
@@ -490,126 +492,41 @@ class _CveScreenState extends State<CveScreen> {
     );
   }
 
-  /// The 8dp rhythm governing the whole control block: red rule → SORT
-  /// row → FILTER row (desktop: the MORE FILTERS toggle at its right end;
-  /// expanded: → 2 × [_gap] → FIX STATUS row → 2 × [_gap] → PRODUCT FAMILY
-  /// row → 2 × [_gap] → COMPONENT row → [_gap] → HIDE RHCOS-ONLY row) →
-  /// [_gap] → grey divider → first CVE card. One constant so the gaps can't
-  /// drift apart. (The gaps inside the panel are [CveFilterPanel]'s own
+  /// The 8dp rhythm governing the whole control block. One constant so the
+  /// gaps can't drift apart.
+  ///
+  /// Mobile: red rule → SORT row → FILTER row → [_gap] → grey divider →
+  /// first CVE card.
+  ///
+  /// Desktop, collapsed: red rule → FILTERS toggle row → [_gap] → divider →
+  /// first card. Expanded, after the toggle row: 2 × [_gap] → SORT →
+  /// [_gap] → SEVERITY → 2 × [_gap] → FIX STATUS → 2 × [_gap] → PRODUCT
+  /// FAMILY → 2 × [_gap] → COMPONENT → [_gap] → HIDE RHCOS-ONLY → [_gap] →
+  /// divider. (The gaps inside the panel are [CveFilterPanel]'s own
   /// 16 / 16 / 8, shared with the mobile sheet.)
   static const double _gap = 8;
 
   /// Gap between a row's label and its controls.
   static const double _labelGap = 10;
 
-  Widget _buildControls({required bool desktop, required double hPad}) {
-    // textSecondary, not textMuted: muted is #555555, which against the
-    // #0D0D0D dark background is 2.61:1. Secondary clears 5:1. The size is
-    // the pills' own, so a label and its pills read as one line of text.
-    final labelStyle = TextStyle(
-      fontSize: FilterPill.fontSize,
-      color: textSecondaryOf(context),
-      letterSpacing: 1.5,
-      fontWeight: FontWeight.w700,
-    );
-    final count = _selection.activeCount;
-    // The label column is as wide as the widest label among the rows
-    // actually shown. Mobile has no rows past FILTER, so it must not widen
-    // the column there: that would squeeze the sort pills at 384dp.
-    final labels = desktop ? _desktopRowLabels : _mobileRowLabels;
+  // textSecondary, not textMuted: muted is #555555, which against the
+  // #0D0D0D dark background is 2.61:1. Secondary clears 5:1. The size is
+  // the pills' own, so a label and its pills read as one line of text.
+  TextStyle _labelStyle() => TextStyle(
+    fontSize: FilterPill.fontSize,
+    color: textSecondaryOf(context),
+    letterSpacing: 1.5,
+    fontWeight: FontWeight.w700,
+  );
 
+  Widget _buildControls({required bool desktop, required double hPad}) {
     return Padding(
       key: const ValueKey('cve-controls'),
       padding: EdgeInsets.fromLTRB(hPad, _gap, hPad, _gap),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _rowLabel('SORT', labelStyle, labels),
-              const SizedBox(width: _labelGap),
-              // A Wrap, like the FILTER row: if the pills ever outgrow the
-              // line (larger text scales), a sideways scroll would hide
-              // "CVE ID" with nothing to say it's there. runSpacing keeps
-              // the 8dp rhythm when it wraps.
-              Expanded(
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: _gap,
-                  children: [
-                    // Short labels so all three fit one line at 384dp and
-                    // text scale 1.0; the Wrap only engages above that.
-                    _sortPill('PUBLISHED', CveSort.published),
-                    _sortPill('FIXED', CveSort.fixDate),
-                    _sortPill('CVE ID', CveSort.number),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: _gap),
-          // Desktop: the MORE FILTERS toggle sits at the row's right end, on
-          // the controls' right edge, where mobile puts its FILTERS pill.
-          // The row is start-aligned and the toggle is a FilterPill, so if
-          // the severity pills wrap it stays on their first line.
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _rowLabel('FILTER', labelStyle, labels),
-              const SizedBox(width: _labelGap),
-              Expanded(
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final s in CveSeverity.values) _severityPill(s),
-                    if (!desktop)
-                      FilterPill(
-                        key: const ValueKey('cve-filters-button'),
-                        label: count == 0 ? 'FILTERS' : 'FILTERS · $count',
-                        selected: count > 0,
-                        leading: Icon(
-                          Icons.tune,
-                          size: 12,
-                          color: count > 0
-                              ? onAccent(kRed)
-                              : textSecondaryOf(context),
-                        ),
-                        onTap: _openFilterSheet,
-                      ),
-                  ],
-                ),
-              ),
-              if (desktop) ...[const SizedBox(width: 8), _moreFiltersToggle()],
-            ],
-          ),
-          // Fix status, family, component and RHCOS sit behind the toggle,
-          // collapsed by default (and not built while collapsed): shown
-          // inline they put ~490px of controls above the first row at
-          // 1280dp, and the family pills arriving after the list pushed it
-          // down.
-          if (desktop && _moreFiltersExpanded) ...[
-            const SizedBox(height: _gap * 2),
-            // FIX STATUS, PRODUCT FAMILY, COMPONENT and HIDE RHCOS-ONLY are
-            // labelled rows in the shared label column, each pill height.
-            CveFilterPanel(
-              key: const ValueKey('cve-more-filters'),
-              selection: _selection,
-              onChanged: _applySelection,
-              familyFacets: _familyFacets,
-              familyFacetsFailed: _familyFacetsFailed,
-              searchComponents: _repository.searchComponentFacets,
-              sectionBuilder: (label, child, {announceLabel = true}) =>
-                  _labelledRow(
-                    label,
-                    child,
-                    labelStyle,
-                    labels,
-                    announceLabel: announceLabel,
-                  ),
-            ),
-          ],
+          ...(desktop ? _desktopControls() : _mobileControls()),
           const SizedBox(height: _gap),
           Divider(color: borderOf(context), height: 1),
         ],
@@ -617,19 +534,138 @@ class _CveScreenState extends State<CveScreen> {
     );
   }
 
-  Widget _moreFiltersToggle() {
-    final count = _selection.moreCount;
+  /// SORT and FILTER inline, the rest in the bottom sheet behind the
+  /// FILTERS pill at the end of the FILTER row.
+  List<Widget> _mobileControls() {
+    final labelStyle = _labelStyle();
+    final count = _selection.activeCount;
+    // Mobile has no rows past FILTER, so it must not widen the column:
+    // that would squeeze the sort pills at 384dp.
+    const labels = _mobileRowLabels;
+    return [
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _rowLabel('SORT', labelStyle, labels),
+          const SizedBox(width: _labelGap),
+          // A Wrap, like the FILTER row: if the pills ever outgrow the
+          // line (larger text scales), a sideways scroll would hide
+          // "CVE ID" with nothing to say it's there. runSpacing keeps
+          // the 8dp rhythm when it wraps.
+          Expanded(
+            child: Wrap(spacing: 8, runSpacing: _gap, children: _sortPills()),
+          ),
+        ],
+      ),
+      const SizedBox(height: _gap),
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _rowLabel('FILTER', labelStyle, labels),
+          const SizedBox(width: _labelGap),
+          Expanded(
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final s in CveSeverity.values) _severityPill(s),
+                FilterPill(
+                  key: const ValueKey('cve-filters-button'),
+                  label: count == 0 ? 'FILTERS' : 'FILTERS · $count',
+                  selected: count > 0,
+                  leading: Icon(
+                    Icons.tune,
+                    size: 12,
+                    color: count > 0
+                        ? onAccent(kRed)
+                        : textSecondaryOf(context),
+                  ),
+                  onTap: _openFilterSheet,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    ];
+  }
+
+  /// Desktop: the list comes first. Collapsed, the controls are one row
+  /// holding only the FILTERS toggle, on the controls' right edge. Every
+  /// sort and filter control sits behind it and is not built while
+  /// collapsed.
+  List<Widget> _desktopControls() {
+    if (!_filtersExpanded) {
+      return [Align(alignment: Alignment.centerRight, child: _filtersToggle())];
+    }
+    final labelStyle = _labelStyle();
+    const labels = _desktopRowLabels;
+    Widget row(String? label, Widget child, {bool announceLabel = true}) =>
+        _labelledRow(
+          label,
+          child,
+          labelStyle,
+          labels,
+          announceLabel: announceLabel,
+        );
+    // Each pill in its own anchor, as in CveFixStatusPills: a Wrap reports
+    // its highest child baseline, so the label centres on the first line
+    // even when the pills wrap.
+    Widget pills(List<Widget> children) => Wrap(
+      spacing: 8,
+      runSpacing: _gap,
+      children: [for (final c in children) CveRowAnchor(child: c)],
+    );
+    return [
+      Align(alignment: Alignment.centerRight, child: _filtersToggle()),
+      const SizedBox(height: _gap * 2),
+      Column(
+        key: const ValueKey('cve-desktop-filters'),
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          row('SORT', pills(_sortPills())),
+          const SizedBox(height: _gap),
+          // SEVERITY, not FILTER, so it can't be confused with the
+          // FILTERS toggle above it.
+          row(
+            'SEVERITY',
+            pills([for (final s in CveSeverity.values) _severityPill(s)]),
+          ),
+          const SizedBox(height: _gap * 2),
+          // FIX STATUS, PRODUCT FAMILY, COMPONENT and HIDE RHCOS-ONLY are
+          // labelled rows in the same column, each pill height.
+          CveFilterPanel(
+            key: const ValueKey('cve-more-filters'),
+            selection: _selection,
+            onChanged: _applySelection,
+            familyFacets: _familyFacets,
+            familyFacetsFailed: _familyFacetsFailed,
+            searchComponents: _repository.searchComponentFacets,
+            sectionBuilder: (label, child, {announceLabel = true}) =>
+                row(label, child, announceLabel: announceLabel),
+          ),
+        ],
+      ),
+    ];
+  }
+
+  /// Desktop's single toggle. Its count is every active filter behind it:
+  /// the sheet's set ([CveFilterSelection.moreCount]) plus the severities,
+  /// which are inline on mobile and so not in that count. Sort always has
+  /// a value and is not counted.
+  Widget _filtersToggle() {
+    final count = _selection.moreCount + _severities.length;
     final active = count > 0;
     return FilterPill(
       key: const ValueKey('cve-more-filters-toggle'),
-      label: active ? 'MORE FILTERS · $count' : 'MORE FILTERS',
+      label: active ? 'FILTERS · $count' : 'FILTERS',
       selected: active,
       leading: Icon(
-        _moreFiltersExpanded ? Icons.expand_less : Icons.expand_more,
+        _filtersExpanded ? Icons.expand_less : Icons.expand_more,
         size: 14,
         color: active ? onAccent(kRed) : textSecondaryOf(context),
       ),
-      onTap: () => setState(() => _moreFiltersExpanded = !_moreFiltersExpanded),
+      onTap: () => setState(() => _filtersExpanded = !_filtersExpanded),
     );
   }
 
@@ -638,12 +674,12 @@ class _CveScreenState extends State<CveScreen> {
   /// FILTER (the rest are in its sheet), so its column is sized by SORT /
   /// FILTER alone.
   ///
-  /// Desktop holds all six labels ALWAYS, the four MORE FILTERS rows
-  /// included, collapsed or not: if the column only widened on expand,
-  /// every pill row above would shift right when the panel opens.
+  /// Desktop's set is all six of its labels, always: the column is only
+  /// built while expanded, and a fixed set keeps its width the same on
+  /// every expand.
   static const _desktopRowLabels = [
     'SORT',
-    'FILTER',
+    'SEVERITY',
     'FIX STATUS',
     'PRODUCT FAMILY',
     'COMPONENT',
@@ -651,7 +687,7 @@ class _CveScreenState extends State<CveScreen> {
   ];
   static const _mobileRowLabels = ['SORT', 'FILTER'];
 
-  /// A MORE FILTERS section as a labelled row: [label] in the shared label
+  /// A desktop control row as a labelled row: [label] in the shared label
   /// column, [child] on the pill axis after [_labelGap]. A null [label]
   /// gives a blank slot, so the indent comes from the same layout as the
   /// labelled rows, never a number. [announceLabel] false keeps the
@@ -735,6 +771,14 @@ class _CveScreenState extends State<CveScreen> {
       ],
     );
   }
+
+  List<Widget> _sortPills() => [
+    // Short labels so all three fit one line at 384dp and text scale 1.0;
+    // the Wrap only engages above that.
+    _sortPill('PUBLISHED', CveSort.published),
+    _sortPill('FIXED', CveSort.fixDate),
+    _sortPill('CVE ID', CveSort.number),
+  ];
 
   /// A sort option: the same [FilterPill] as the severity row, so the two
   /// rows read as one block. Single-select; the SORT label says so.

@@ -38,10 +38,10 @@ class CveFilterSelection {
 
   bool get isEmpty => activeCount == 0;
 
-  /// The filters behind desktop's "More filters" toggle. That is the same set
-  /// the mobile sheet holds (fix status, family, component, RHCOS), so it is
-  /// [activeCount]: one definition, so the two counts can't drift and nothing
-  /// is counted twice.
+  /// The filters the mobile sheet holds (fix status, family, component,
+  /// RHCOS): [activeCount], one definition, so the counts can't drift and
+  /// nothing is counted twice. Desktop's FILTERS toggle shows this plus the
+  /// selected severities, which are screen state, not part of the selection.
   int get moreCount => activeCount;
 
   CveFilterSelection copyWith({
@@ -82,7 +82,7 @@ Set<T> _toggled<T>(Set<T> set, T value) {
 
 /// The fix-status pills, one per [CveFixStatus], with no heading. Used only
 /// by [CveFilterPanel]: under its FIX STATUS heading in the mobile sheet, and
-/// as the first labelled row of desktop's MORE FILTERS panel. Each pill sits
+/// as the FIX STATUS row of desktop's FILTERS panel. Each pill sits
 /// in a [CveRowAnchor], like the family pills, so a labelled row centres its
 /// label on the first line of pills.
 ///
@@ -197,7 +197,7 @@ class CveFilterPanel extends StatefulWidget {
   /// How the sections are laid out. Null (the mobile sheet): a 9px heading
   /// above each section. The desktop control block passes a builder that
   /// puts FIX STATUS, PRODUCT FAMILY, COMPONENT and HIDE RHCOS-ONLY, in that
-  /// order, in its shared label column, as labelled rows like SORT / FILTER.
+  /// order, in its shared label column, as labelled rows like SORT / SEVERITY.
   /// The sections' first-line controls are wrapped in [CveRowAnchor] so
   /// such a row can centre its label on them.
   ///
