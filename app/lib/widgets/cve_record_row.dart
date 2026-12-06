@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show OverflowBoxFit;
+import 'package:flutter/rendering.dart'
+    show BoxParentData, OverflowBoxFit, RenderShiftedBox;
 import 'package:intl/intl.dart';
 
 import '../models/cve_fix_status.dart';
@@ -33,6 +34,150 @@ class CveSeverityBadge extends StatelessWidget {
     color: severity.color,
     alignment: fill ? Alignment.center : null,
   );
+}
+
+/// The compact severity mark of the desktop sidebar's LATEST CVES block: a
+/// square holding the first letter of [CveSeverity.label] (C, H, M, L), in
+/// [CveBadge]'s colour treatment. Sidebar only; the CVE screen and the
+/// detail keep [CveSeverityBadge].
+///
+/// **Square by layout.** The letter sits on invisible copies of every
+/// severity's letter, so the box is the widest letter's box whatever the
+/// severity, and [_SquareBox] makes it max(width, height) on both sides;
+/// equal padding round a square keeps it square. No TextPainter and no
+/// fixed number, so it holds at every text scale.
+///
+/// A lone letter means nothing to a screen reader: the [Semantics] label
+/// reads "Severity: Critical", the letter itself is excluded, and the
+/// [Tooltip] (full label) has its own semantics off, so it is read once.
+class CveSeverityLetter extends StatelessWidget {
+  final CveSeverity severity;
+
+  const CveSeverityLetter(this.severity, {super.key});
+
+  /// The text size, CveBadge's 9px.
+  static const double fontSize = 9;
+
+  /// Padding on every side of the letter's square.
+  static const double padding = 2;
+
+  /// An empty slot exactly the square's size, with no border, fill, letter
+  /// or semantics, for an unrated CVE so the content after it stays aligned.
+  /// It is not a [CveSeverityLetter], so it never reads as a severity.
+  static Widget blank({Key? key}) => _letterSquare(key: key);
+
+  static String _letterOf(CveSeverity s) => s.label.substring(0, 1);
+
+  static Widget _letterSquare({Key? key, CveSeverity? severity}) {
+    final s = severity;
+    TextStyle style(Color? color) => TextStyle(
+      fontSize: fontSize,
+      color: color,
+      fontWeight: FontWeight.w700,
+      letterSpacing: 0,
+    );
+    return Padding(
+      key: key,
+      padding: const EdgeInsets.all(padding),
+      child: _SquareBox(
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            for (final v in CveSeverity.values)
+              _reserve(Text(_letterOf(v), style: style(null))),
+            if (s != null)
+              Text(
+                _letterOf(s),
+                key: const ValueKey('cve-severity-letter-text'),
+                style: style(s.color),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final label = severity.label;
+    final color = severity.color;
+    return Semantics(
+      container: true,
+      label: 'Severity: ${label[0]}${label.substring(1).toLowerCase()}',
+      child: Tooltip(
+        message: label,
+        excludeFromSemantics: true,
+        child: ExcludeSemantics(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: 0.15),
+              border: Border.all(color: color, width: 0.5),
+              borderRadius: BorderRadius.circular(3),
+            ),
+            child: _letterSquare(severity: severity),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Sizes itself to a square of side max(child width, child height), the
+/// child laid out loose and centred. Layout only: [CveSeverityLetter].
+class _SquareBox extends SingleChildRenderObjectWidget {
+  const _SquareBox({required Widget super.child});
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderSquareBox();
+}
+
+class _RenderSquareBox extends RenderShiftedBox {
+  _RenderSquareBox() : super(null);
+
+  double _side(double w, double h) => w > h ? w : h;
+
+  double _intrinsic() {
+    final c = child;
+    if (c == null) return 0;
+    return _side(
+      c.getMaxIntrinsicWidth(double.infinity),
+      c.getMaxIntrinsicHeight(double.infinity),
+    );
+  }
+
+  @override
+  double computeMinIntrinsicWidth(double height) => _intrinsic();
+  @override
+  double computeMaxIntrinsicWidth(double height) => _intrinsic();
+  @override
+  double computeMinIntrinsicHeight(double width) => _intrinsic();
+  @override
+  double computeMaxIntrinsicHeight(double width) => _intrinsic();
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) {
+    final c = child;
+    if (c == null) return constraints.smallest;
+    final s = c.getDryLayout(constraints.loosen());
+    final side = _side(s.width, s.height);
+    return constraints.constrain(Size(side, side));
+  }
+
+  @override
+  void performLayout() {
+    final c = child;
+    if (c == null) {
+      size = constraints.smallest;
+      return;
+    }
+    c.layout(constraints.loosen(), parentUsesSize: true);
+    final side = _side(c.size.width, c.size.height);
+    size = constraints.constrain(Size(side, side));
+    (c.parentData! as BoxParentData).offset = Offset(
+      (size.width - c.size.width) / 2,
+      (size.height - c.size.height) / 2,
+    );
+  }
 }
 
 /// A small tinted label. [color] drives the border, the fill and the text.
