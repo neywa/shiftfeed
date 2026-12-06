@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:intl/intl.dart' show DateFormat;
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timeago/timeago.dart' as timeago;
@@ -23,6 +24,7 @@ import '../utils/favicons.dart';
 import '../utils/open_article.dart';
 import '../widgets/article_card.dart';
 import '../widgets/brand_title.dart';
+import '../widgets/cve_record_row.dart' show CveSeverityBadge;
 import '../widgets/error_state.dart';
 import '../widgets/filter_pill.dart';
 import '../widgets/main_app_bar.dart';
@@ -2192,16 +2194,28 @@ class LatestCvesSidebar extends StatelessWidget {
     );
   }
 
-  /// Indent of line 2 under the CVE id: the dot's width plus its gap.
-  static const double _titleIndent = 8 + 6;
+  /// The publication date as `30 May`: day and month, no year, in UTC like
+  /// `formatCveDate`. The block only shows the four newest CVEs, so the year
+  /// is the current one. "20 hours ago" (66.2dp at 11px) and `30 May 2026`
+  /// (65.8dp) both left a 6-digit id beside CRITICAL 4dp short at 240dp;
+  /// `30 May` is 36.8dp.
+  @visibleForTesting
+  static String formatDate(DateTime d) =>
+      DateFormat('d MMM').format(d.isUtc ? d : d.toUtc());
 
-  /// Two lines: dot + CVE id + right-aligned age, then the title (up to two
-  /// lines) under the id. One line left the title ~8 characters in the
-  /// ~240dp sidebar once a 6-digit id and "20 hours ago" took their share.
+  /// Exactly two lines. Line 1: the CVE id, the severity badge (none when
+  /// unrated, never a guess) and the right-aligned publication date
+  /// ([formatDate]). Line 2: the start of the title, one line, ellipsised.
+  ///
+  /// On line 1 the id is the only flexible part: the badge and the date keep
+  /// their natural widths. The id sits in an Expanded inner Row rather than
+  /// beside a Spacer, because a Flexible id next to a Spacer would get only
+  /// half the free space and ellipsise while room remained. The empty space
+  /// left in the inner Row pushes the date to the right edge.
   Widget _row(BuildContext context, CveRecord r) {
     final primary = textPrimaryOf(context);
     final muted = textMutedOf(context);
-    final fix = r.fixStatus;
+    final severity = r.severity;
     final published = r.publicDate;
     return Material(
       color: Colors.transparent,
@@ -2214,55 +2228,47 @@ class LatestCvesSidebar extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  // Fix-status light. An unknown status gets a hollow muted
-                  // ring rather than a guessed colour.
-                  Tooltip(
-                    message: fix?.label ?? 'Fix status unknown',
-                    child: Container(
-                      width: 8,
-                      height: 8,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: fix?.colorOf(context),
-                        border: fix == null
-                            ? Border.all(color: muted, width: 1)
-                            : null,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
                   Expanded(
-                    child: Text(
-                      r.cveId,
-                      maxLines: 1,
-                      softWrap: false,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: primary,
-                      ),
+                    child: Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            r.cveId,
+                            maxLines: 1,
+                            softWrap: false,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: primary,
+                            ),
+                          ),
+                        ),
+                        if (severity != null) ...[
+                          const SizedBox(width: 8),
+                          CveSeverityBadge(severity),
+                        ],
+                      ],
                     ),
                   ),
                   if (published != null) ...[
                     const SizedBox(width: 6),
                     Text(
-                      timeago.format(published),
+                      formatDate(published),
                       maxLines: 1,
+                      softWrap: false,
                       style: AppTextStyles.caption.copyWith(color: muted),
                     ),
                   ],
                 ],
               ),
               const SizedBox(height: 3),
-              Padding(
-                padding: const EdgeInsets.only(left: _titleIndent),
-                child: Text(
-                  r.title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11, height: 1.35, color: primary),
-                ),
+              Text(
+                r.title,
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 11, height: 1.35, color: primary),
               ),
             ],
           ),
