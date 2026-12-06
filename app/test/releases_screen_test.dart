@@ -1,0 +1,368 @@
+// The releases screen: loading by project, paging, empty / error states,
+// the desktop table and the mobile two-line rows.
+//
+// The repository is a fake ArticleRepository (only fetchReleases is
+// overridden, so no Supabase client is ever touched), in the style of
+// FakeCveRepository in cve_test_support.dart.
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shiftfeed/models/article.dart';
+import 'package:shiftfeed/repositories/article_repository.dart';
+import 'package:shiftfeed/screens/releases_screen.dart';
+
+import 'cve_test_support.dart';
+
+typedef ReleasesCall = ({int limit, int offset, String? projectTag});
+
+class FakeReleasesRepository extends ArticleRepository {
+  FakeReleasesRepository(this.handler);
+
+  /// Answers each call. Return a Completer's future to hold a response.
+  Future<List<Article>> Function(ReleasesCall call) handler;
+
+  final List<ReleasesCall> calls = [];
+
+  @override
+  Future<List<Article>> fetchReleases({
+    int limit = 30,
+    int offset = 0,
+    String? projectTag,
+  }) {
+    final call = (limit: limit, offset: offset, projectTag: projectTag);
+    calls.add(call);
+    return handler(call);
+  }
+}
+
+Article release(
+  String title, {
+  List<String> tags = const ['release', 'istio'],
+  String source = 'GitHub Releases',
+  DateTime? published,
+}) => Article(
+  id: title,
+  title: title,
+  url: 'https://example.com/$title',
+  source: source,
+  tags: tags,
+  publishedAt: published ?? DateTime.utc(2026, 5, 30, 12),
+  createdAt: DateTime.utc(2026, 12, 1),
+);
+
+List<Article> page(String prefix, int n) => [
+  for (var i = 0; i < n; i++) release('$prefix $i'),
+];
+
+Widget screen(
+  FakeReleasesRepository repo, {
+  ReleaseArticleOpener? onOpen,
+  double textScale = 1.0,
+}) => host(
+  ReleasesScreen(repository: repo, onOpenArticle: onOpen),
+  textScale: textScale,
+);
+
+Finder pill(String? tag) =>
+    find.byKey(ValueKey('releases-project-${tag ?? 'all'}'));
+
+Finder inRow(int i, String key) => find.descendant(
+  of: find.byType(ReleaseRow).at(i),
+  matching: find.byKey(ValueKey(key)),
+);
+
+void main() {
+  setUpAll(loadAppFonts);
+
+  group('loading', () {
+    testWidgets('default is ALL; a project reloads page one with its tag', (
+      tester,
+    ) async {
+      setSurface(tester, 1280);
+      final repo = FakeReleasesRepository((_) async => page('r', 3));
+      await tester.pumpWidget(screen(repo));
+      await tester.pumpAndSettle();
+      expect(repo.calls.single, (limit: 30, offset: 0, projectTag: null));
+      expect(find.byType(ReleaseRow), findsNWidgets(3));
+
+      await tester.tap(pill('istio'));
+      await tester.pumpAndSettle();
+      expect(repo.calls.last, (limit: 30, offset: 0, projectTag: 'istio'));
+
+      // Re-tapping the selected project does not reload.
+      final before = repo.calls.length;
+      await tester.tap(pill('istio'));
+      await tester.pumpAndSettle();
+      expect(repo.calls.length, before);
+    });
+
+    testWidgets('a slow first response arriving after the second is dropped', (
+      tester,
+    ) async {
+      setSurface(tester, 1280);
+      final slowAll = Completer<List<Article>>();
+      final fastIstio = Completer<List<Article>>();
+      final repo = FakeReleasesRepository(
+        (call) => call.projectTag == null ? slowAll.future : fastIstio.future,
+      );
+      await tester.pumpWidget(screen(repo));
+      await tester.pump();
+      await tester.tap(pill('istio'));
+      await tester.pump();
+      expect(repo.calls.map((c) => c.projectTag), [null, 'istio']);
+
+      fastIstio.complete([release('istio-only')]);
+      await tester.pumpAndSettle();
+      slowAll.complete([release('stale-all-1'), release('stale-all-2')]);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ReleaseRow), findsOneWidget);
+      expect(
+        tester.widget<Text>(inRow(0, 'release-row-title')).data,
+        'istio-only',
+      );
+    });
+  });
+
+  group('paging', () {
+    for (final width in [1280.0, 384.0]) {
+      testWidgets('the bottom requests offset 30; a short page stops it '
+          '(${width.toInt()}dp)', (tester) async {
+        setSurface(tester, width);
+        final repo = FakeReleasesRepository(
+          (call) async =>
+              call.offset == 0 ? page('first', 30) : page('second', 5),
+        );
+        await tester.pumpWidget(screen(repo));
+        await tester.pumpAndSettle();
+        expect(repo.calls, hasLength(1));
+
+        final list = find.byType(CustomScrollView);
+        for (var i = 0; i < 6 && repo.calls.length < 2; i++) {
+          await tester.drag(list, const Offset(0, -3000));
+          await tester.pumpAndSettle();
+        }
+        expect(repo.calls, hasLength(2));
+        expect(repo.calls.last, (limit: 30, offset: 30, projectTag: null));
+
+        for (var i = 0; i < 4; i++) {
+          await tester.drag(list, const Offset(0, -3000));
+          await tester.pumpAndSettle();
+        }
+        expect(repo.calls, hasLength(2), reason: 'a short page ends paging');
+        expect(find.byType(ReleaseRow), findsWidgets);
+      });
+    }
+  });
+
+  group('empty and error keep the PROJECT row', () {
+    for (final width in [1280.0, 384.0]) {
+      testWidgets('empty (${width.toInt()}dp)', (tester) async {
+        setSurface(tester, width);
+        final repo = FakeReleasesRepository((_) async => const []);
+        await tester.pumpWidget(screen(repo));
+        await tester.pumpAndSettle();
+        expect(find.text('No releases yet'), findsOneWidget);
+        expect(find.byKey(const ValueKey('releases-row-label')), findsOneWidget);
+        expect(pill(null), findsOneWidget);
+        expect(find.byKey(const ValueKey('releases-header')), findsNothing);
+
+        await tester.tap(pill('layered-release'));
+        await tester.pumpAndSettle();
+        expect(find.text('No OPERATORS releases yet'), findsOneWidget);
+        expect(pill('layered-release'), findsOneWidget);
+      });
+
+      testWidgets('error, then Retry (${width.toInt()}dp)', (tester) async {
+        setSurface(tester, width);
+        var fail = true;
+        final repo = FakeReleasesRepository((_) async {
+          if (fail) throw RepoException('fetchReleases', 'offline');
+          return page('ok', 2);
+        });
+        await tester.pumpWidget(screen(repo));
+        await tester.pumpAndSettle();
+        expect(find.text("Couldn't load releases"), findsOneWidget);
+        expect(find.byKey(const ValueKey('releases-row-label')), findsOneWidget);
+        expect(pill('istio'), findsOneWidget);
+
+        fail = false;
+        await tester.tap(find.text('Retry'));
+        await tester.pumpAndSettle();
+        expect(repo.calls, hasLength(2));
+        expect(find.byType(ReleaseRow), findsNWidgets(2));
+      });
+    }
+  });
+
+  // Varied labels: the column edges must not move between them.
+  final varied = [
+    release('Istio 1.30.0 released', tags: ['release', 'istio']),
+    release(
+      'operator-sdk v1.42.0 released',
+      tags: ['release', 'operators', 'sdk'],
+      published: DateTime.utc(2026, 9, 3),
+    ),
+    release(
+      'Red Hat OpenShift GitOps 1.21 is now generally available, with a '
+      'title long enough to need ellipsising at any desktop width at all, '
+      'because it keeps going well past the edge of a 1280dp window',
+      tags: ['layered-release', 'openshift', 'layered-product'],
+      source: 'Red Hat Operator Life Cycles',
+    ),
+    release('ARGO-CD v3.4.0 released', tags: ['release', 'argocd']),
+    // No project tag: the row falls back to the source.
+    release('Something else released', tags: ['release']),
+  ];
+
+  for (final scale in [1.0, 1.3]) {
+    testWidgets('desktop table at 1280dp, text scale $scale', (tester) async {
+      setSurface(tester, 1280);
+      final repo = FakeReleasesRepository((_) async => varied);
+      await tester.pumpWidget(screen(repo, textScale: scale));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byType(ReleaseRow), findsNWidgets(varied.length));
+
+      final rects = <String, List<Rect>>{};
+      for (final k in [
+        'release-row-col-project',
+        'release-row-title',
+        'release-row-col-date',
+        'release-row-date',
+      ]) {
+        rects[k] = [
+          for (var i = 0; i < varied.length; i++) tester.getRect(inRow(i, k)),
+        ];
+      }
+      double same(List<double> xs, String what) {
+        for (final x in xs) {
+          expect(x, closeTo(xs.first, 0.5), reason: '$what: $xs');
+        }
+        return xs.first;
+      }
+
+      final projectLeft = same([
+        for (final r in rects['release-row-col-project']!) r.left,
+      ], 'project left');
+      final projectWidth = same([
+        for (final r in rects['release-row-col-project']!) r.width,
+      ], 'project width');
+      final titleLeft = same([
+        for (final r in rects['release-row-title']!) r.left,
+      ], 'title left');
+      final dateRight = same([
+        for (final r in rects['release-row-col-date']!) r.right,
+      ], 'date right');
+      final dateWidth = same([
+        for (final r in rects['release-row-col-date']!) r.width,
+      ], 'date width');
+      // One line: every title is the height of the shortest one's line, and
+      // the date sits on that line.
+      same([
+        for (final r in rects['release-row-title']!) r.height,
+      ], 'title height');
+      for (var i = 0; i < varied.length; i++) {
+        expect(
+          rects['release-row-date']![i].center.dy,
+          closeTo(rects['release-row-title']![i].center.dy, 0.5),
+        );
+        expect(
+          rects['release-row-date']![i].right,
+          closeTo(dateRight, 0.5),
+          reason: 'the date is end-aligned in its column',
+        );
+      }
+      // The long title ellipsises rather than pushing the date.
+      expect(
+        tester
+            .renderObject<RenderParagraph>(inRow(2, 'release-row-title'))
+            .didExceedMaxLines,
+        isTrue,
+      );
+
+      // The header words sit over their columns.
+      Rect h(String k) => tester.getRect(find.byKey(ValueKey(k)));
+      expect(h('releases-header-col-project').left, closeTo(projectLeft, 0.5));
+      expect(h('releases-header-col-project').width, closeTo(projectWidth, 0.5));
+      expect(h('releases-header-project').left, closeTo(projectLeft, 0.5));
+      expect(h('releases-header-title').left, closeTo(titleLeft, 0.5));
+      expect(h('releases-header-col-date').right, closeTo(dateRight, 0.5));
+      expect(h('releases-header-date').right, closeTo(dateRight, 0.5));
+
+      // ignore: avoid_print
+      print(
+        'scale $scale: project ${projectWidth.toStringAsFixed(1)}, '
+        'title ${rects['release-row-title']!.first.width.toStringAsFixed(1)}, '
+        'date ${dateWidth.toStringAsFixed(1)}',
+      );
+    });
+
+    testWidgets('mobile rows at 384dp, text scale $scale', (tester) async {
+      setSurface(tester, 384);
+      final repo = FakeReleasesRepository((_) async => varied);
+      await tester.pumpWidget(screen(repo, textScale: scale));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(const ValueKey('releases-header')), findsNothing);
+
+      for (var i = 0; i < 3; i++) {
+        final date = inRow(i, 'release-row-date');
+        final paragraph = tester.renderObject<RenderParagraph>(date);
+        expect(
+          tester.getSize(date).width,
+          closeTo(paragraph.getMaxIntrinsicWidth(double.infinity), 0.5),
+          reason: 'row $i date at full width',
+        );
+        final project = tester.getRect(inRow(i, 'release-row-project'));
+        expect(
+          tester.getRect(date).center.dy,
+          closeTo(project.center.dy, 0.5),
+          reason: 'project and date share line 1',
+        );
+        expect(
+          tester.getRect(inRow(i, 'release-row-title')).top,
+          greaterThanOrEqualTo(tester.getRect(date).bottom),
+          reason: 'title on line 2',
+        );
+      }
+      // The long title wraps to at most two lines and ellipsises.
+      final long = tester.renderObject<RenderParagraph>(
+        inRow(2, 'release-row-title'),
+      );
+      expect(long.didExceedMaxLines, isTrue);
+
+      // The PROJECT pills wrap onto more runs rather than overflowing.
+      expect(
+        tester.getRect(pill('layered-release')).top,
+        greaterThan(tester.getRect(pill(null)).top),
+      );
+      final pills = tester.getRect(
+        find.byKey(const ValueKey('releases-project-pills')),
+      );
+      expect(pills.right, lessThanOrEqualTo(384 - 16 + 0.5));
+    });
+  }
+
+  for (final (width, desktop) in [(1280.0, true), (384.0, false)]) {
+    testWidgets('a row tap opens its article (desktop: $desktop)', (
+      tester,
+    ) async {
+      setSurface(tester, width);
+      final opened = <(Article, bool)>[];
+      final repo = FakeReleasesRepository((_) async => varied);
+      await tester.pumpWidget(
+        screen(
+          repo,
+          onOpen: (context, article, {bool desktop = false}) =>
+              opened.add((article, desktop)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(inRow(1, 'release-row-title'));
+      expect(opened, [(varied[1], desktop)]);
+    });
+  }
+}

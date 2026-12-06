@@ -35,6 +35,7 @@ import '../widgets/toggle_button.dart';
 import 'bookmarks_screen.dart';
 import 'cve_screen.dart';
 import 'nav_tabs.dart';
+import 'releases_screen.dart';
 import 'settings_screen.dart';
 import 'submit_screen.dart';
 import 'versions_screen.dart';
@@ -1638,7 +1639,7 @@ class _HomeScreenState extends State<HomeScreen> {
             LatestCvesSidebar(records: _latestCves, onViewAll: _openCves),
             LatestReleasesSidebar(
               articles: _latestReleases,
-              onViewAll: _viewAllReleases,
+              onViewAll: _openReleases,
               onOpen: (article) => _onArticleTap(article, desktop: true),
             ),
             Text(
@@ -1774,18 +1775,13 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  // Interim: a dedicated releases screen (prompt 2) replaces this.
-  void _viewAllReleases() {
-    // An active search hides the tag filter, so clear it first.
-    if (_isSearchMode || _searchQuery.isNotEmpty) _clearSearch();
-    _onTagSelected('release');
-    if (_scrollController.hasClients) {
-      _scrollController.animateTo(
-        0,
-        duration: const Duration(milliseconds: 300),
-        curve: Curves.easeOut,
-      );
-    }
+  /// The LATEST RELEASES sidebar block's VIEW ALL: the releases screen,
+  /// pushed as a route (desktop only; mobile has no such block).
+  void _openReleases() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const ReleasesScreen()),
+    );
   }
 
   Widget _topSourceRow(String source, int count, int maxCount) {

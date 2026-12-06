@@ -135,6 +135,35 @@ void main() {
       expectFeedFilters();
     });
 
+    test('fetchReleases, page 2', () async {
+      await repo.fetchReleases(offset: 30);
+      // ignore: avoid_print
+      print('fetchReleases request: ${fake.articlesRequest()}');
+      expectFeedFilters();
+      expect(fake.articlesParam('tags'), ['ov.{"release","layered-release"}']);
+      expect(fake.articlesParam('source'), ['neq.OCP Versions']);
+      expect(fake.articlesParam('order'), [
+        'published_at.desc.nullslast,url.asc.nullslast',
+      ]);
+      expect(fake.articlesParam('offset'), ['30']);
+      expect(fake.articlesParam('limit'), ['30']);
+      // Signed out, visibility is `submitted_by=is.null`, so no `or` at
+      // all: the overlaps must not add one (signed in, visibility's own
+      // `or` is the only one).
+      expect(fake.articlesParam('or'), isEmpty);
+    });
+
+    test('fetchReleases with a project', () async {
+      await repo.fetchReleases(projectTag: 'istio');
+      expectFeedFilters();
+      expect(fake.articlesParam('tags'), [
+        'ov.{"release","layered-release"}',
+        'cs.{"istio"}',
+      ]);
+      expect(fake.articlesParam('offset'), ['0']);
+      expect(fake.articlesParam('or'), isEmpty);
+    });
+
     test('fetchLatestReleases', () async {
       await repo.fetchLatestReleases();
       expectFeedFilters();
