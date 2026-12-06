@@ -212,6 +212,26 @@ void main() {
             final isLong = _desktopRows[i].title.startsWith(_long);
             expect(p.didExceedMaxLines, isLong, reason: 'row $i');
 
+            // The gaps: card edge to id 24, id column to severity 24,
+            // severity to CVSS 8, CVSS to title 24, title to date 12.
+            final card = tester.getRect(rows.at(i));
+            final idCol = part(i, 'cve-row-col-id');
+            final sev = part(i, 'cve-row-col-severity');
+            final cvss = part(i, 'cve-row-col-cvss');
+            for (final (what, gap, want) in [
+              ('card to id', idCol.left - card.left, 24.0),
+              ('id to severity', sev.left - idCol.right, 24.0),
+              ('severity to CVSS', cvss.left - sev.right, 8.0),
+              ('CVSS to title', title.left - cvss.right, 24.0),
+              (
+                'title to date',
+                part(i, 'cve-row-col-date').left - title.right,
+                12.0,
+              ),
+            ]) {
+              expect(gap, closeTo(want, 0.01), reason: '$what, row $i');
+            }
+
             // The fix dot has 24dp of clear space on both sides: to the
             // date column's right edge and to the card's right edge.
             final dot = part(i, 'cve-row-col-fix');

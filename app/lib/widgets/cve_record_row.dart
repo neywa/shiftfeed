@@ -287,12 +287,13 @@ class CveRecordRow extends StatelessWidget {
   /// left and right from here so its cells sit in the row's columns.
   static const EdgeInsets contentPadding = EdgeInsets.fromLTRB(17, 14, 14, 14);
 
-  /// [contentPadding] for the [wide] row. Its right inset is the fix
-  /// gutter, so the dot has 24dp of clear space to the card's right edge,
-  /// the same as to the date on its left ([_CveTableLine.fixGutter]).
+  /// [contentPadding] for the [wide] row: 24dp from the card's left edge
+  /// to the id (the 3dp stripe is painted inside it), and the fix gutter
+  /// on the right, so the dot has 24dp of clear space to the card's right
+  /// edge, the same as to the date on its left ([_CveTableLine.fixGutter]).
   /// [CveTableHeader] takes its left and right from here.
   static const EdgeInsets wideContentPadding = EdgeInsets.fromLTRB(
-    17,
+    24,
     14,
     _CveTableLine.fixGutter,
     14,
@@ -527,8 +528,11 @@ class CveRecordRow extends StatelessWidget {
 /// [CveTableHeader] so each header cell sits in exactly the column of the
 /// row cell below it, by construction rather than by matching numbers.
 ///
-/// id | severity | CVSS | title | date | fix, 12dp apart with [fixGutter]
-/// (24dp) before the fix column. Every column but fix is a [_FixedColumn]
+/// id | severity | CVSS | title | date | fix. The gaps: 24dp after the id
+/// column (so the widest id is 24dp from its badge; shorter ids show
+/// more), 8dp between the severity and CVSS badges, 24dp before the
+/// title, 12dp before the date and [fixGutter] (24dp) before the fix
+/// column. Every column but fix is a [_FixedColumn]
 /// whose reserve set lives here, so the row and the header reserve
 /// identical widths: the widest row content **and** the column's header
 /// word (so `SEVERITY` never spills into a gap). A null cell still
@@ -561,8 +565,14 @@ class _CveTableLine extends StatelessWidget {
     this.fix,
   });
 
-  /// Gap between the columns.
-  static const double _columnGap = 12;
+  /// Gap after the id column, and before the title.
+  static const double _wideGap = 24;
+
+  /// Gap between the severity and CVSS badges: they read as a pair.
+  static const double _badgeGap = 8;
+
+  /// Gap between the title and the date column.
+  static const double _dateGap = 12;
 
   /// Clear space on each side of the fix dot: between the date column
   /// and the dot, and (as [CveRecordRow.wideContentPadding]'s right
@@ -621,23 +631,23 @@ class _CveTableLine extends StatelessWidget {
           ],
           child: id,
         ),
-        const SizedBox(width: _columnGap),
+        const SizedBox(width: _wideGap),
         _FixedColumn(
           key: col('severity'),
           fill: fillBadges,
           reserve: [...severityReserve(), word('SEVERITY')],
           child: severity,
         ),
-        const SizedBox(width: _columnGap),
+        const SizedBox(width: _badgeGap),
         _FixedColumn(
           key: col('cvss'),
           fill: fillBadges,
           reserve: [...cvssReserve(textPrimaryOf(context)), word('CVSS')],
           child: cvss,
         ),
-        const SizedBox(width: _columnGap),
+        const SizedBox(width: _wideGap),
         Expanded(child: title),
-        const SizedBox(width: _columnGap),
+        const SizedBox(width: _dateGap),
         _FixedColumn(
           key: col('date'),
           alignment: AlignmentDirectional.centerEnd,
