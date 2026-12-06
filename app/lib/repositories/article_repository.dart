@@ -179,34 +179,6 @@ class ArticleRepository {
     }
   }
 
-  /// The [limit] newest `release`-tagged articles, for the desktop
-  /// sidebar's LATEST RELEASES block. Independent of the feed's source and
-  /// tag filters.
-  ///
-  /// Deliberately not [fetchArticles]: `fetchArticles(offset: 0)` resets
-  /// `_hasReachedFreeLimit`, so a sidebar read would clear the feed's
-  /// free-limit state. Same filters as every feed read
-  /// (`_visibleToCurrentUser` + `_excludeRedHatCvePages`).
-  ///
-  /// The tag is `release` only: `layered-release` is push-silent and kept
-  /// out on purpose (see CLAUDE.md "Tag conventions").
-  Future<List<Article>> fetchLatestReleases({int limit = 3}) async {
-    try {
-      final response = await _excludeRedHatCvePages(
-        _visibleToCurrentUser(_client.from('articles').select()),
-      )
-          .contains('tags', ['release'])
-          .order('published_at', ascending: false, nullsFirst: false)
-          .limit(limit);
-      return (response as List)
-          .map((row) => Article.fromJson(row as Map<String, dynamic>))
-          .toList();
-    } catch (e) {
-      debugPrint('fetchLatestReleases error: $e');
-      throw RepoException('fetchLatestReleases', e);
-    }
-  }
-
   /// One page of the releases screen: every GitHub release and layered
   /// operator GA, newest first.
   ///
@@ -223,6 +195,10 @@ class ArticleRepository {
   /// Same filters as every feed read (`_visibleToCurrentUser` +
   /// `_excludeRedHatCvePages`). Deliberately not [fetchArticles], which
   /// resets `_hasReachedFreeLimit`; this screen has no free-tier limit.
+  ///
+  /// The desktop sidebar's LATEST RELEASES block reads its first 3 rows
+  /// (`limit: 3`, no [projectTag]), so it always matches the screen's ALL
+  /// list.
   Future<List<Article>> fetchReleases({
     int limit = 30,
     int offset = 0,

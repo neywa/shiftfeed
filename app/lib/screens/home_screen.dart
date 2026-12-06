@@ -324,10 +324,11 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _loadLatestReleases() async {
-    // Its own query, independent of the feed's source/tag filters. A failure
-    // keeps the list empty, which hides the sidebar block.
+    // The first 3 rows of the releases screen's ALL list, so the block
+    // always agrees with its VIEW ALL. Independent of the feed's source/tag
+    // filters. A failure keeps the list empty, which hides the sidebar block.
     try {
-      final releases = await _repository.fetchLatestReleases(limit: 3);
+      final releases = await _repository.fetchReleases(limit: 3);
       if (!mounted) return;
       setState(() => _latestReleases = releases);
     } on RepoException catch (e) {
@@ -2251,10 +2252,10 @@ class LatestOcpReleasesSidebar extends StatelessWidget {
   }
 }
 
-/// The desktop right sidebar's "LATEST RELEASES" block: the three newest
-/// `release`-tagged articles, from [ArticleRepository.fetchLatestReleases].
-/// That is its own query, so the block doesn't follow the feed's source or
-/// tag filters.
+/// The desktop right sidebar's "LATEST RELEASES" block: the first three
+/// rows of the releases screen's ALL list, from
+/// [ArticleRepository.fetchReleases]. That is its own query, so the block
+/// doesn't follow the feed's source or tag filters.
 ///
 /// The header (and VIEW ALL) calls [onViewAll]; a row calls [onOpen] with
 /// its article. Renders nothing when [articles] is empty.
