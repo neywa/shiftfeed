@@ -207,6 +207,49 @@ class ArticleRepository {
     }
   }
 
+  /// One page of the releases screen: every GitHub release and layered
+  /// operator GA, newest first.
+  ///
+  /// - Tags overlap `{release, layered-release}`. `.overlaps`, not
+  ///   `.or()`: `_visibleToCurrentUser` already sends an `or` param when
+  ///   signed in, and a second one would collide with it.
+  /// - `source != 'OCP Versions'`: OCP promotions are `release`-tagged, but
+  ///   they belong to the Versions screen.
+  /// - [projectTag] narrows to one project (`istio`, `layered-release`, ...;
+  ///   see `kReleaseProjects` in models/release_project.dart).
+  /// - Ordered by `published_at` desc, then `url` asc as a stable
+  ///   pagination tiebreak.
+  ///
+  /// Same filters as every feed read (`_visibleToCurrentUser` +
+  /// `_excludeRedHatCvePages`). Deliberately not [fetchArticles], which
+  /// resets `_hasReachedFreeLimit`; this screen has no free-tier limit.
+  Future<List<Article>> fetchReleases({
+    int limit = 30,
+    int offset = 0,
+    String? projectTag,
+  }) async {
+    try {
+      var query = _excludeRedHatCvePages(
+        _visibleToCurrentUser(_client.from('articles').select()),
+      )
+          .overlaps('tags', ['release', 'layered-release'])
+          .neq('source', 'OCP Versions');
+      if (projectTag != null) {
+        query = query.contains('tags', [projectTag]);
+      }
+      final response = await query
+          .order('published_at', ascending: false, nullsFirst: false)
+          .order('url', ascending: true)
+          .range(offset, offset + limit - 1);
+      return (response as List)
+          .map((row) => Article.fromJson(row as Map<String, dynamic>))
+          .toList();
+    } catch (e) {
+      debugPrint('fetchReleases error: $e');
+      throw RepoException('fetchReleases', e);
+    }
+  }
+
   /// Fetches the [Article] rows whose `url` is in [urls].
   ///
   /// Order is determined server-side by `published_at` desc — callers that
