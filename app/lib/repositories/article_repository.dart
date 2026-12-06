@@ -26,12 +26,27 @@ class RepoException implements Exception {
   String toString() => 'RepoException($operation): $cause';
 }
 
+/// Url prefix of Red Hat's per-CVE pages. Feed reads exclude `articles`
+/// rows under it (see [ArticleRepository.fetchArticles]).
+///
+/// Mirrors `CVE_URL` in scraper/sources/vex/announce.py, the url every VEX
+/// announcement (and every retired Hydra row) carries.
+/// `TestDartFeedExclusionContract` in scraper/tests/test_vex_announce.py
+/// parses this literal and fails if the two drift.
+const String kRedHatCvePageUrlPrefix = 'https://access.redhat.com/security/cve/';
+
 class ArticleRepository {
+  /// [client] is a test seam. Production passes nothing, so every call
+  /// re-reads `Supabase.instance.client`.
+  ArticleRepository({SupabaseClient? client}) : _override = client;
+
+  final SupabaseClient? _override;
+
   // Read at call time rather than caching — the Supabase Flutter client
   // is a process-wide singleton, but going through `instance.client` on
   // every call sidesteps any worry about mid-session auth changes
   // affecting the held reference.
-  SupabaseClient get _client => Supabase.instance.client;
+  SupabaseClient get _client => _override ?? Supabase.instance.client;
 
   bool _hasReachedFreeLimit = false;
 
@@ -56,6 +71,16 @@ class ArticleRepository {
     return query.or('submitted_by.is.null,submitted_by.eq.$uid');
   }
 
+  // Feed reads drop Red Hat's per-CVE pages. Those rows exist so the
+  // scraper's push / alert-rule / digest path sees each new CVE; users see
+  // the CVEs on the CVE screen and in LATEST CVES, from `cve_records`. This
+  // is an extra AND filter, separate from `_visibleToCurrentUser`, and not a
+  // security boundary.
+  PostgrestFilterBuilder<T> _excludeRedHatCvePages<T>(
+    PostgrestFilterBuilder<T> query,
+  ) =>
+      query.not('url', 'like', '$kRedHatCvePageUrlPrefix%');
+
   /// True when a free-tier caller hit the page-2 wall on the most recent
   /// [fetchArticles] call. Reset whenever a fresh `offset = 0` page is
   /// fetched.
@@ -69,6 +94,12 @@ class ArticleRepository {
   // `_visibleToCurrentUser` filter applied below mirrors those policies as
   // a defense-in-depth guardrail so a future RLS regression can't leak
   // another user's custom feed.
+  //
+  // The feed also excludes Red Hat CVE pages (url prefix
+  // [kRedHatCvePageUrlPrefix]) via `_excludeRedHatCvePages`. Those CVEs live
+  // in `cve_records` and are shown on the CVE screen; their `articles` rows
+  // still exist for the push / alert-rule / digest path. The same exclusion
+  // applies to search, the source list and counts, and the top tags.
   Future<List<Article>> fetchArticles({
     int limit = 50,
     int offset = 0,
@@ -84,7 +115,9 @@ class ArticleRepository {
       _hasReachedFreeLimit = false;
     }
     try {
-      var query = _visibleToCurrentUser(_client.from('articles').select());
+      var query = _excludeRedHatCvePages(
+        _visibleToCurrentUser(_client.from('articles').select()),
+      );
 
       if (source != null) {
         query = query.eq('source', source);
@@ -115,8 +148,8 @@ class ArticleRepository {
       if (query.startsWith('#')) {
         final tag = query.substring(1).toLowerCase().trim();
         if (tag.isEmpty) return [];
-        final response = await _visibleToCurrentUser(
-          _client.from('articles').select(),
+        final response = await _excludeRedHatCvePages(
+          _visibleToCurrentUser(_client.from('articles').select()),
         )
             .contains('tags', [tag])
             .order('published_at', ascending: false)
@@ -126,8 +159,8 @@ class ArticleRepository {
             .toList();
       }
 
-      final response = await _visibleToCurrentUser(
-        _client.from('articles').select(),
+      final response = await _excludeRedHatCvePages(
+        _visibleToCurrentUser(_client.from('articles').select()),
       )
           .textSearch(
             'search_vector',
@@ -152,6 +185,10 @@ class ArticleRepository {
   /// want to preserve a specific URL order should re-sort using a lookup
   /// map. URLs that don't exist in the `articles` table are silently
   /// omitted (e.g. bookmarked articles that have aged out of the feed).
+  ///
+  /// Deliberately NOT filtered by `_excludeRedHatCvePages`: a Red Hat CVE
+  /// page a user bookmarked before the feed hid them must still open on the
+  /// Saved screen.
   Future<List<Article>> fetchArticlesByUrls(List<String> urls) async {
     if (urls.isEmpty) return [];
     try {
@@ -205,8 +242,8 @@ class ArticleRepository {
           .subtract(Duration(days: days))
           .toUtc()
           .toIso8601String();
-      final response = await _visibleToCurrentUser(
-        _client.from('articles').select('source'),
+      final response = await _excludeRedHatCvePages(
+        _visibleToCurrentUser(_client.from('articles').select('source')),
       ).gte('published_at', since);
       final list = response as List;
       final counts = <String, int>{};
@@ -228,8 +265,8 @@ class ArticleRepository {
           .subtract(Duration(days: days))
           .toUtc()
           .toIso8601String();
-      final response = await _visibleToCurrentUser(
-        _client.from('articles').select('tags'),
+      final response = await _excludeRedHatCvePages(
+        _visibleToCurrentUser(_client.from('articles').select('tags')),
       ).gte('published_at', since);
 
       final list = response as List;
@@ -309,8 +346,8 @@ class ArticleRepository {
 
   Future<List<String>> fetchSources() async {
     try {
-      final response = await _visibleToCurrentUser(
-        _client.from('articles').select('source'),
+      final response = await _excludeRedHatCvePages(
+        _visibleToCurrentUser(_client.from('articles').select('source')),
       );
       final sources = (response as List)
           .map((row) => (row as Map<String, dynamic>)['source'] as String)
