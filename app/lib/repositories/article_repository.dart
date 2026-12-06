@@ -179,6 +179,34 @@ class ArticleRepository {
     }
   }
 
+  /// The [limit] newest `release`-tagged articles, for the desktop
+  /// sidebar's LATEST RELEASES block. Independent of the feed's source and
+  /// tag filters.
+  ///
+  /// Deliberately not [fetchArticles]: `fetchArticles(offset: 0)` resets
+  /// `_hasReachedFreeLimit`, so a sidebar read would clear the feed's
+  /// free-limit state. Same filters as every feed read
+  /// (`_visibleToCurrentUser` + `_excludeRedHatCvePages`).
+  ///
+  /// The tag is `release` only: `layered-release` is push-silent and kept
+  /// out on purpose (see CLAUDE.md "Tag conventions").
+  Future<List<Article>> fetchLatestReleases({int limit = 3}) async {
+    try {
+      final response = await _excludeRedHatCvePages(
+        _visibleToCurrentUser(_client.from('articles').select()),
+      )
+          .contains('tags', ['release'])
+          .order('published_at', ascending: false, nullsFirst: false)
+          .limit(limit);
+      return (response as List)
+          .map((row) => Article.fromJson(row as Map<String, dynamic>))
+          .toList();
+    } catch (e) {
+      debugPrint('fetchLatestReleases error: $e');
+      throw RepoException('fetchLatestReleases', e);
+    }
+  }
+
   /// Fetches the [Article] rows whose `url` is in [urls].
   ///
   /// Order is determined server-side by `published_at` desc — callers that
