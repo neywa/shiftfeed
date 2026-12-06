@@ -1209,6 +1209,62 @@ void main() {
       );
     });
 
+    // The app bar's own Material carries the scrolled-under state. In
+    // Material 3 the tint is elevation × surfaceTintColor, not a new
+    // colour, so all three are compared. The plain AppBar is the one desktop
+    // shows (the CVE screen is always a pushed route there); MainAppBar is
+    // an AppBar fed by the same Scaffold scroll observer, and needs app
+    // providers this harness doesn't build.
+    (Color?, double, Color?) appBarLook(WidgetTester tester) {
+      final m = tester.widget<Material>(
+        find
+            .descendant(
+              of: find.byType(AppBar),
+              matching: find.byType(Material),
+            )
+            .first,
+      );
+      return (m.color, m.elevation, m.surfaceTintColor);
+    }
+
+    testWidgets('desktop: no scrolled-under tint on the app bar', (
+      tester,
+    ) async {
+      setSurface(tester, 1280, heightDp: 500);
+      await tester.pumpWidget(
+        host(CveScreen(repository: tableRepo(count: 40))),
+      );
+      await tester.pumpAndSettle();
+      final before = appBarLook(tester);
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -800));
+      await tester.pumpAndSettle();
+      expect(appBarLook(tester), before, reason: 'after the rows scroll');
+      // Open, the panel is capped at this height: scroll the controls.
+      await tester.tap(find.byKey(const ValueKey('cve-more-filters-toggle')));
+      await tester.pumpAndSettle();
+      await tester.drag(
+        find.byKey(const ValueKey('cve-controls-scroll')),
+        const Offset(0, -300),
+      );
+      await tester.pumpAndSettle();
+      expect(controlsScroll(tester).pixels, greaterThan(0));
+      expect(appBarLook(tester), before, reason: 'after the controls scroll');
+    });
+
+    testWidgets('mobile: the app bar still tints after scrolling', (
+      tester,
+    ) async {
+      setSurface(tester, 384);
+      await tester.pumpWidget(
+        host(CveScreen(repository: tableRepo(count: 40))),
+      );
+      await tester.pumpAndSettle();
+      final before = appBarLook(tester);
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -800));
+      await tester.pumpAndSettle();
+      expect(appBarLook(tester), isNot(before));
+    });
+
     testWidgets('mobile: the controls scroll away with the list', (
       tester,
     ) async {

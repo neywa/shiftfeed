@@ -477,12 +477,25 @@ class _CveScreenState extends State<CveScreen> {
             ),
           );
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        fixed,
-        Expanded(child: rows),
-      ],
+    // Nothing scrolls under the app bar on desktop, so its scrolled-under
+    // tint would be a false cue. The app bar learns of scrolling from the
+    // Scaffold's ScrollNotificationObserver, which reads ScrollNotifications
+    // and turns ScrollMetricsNotifications into them; both stop here. The
+    // RefreshIndicator and the Scrollbars sit below, so they still get them,
+    // and paging reads _scrollController, not notifications. Mobile lets
+    // them through: its controls do scroll under the app bar.
+    return NotificationListener<ScrollMetricsNotification>(
+      onNotification: (_) => true,
+      child: NotificationListener<ScrollNotification>(
+        onNotification: (_) => true,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            fixed,
+            Expanded(child: rows),
+          ],
+        ),
+      ),
     );
   }
 
