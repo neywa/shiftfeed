@@ -6,6 +6,7 @@ import '../models/cve_record.dart';
 import '../models/cve_severity.dart';
 import '../repositories/cve_repository.dart' show CveSort;
 import '../theme/app_theme.dart';
+import 'filter_pill.dart';
 
 /// `3 Dec 2026`. Formats the UTC calendar day, never a local conversion:
 /// `cve_records` dates are calendar dates (see `_parseCalendarDate` in
@@ -178,6 +179,20 @@ String? rowMeta(CveRecord r, CveSort sort) {
   return p == null ? null : formatCveDate(p);
 }
 
+/// The desktop header's date column word, which follows the sort the same
+/// way [rowMeta] does: FIXED under [CveSort.fixDate], else PUBLISHED.
+String cveDateHeader(CveSort sort) =>
+    sort == CveSort.fixDate ? 'FIXED' : 'PUBLISHED';
+
+/// The desktop header's text: the CVE screen's row-label style
+/// ([FilterPill.fontSize], w700, letterSpacing 1.5, [textSecondaryOf]).
+TextStyle cveHeaderStyle(BuildContext context) => TextStyle(
+  fontSize: FilterPill.fontSize,
+  color: textSecondaryOf(context),
+  letterSpacing: 1.5,
+  fontWeight: FontWeight.w700,
+);
+
 /// Wraps [child] so it takes its full size in layout but paints nothing,
 /// takes no taps and has no semantics. The row's fixed-width columns stack
 /// these behind the visible content (CLAUDE.md, the `_rowLabel` technique).
@@ -225,9 +240,10 @@ class _FixedColumn extends StatelessWidget {
 ///
 /// **[wide] (the CVE screen at >= 900dp): one line, a table.** Columns, in
 /// order: id | severity | CVSS | title | date | [CveFixDot]. The id,
-/// severity, CVSS and date columns have fixed widths, so they line up row
-/// to row; the title takes the rest, one line, ellipsised, with the full
-/// title in a Tooltip.
+/// severity, CVSS, date and fix columns have fixed widths, so they line up
+/// row to row; the title takes the rest, one line, ellipsised, with the
+/// full title in a Tooltip. The layout is [_CveTableLine], shared with
+/// [CveTableHeader], so the header's cells sit in these columns.
 ///
 /// **Narrow (the default): two lines.** At 384dp there is no room for the
 /// title beside the columns. Line 1 is the id, severity and CVSS (a Wrap,
@@ -264,80 +280,61 @@ class CveRecordRow extends StatelessWidget {
 
   static const double _radius = 6;
 
-  /// Gap between the desktop columns.
-  static const double _columnGap = 12;
+  /// The card's content inset. The severity stripe (a [DecoratedBox]
+  /// border) and the card's hairline side are painted, not laid out, so
+  /// this padding alone places the content. [CveTableHeader] takes its
+  /// left and right from here so its cells sit in the row's columns.
+  static const EdgeInsets contentPadding = EdgeInsets.fromLTRB(17, 14, 14, 14);
 
-  /// The widest real id form: a 7-digit sequence (CVE-2017-1000117 and
-  /// other older ids are in the catalogue). IBM Plex Mono, so any
-  /// digits do.
-  static const String _widestId = 'CVE-0000-0000000';
+  static TextStyle _idStyle(BuildContext context) =>
+      AppTextStyles.technicalLabel.copyWith(color: textPrimaryOf(context));
 
-  static const String _widestCvss = 'CVSS 10.0';
+  static TextStyle _titleStyle(BuildContext context) => TextStyle(
+    fontFamily: kFontSans,
+    fontSize: 14,
+    fontWeight: FontWeight.w600,
+    color: textPrimaryOf(context),
+    height: 1.35,
+  );
 
-  /// The widest dates [rowMeta] can produce under [sort]: day 30 in every
-  /// month (Plex digits are tabular, but month names are not, and the
-  /// widest one is May, not the Sep you might guess), plus `No fix yet`
-  /// under the fix-date sort.
-  static List<String> _widestDates(CveSort sort) {
-    final dates = [
-      for (var m = 1; m <= 12; m++)
-        formatCveDate(DateTime.utc(2026, m, 1)).replaceFirst('1 ', '30 '),
-    ];
-    if (sort != CveSort.fixDate) return dates;
-    return [for (final d in dates) 'Fixed $d', 'No fix yet'];
+  /// The title's face at the title's size, kept secondary so the title
+  /// stays the primary text. textSecondary, not textMuted: measured on the
+  /// S22 Ultra review, muted is 2.33:1 on the dark surface and 2.61:1 on
+  /// the light one; secondary is 4.91:1 and 6.84:1.
+  static TextStyle _dateStyle(BuildContext context) {
+    final title = _titleStyle(context);
+    return TextStyle(
+      fontFamily: title.fontFamily,
+      fontSize: title.fontSize,
+      fontWeight: title.fontWeight,
+      color: textSecondaryOf(context),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final textPrimary = textPrimaryOf(context);
-    // The date is textSecondary, not textMuted. Measured on the S22 Ultra
-    // review: muted is 2.33:1 on the dark surface and 2.61:1 on the light
-    // one. Secondary is 4.91:1 and 6.84:1.
     final textMeta = textSecondaryOf(context);
     final severity = record.severity;
     final cvss = record.cvssScore;
     // Severity colour is spent on the edge stripe and the badge only, as
     // on the old article row.
     final accent = severity?.color ?? borderOf(context);
-    final idStyle = AppTextStyles.technicalLabel.copyWith(color: textPrimary);
-    final titleStyle = TextStyle(
-      fontFamily: kFontSans,
-      fontSize: 14,
-      fontWeight: FontWeight.w600,
-      color: textPrimary,
-      height: 1.35,
-    );
-    // The title's face at the title's size, kept secondary so the title
-    // stays the primary text.
-    final dateStyle = TextStyle(
-      fontFamily: titleStyle.fontFamily,
-      fontSize: titleStyle.fontSize,
-      fontWeight: titleStyle.fontWeight,
-      color: textMeta,
-    );
+    final idStyle = _idStyle(context);
+    final titleStyle = _titleStyle(context);
+    final dateStyle = _dateStyle(context);
     final meta = rowMeta(record, sort);
 
-    final severityColumn = _FixedColumn(
-      key: const ValueKey('cve-row-col-severity'),
-      fill: true,
-      reserve: [
-        for (final s in CveSeverity.values)
-          CveBadge(label: s.label, color: s.color),
-      ],
-      child: severity == null ? null : CveSeverityBadge(severity, fill: true),
-    );
-    final cvssColumn = _FixedColumn(
-      key: const ValueKey('cve-row-col-cvss'),
-      fill: true,
-      reserve: [CveBadge(label: _widestCvss, color: textPrimary)],
-      child: cvss == null
-          ? null
-          : CveBadge(
-              label: 'CVSS ${cvss.toStringAsFixed(1)}',
-              color: textPrimary,
-              alignment: Alignment.center,
-            ),
-    );
+    final severityBadge = severity == null
+        ? null
+        : CveSeverityBadge(severity, fill: true);
+    final cvssBadge = cvss == null
+        ? null
+        : CveBadge(
+            label: 'CVSS ${cvss.toStringAsFixed(1)}',
+            color: textPrimary,
+            alignment: Alignment.center,
+          );
     Widget dateText(String text) => Text(
       text,
       key: const ValueKey('cve-row-date'),
@@ -368,89 +365,63 @@ class CveRecordRow extends StatelessWidget {
             border: Border(left: BorderSide(color: accent, width: 3)),
           ),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(17, 14, 14, 14),
+            padding: contentPadding,
             child: wide
-                ? _buildWide(
-                    idStyle: idStyle,
-                    titleStyle: titleStyle,
-                    severityColumn: severityColumn,
-                    cvssColumn: cvssColumn,
-                    dateColumn: _FixedColumn(
-                      key: const ValueKey('cve-row-col-date'),
-                      alignment: AlignmentDirectional.centerEnd,
-                      reserve: [
-                        for (final d in _widestDates(sort))
-                          Text(
-                            d,
-                            maxLines: 1,
-                            softWrap: false,
-                            style: dateStyle,
-                          ),
-                      ],
-                      child: meta == null ? null : dateText(meta),
+                ? _CveTableLine(
+                    keyPrefix: 'cve-row',
+                    sort: sort,
+                    fillBadges: true,
+                    id: Text(
+                      record.cveId,
+                      key: const ValueKey('cve-row-id'),
+                      softWrap: false,
+                      style: idStyle,
                     ),
+                    severity: severityBadge,
+                    cvss: cvssBadge,
+                    // The full title on hover or long press. Its semantics
+                    // are off: the Text below is already read.
+                    title: Tooltip(
+                      message: record.title,
+                      excludeFromSemantics: true,
+                      child: Text(
+                        record.title,
+                        key: const ValueKey('cve-row-title'),
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.ellipsis,
+                        style: titleStyle,
+                      ),
+                    ),
+                    date: meta == null ? null : dateText(meta),
+                    fix: CveFixDot(record.fixStatus),
                   )
                 : _buildNarrow(
                     idStyle: idStyle,
                     titleStyle: titleStyle,
                     dateStyle: dateStyle,
-                    severityColumn: severity == null ? null : severityColumn,
-                    cvssColumn: cvss == null ? null : cvssColumn,
+                    severityColumn: severityBadge == null
+                        ? null
+                        : _FixedColumn(
+                            key: const ValueKey('cve-row-col-severity'),
+                            fill: true,
+                            reserve: _CveTableLine.severityReserve(),
+                            child: severityBadge,
+                          ),
+                    cvssColumn: cvssBadge == null
+                        ? null
+                        : _FixedColumn(
+                            key: const ValueKey('cve-row-col-cvss'),
+                            fill: true,
+                            reserve: _CveTableLine.cvssReserve(textPrimary),
+                            child: cvssBadge,
+                          ),
                     date: meta == null ? null : dateText(meta),
                     textMeta: textMeta,
                   ),
           ),
         ),
       ),
-    );
-  }
-
-  Widget _buildWide({
-    required TextStyle idStyle,
-    required TextStyle titleStyle,
-    required Widget severityColumn,
-    required Widget cvssColumn,
-    required Widget dateColumn,
-  }) {
-    return Row(
-      children: [
-        _FixedColumn(
-          key: const ValueKey('cve-row-col-id'),
-          alignment: AlignmentDirectional.centerStart,
-          reserve: [Text(_widestId, softWrap: false, style: idStyle)],
-          child: Text(
-            record.cveId,
-            key: const ValueKey('cve-row-id'),
-            softWrap: false,
-            style: idStyle,
-          ),
-        ),
-        const SizedBox(width: _columnGap),
-        severityColumn,
-        const SizedBox(width: _columnGap),
-        cvssColumn,
-        const SizedBox(width: _columnGap),
-        Expanded(
-          // The full title on hover or long press. Its semantics are off:
-          // the Text below is already read.
-          child: Tooltip(
-            message: record.title,
-            excludeFromSemantics: true,
-            child: Text(
-              record.title,
-              key: const ValueKey('cve-row-title'),
-              maxLines: 1,
-              softWrap: false,
-              overflow: TextOverflow.ellipsis,
-              style: titleStyle,
-            ),
-          ),
-        ),
-        const SizedBox(width: _columnGap),
-        dateColumn,
-        const SizedBox(width: 8),
-        CveFixDot(record.fixStatus),
-      ],
     );
   }
 
@@ -542,6 +513,191 @@ class CveRecordRow extends StatelessWidget {
           style: titleStyle,
         ),
       ],
+    );
+  }
+}
+
+/// The desktop table's column layout, shared by the wide [CveRecordRow] and
+/// [CveTableHeader] so each header cell sits in exactly the column of the
+/// row cell below it, by construction rather than by matching numbers.
+///
+/// id | severity | CVSS | title | date | fix, 12dp apart with 8dp before
+/// the fix column. Every fixed column is a [_FixedColumn] whose reserve set
+/// lives here, so the row and the header reserve identical widths: the
+/// widest row content **and** the column's header word (so `SEVERITY` or
+/// `FIX` never spills into a gap). A null cell still reserves its column.
+///
+/// Placement inside a column: id start, severity and CVSS centred (the
+/// row's badges fill the column with [fillBadges]), date end, fix centred.
+class _CveTableLine extends StatelessWidget {
+  final String keyPrefix;
+  final CveSort sort;
+  final bool fillBadges;
+  final Widget? id;
+  final Widget? severity;
+  final Widget? cvss;
+  final Widget title;
+  final Widget? date;
+  final Widget? fix;
+
+  const _CveTableLine({
+    required this.keyPrefix,
+    required this.sort,
+    required this.title,
+    this.fillBadges = false,
+    this.id,
+    this.severity,
+    this.cvss,
+    this.date,
+    this.fix,
+  });
+
+  /// Gap between the columns.
+  static const double _columnGap = 12;
+
+  /// Gap before the fix column.
+  static const double _fixGap = 8;
+
+  /// The widest real id form: a 7-digit sequence (CVE-2017-1000117 and
+  /// other older ids are in the catalogue). IBM Plex Mono, so any
+  /// digits do.
+  static const String _widestId = 'CVE-0000-0000000';
+
+  static const String _widestCvss = 'CVSS 10.0';
+
+  /// Every severity label as a badge: the severity column's row content.
+  /// The mobile row reserves these alone (no header there).
+  static List<Widget> severityReserve() => [
+    for (final s in CveSeverity.values)
+      CveBadge(label: s.label, color: s.color),
+  ];
+
+  /// `CVSS 10.0` as a badge: the CVSS column's row content.
+  static List<Widget> cvssReserve(Color color) => [
+    CveBadge(label: _widestCvss, color: color),
+  ];
+
+  /// The widest dates [rowMeta] can produce under [sort]: day 30 in every
+  /// month (Plex digits are tabular, but month names are not, and the
+  /// widest one is May, not the Sep you might guess), plus `No fix yet`
+  /// under the fix-date sort.
+  static List<String> _widestDates(CveSort sort) {
+    final dates = [
+      for (var m = 1; m <= 12; m++)
+        formatCveDate(DateTime.utc(2026, m, 1)).replaceFirst('1 ', '30 '),
+    ];
+    if (sort != CveSort.fixDate) return dates;
+    return [for (final d in dates) 'Fixed $d', 'No fix yet'];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final idStyle = CveRecordRow._idStyle(context);
+    final dateStyle = CveRecordRow._dateStyle(context);
+    final headerStyle = cveHeaderStyle(context);
+    Widget word(String text) =>
+        Text(text, maxLines: 1, softWrap: false, style: headerStyle);
+    ValueKey<String> col(String name) => ValueKey('$keyPrefix-col-$name');
+
+    return Row(
+      children: [
+        _FixedColumn(
+          key: col('id'),
+          alignment: AlignmentDirectional.centerStart,
+          reserve: [
+            Text(_widestId, softWrap: false, style: idStyle),
+            word('ID'),
+          ],
+          child: id,
+        ),
+        const SizedBox(width: _columnGap),
+        _FixedColumn(
+          key: col('severity'),
+          fill: fillBadges,
+          reserve: [...severityReserve(), word('SEVERITY')],
+          child: severity,
+        ),
+        const SizedBox(width: _columnGap),
+        _FixedColumn(
+          key: col('cvss'),
+          fill: fillBadges,
+          reserve: [...cvssReserve(textPrimaryOf(context)), word('CVSS')],
+          child: cvss,
+        ),
+        const SizedBox(width: _columnGap),
+        Expanded(child: title),
+        const SizedBox(width: _columnGap),
+        _FixedColumn(
+          key: col('date'),
+          alignment: AlignmentDirectional.centerEnd,
+          reserve: [
+            for (final d in _widestDates(sort))
+              Text(d, maxLines: 1, softWrap: false, style: dateStyle),
+            word(cveDateHeader(sort)),
+          ],
+          child: date,
+        ),
+        const SizedBox(width: _fixGap),
+        // The dot is narrower than the word FIX, so the column reserves
+        // both: FIX sits over the dot and never spills into the date gap.
+        _FixedColumn(
+          key: col('fix'),
+          reserve: [
+            const SizedBox.square(dimension: CveFixDot.size),
+            word('FIX'),
+          ],
+          child: fix,
+        ),
+      ],
+    );
+  }
+}
+
+/// The desktop CVE list's column header: ID | SEVERITY | CVSS | TITLE |
+/// PUBLISHED or FIXED | FIX, in [cveHeaderStyle].
+///
+/// It shares [_CveTableLine] with the wide [CveRecordRow], and takes its
+/// horizontal inset from [CveRecordRow.contentPadding], so placed at the
+/// rows' horizontal padding each cell sits over its column. The date word
+/// follows [sort] ([cveDateHeader]). Marked as a header for screen
+/// readers; the reserve copies have no semantics, so each word is read
+/// once. Cells are keyed `cve-header-<col>`, columns `cve-header-col-<col>`.
+class CveTableHeader extends StatelessWidget {
+  final CveSort sort;
+  const CveTableHeader({super.key, required this.sort});
+
+  @override
+  Widget build(BuildContext context) {
+    final style = cveHeaderStyle(context);
+    Widget cell(String name, String text) => Text(
+      text,
+      key: ValueKey('cve-header-$name'),
+      maxLines: 1,
+      softWrap: false,
+      style: style,
+    );
+    return Semantics(
+      header: true,
+      container: true,
+      child: Padding(
+        padding: EdgeInsets.only(
+          left: CveRecordRow.contentPadding.left,
+          right: CveRecordRow.contentPadding.right,
+        ),
+        child: _CveTableLine(
+          keyPrefix: 'cve-header',
+          sort: sort,
+          id: cell('id', 'ID'),
+          severity: cell('severity', 'SEVERITY'),
+          cvss: cell('cvss', 'CVSS'),
+          title: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: cell('title', 'TITLE'),
+          ),
+          date: cell('date', cveDateHeader(sort)),
+          fix: cell('fix', 'FIX'),
+        ),
+      ),
     );
   }
 }

@@ -371,8 +371,11 @@ class _CveScreenState extends State<CveScreen> {
       width < kCveDesktopBreakpoint ? 16 : 12;
 
   Widget _buildList({required bool desktop, required double hPad}) {
+    // The desktop column header shows only when rows do: not while page one
+    // loads, not in the empty or error states.
+    final showHeader = desktop && !_isLoading && _records.isNotEmpty;
     final controls = SliverToBoxAdapter(
-      child: _buildControls(desktop: desktop, hPad: hPad),
+      child: _buildControls(desktop: desktop, hPad: hPad, divider: !showHeader),
     );
 
     if (_loadFailed && _records.isEmpty) {
@@ -402,6 +405,7 @@ class _CveScreenState extends State<CveScreen> {
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
           controls,
+          if (showHeader) _buildHeader(hPad),
           if (_isLoading)
             const SliverFillRemaining(
               hasScrollBody: false,
@@ -411,7 +415,14 @@ class _CveScreenState extends State<CveScreen> {
             SliverFillRemaining(hasScrollBody: false, child: _buildEmpty())
           else
             SliverPadding(
-              padding: EdgeInsets.symmetric(horizontal: hPad),
+              // Under the header, the divider -> first card gap is here,
+              // outside the pinned band, so rows scroll up to the divider.
+              padding: EdgeInsets.fromLTRB(
+                hPad,
+                showHeader ? _gap : 0,
+                hPad,
+                0,
+              ),
               sliver: SliverList.separated(
                 itemCount: _records.length,
                 separatorBuilder: (_, __) => const SizedBox(height: 8),
@@ -444,6 +455,34 @@ class _CveScreenState extends State<CveScreen> {
             ),
           const SliverToBoxAdapter(child: SizedBox(height: 20)),
         ],
+      ),
+    );
+  }
+
+  /// The desktop column header ([CveTableHeader]), pinned: the controls
+  /// scroll away above it, then it sticks at the viewport top while the
+  /// rows scroll under it. [PinnedHeaderSliver] sizes itself to its child,
+  /// so its extent comes from layout. The fill is the scaffold background,
+  /// opaque so rows never show through, and the grey divider is its bottom
+  /// edge (it replaces the controls' own divider). Its top [_gap] is inside
+  /// the band, so pinned text never sits flush against the red rule.
+  Widget _buildHeader(double hPad) {
+    return PinnedHeaderSliver(
+      child: ColoredBox(
+        key: const ValueKey('cve-header'),
+        color: bgOf(context),
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: hPad),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const SizedBox(height: _gap),
+              CveTableHeader(sort: _sort),
+              const SizedBox(height: _gap),
+              Divider(color: borderOf(context), height: 1),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -498,11 +537,13 @@ class _CveScreenState extends State<CveScreen> {
   /// Mobile: red rule → SORT row → FILTER row → [_gap] → grey divider →
   /// first CVE card.
   ///
-  /// Desktop, collapsed: red rule → FILTERS toggle row → [_gap] → divider →
+  /// Desktop, collapsed: red rule → [_gap] → FILTERS toggle row (on the
+  /// left edge) → [_gap] → column header → [_gap] → its divider → [_gap] →
   /// first card. Expanded, after the toggle row: 2 × [_gap] → SORT →
   /// [_gap] → SEVERITY → 2 × [_gap] → FIX STATUS → 2 × [_gap] → PRODUCT
   /// FAMILY → 2 × [_gap] → COMPONENT → [_gap] → HIDE RHCOS-ONLY → [_gap] →
-  /// divider. (The gaps inside the panel are [CveFilterPanel]'s own
+  /// column header. Without rows (loading, empty, error) there is no
+  /// header, and the controls end in their own [_gap] → divider. (The gaps inside the panel are [CveFilterPanel]'s own
   /// 16 / 16 / 8, shared with the mobile sheet.)
   static const double _gap = 8;
 
@@ -519,16 +560,25 @@ class _CveScreenState extends State<CveScreen> {
     fontWeight: FontWeight.w700,
   );
 
-  Widget _buildControls({required bool desktop, required double hPad}) {
+  /// [divider] false (desktop with the column header showing) ends the
+  /// block at its last row: the header's own top [_gap] and divider follow,
+  /// so there is one line under the controls, not two.
+  Widget _buildControls({
+    required bool desktop,
+    required double hPad,
+    required bool divider,
+  }) {
     return Padding(
       key: const ValueKey('cve-controls'),
-      padding: EdgeInsets.fromLTRB(hPad, _gap, hPad, _gap),
+      padding: EdgeInsets.fromLTRB(hPad, _gap, hPad, divider ? _gap : 0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           ...(desktop ? _desktopControls() : _mobileControls()),
-          const SizedBox(height: _gap),
-          Divider(color: borderOf(context), height: 1),
+          if (divider) ...[
+            const SizedBox(height: _gap),
+            Divider(color: borderOf(context), height: 1),
+          ],
         ],
       ),
     );
@@ -591,12 +641,13 @@ class _CveScreenState extends State<CveScreen> {
   }
 
   /// Desktop: the list comes first. Collapsed, the controls are one row
-  /// holding only the FILTERS toggle, on the controls' right edge. Every
+  /// holding only the FILTERS toggle, on the controls' left edge (the label
+  /// column's). Every
   /// sort and filter control sits behind it and is not built while
   /// collapsed.
   List<Widget> _desktopControls() {
     if (!_filtersExpanded) {
-      return [Align(alignment: Alignment.centerRight, child: _filtersToggle())];
+      return [Align(alignment: Alignment.centerLeft, child: _filtersToggle())];
     }
     final labelStyle = _labelStyle();
     const labels = _desktopRowLabels;
@@ -617,7 +668,7 @@ class _CveScreenState extends State<CveScreen> {
       children: [for (final c in children) CveRowAnchor(child: c)],
     );
     return [
-      Align(alignment: Alignment.centerRight, child: _filtersToggle()),
+      Align(alignment: Alignment.centerLeft, child: _filtersToggle()),
       const SizedBox(height: _gap * 2),
       Column(
         key: const ValueKey('cve-desktop-filters'),
