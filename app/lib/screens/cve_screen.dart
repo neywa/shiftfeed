@@ -74,6 +74,10 @@ class _CveScreenState extends State<CveScreen> {
   late final CveRepository _repository = widget.repository ?? CveRepository();
   final ScrollController _scrollController = ScrollController();
 
+  /// The desktop controls' own scroll view, used only when the fixed area
+  /// hits its cap ([_kFixedAreaMaxFraction]).
+  final ScrollController _controlsScrollController = ScrollController();
+
   List<CveRecord> _records = [];
   bool _isLoading = true;
   bool _loadFailed = false;
@@ -113,6 +117,7 @@ class _CveScreenState extends State<CveScreen> {
   @override
   void dispose() {
     _scrollController.dispose();
+    _controlsScrollController.dispose();
     super.dispose();
   }
 
@@ -347,7 +352,13 @@ class _CveScreenState extends State<CveScreen> {
                   });
                 }
                 if (desktop) _ensureFamilyFacets();
-                return _buildList(desktop: desktop, hPad: _hPadFor(width));
+                final hPad = _hPadFor(width);
+                return desktop
+                    ? _buildDesktopList(
+                        hPad: hPad,
+                        maxHeight: constraints.maxHeight,
+                      )
+                    : _buildMobileList(hPad: hPad);
               },
             ),
           ),
@@ -370,118 +381,206 @@ class _CveScreenState extends State<CveScreen> {
   static double _hPadFor(double width) =>
       width < kCveDesktopBreakpoint ? 16 : 12;
 
-  Widget _buildList({required bool desktop, required double hPad}) {
-    // The desktop column header shows only when rows do: not while page one
-    // loads, not in the empty or error states.
-    final showHeader = desktop && !_isLoading && _records.isNotEmpty;
+  /// Mobile: the controls are the list's first sliver, so they scroll away
+  /// with the rows. No column header.
+  Widget _buildMobileList({required double hPad}) {
     final controls = SliverToBoxAdapter(
-      child: _buildControls(desktop: desktop, hPad: hPad, divider: !showHeader),
+      child: _buildControls(desktop: false, hPad: hPad, divider: true),
     );
-
     if (_loadFailed && _records.isEmpty) {
-      return CustomScrollView(
-        slivers: [
-          controls,
-          SliverFillRemaining(
-            hasScrollBody: false,
-            child: ErrorState(
-              title: "Couldn't load CVEs",
-              body: 'Check your connection and try again.',
-              onRetry: _load,
-            ),
-          ),
-        ],
-      );
+      return CustomScrollView(slivers: [controls, _errorSliver()]);
     }
-
-    return RefreshIndicator(
-      onRefresh: _load,
-      color: kRed,
-      backgroundColor: surfaceOf(context),
-      child: CustomScrollView(
+    return _refreshable(
+      CustomScrollView(
         controller: _scrollController,
         // Always scrollable so pull-to-refresh works even when the list is
         // empty or short.
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
           controls,
-          if (showHeader) _buildHeader(hPad),
-          if (_isLoading)
-            const SliverFillRemaining(
-              hasScrollBody: false,
-              child: Center(child: CircularProgressIndicator(color: kRed)),
-            )
-          else if (_records.isEmpty)
-            SliverFillRemaining(hasScrollBody: false, child: _buildEmpty())
-          else
-            SliverPadding(
-              // Under the header, the divider -> first card gap is here,
-              // outside the pinned band, so rows scroll up to the divider.
-              padding: EdgeInsets.fromLTRB(
-                hPad,
-                showHeader ? _gap : 0,
-                hPad,
-                0,
-              ),
-              sliver: SliverList.separated(
-                itemCount: _records.length,
-                separatorBuilder: (_, __) => const SizedBox(height: 8),
-                itemBuilder: (context, i) {
-                  final r = _records[i];
-                  return CveRecordRow(
-                    record: r,
-                    sort: _sort,
-                    wide: desktop,
-                    onTap: () => _pushDetail(r.cveId),
-                  );
-                },
-              ),
-            ),
-          if (_isLoadingMore)
-            const SliverToBoxAdapter(
-              child: Padding(
-                padding: EdgeInsets.symmetric(vertical: 24),
-                child: Center(
-                  child: SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(
-                      color: kRed,
-                      strokeWidth: 2,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          const SliverToBoxAdapter(child: SizedBox(height: 20)),
+          ..._bodySlivers(desktop: false, hPad: hPad),
         ],
       ),
     );
   }
 
-  /// The desktop column header ([CveTableHeader]), pinned: the controls
-  /// scroll away above it, then it sticks at the viewport top while the
-  /// rows scroll under it. [PinnedHeaderSliver] sizes itself to its child,
-  /// so its extent comes from layout. The fill is the scaffold background,
-  /// opaque so rows never show through, and the grey divider is its bottom
-  /// edge (it replaces the controls' own divider). Its top [_gap] is inside
-  /// the band, so pinned text never sits flush against the red rule.
-  Widget _buildHeader(double hPad) {
-    return PinnedHeaderSliver(
+  /// The most of the body's height the desktop fixed area (controls plus
+  /// column header) may take. Past it the controls scroll on their own
+  /// inside the cap and the header stays below them, so a tall open panel
+  /// never swallows the list.
+  static const double _kFixedAreaMaxFraction = 0.5;
+
+  /// Desktop: the controls and (when rows show) the column header sit in a
+  /// fixed area above the rows' scroll view, so only the rows scroll. The
+  /// scrollbar, pull-to-refresh and paging all belong to the rows alone.
+  ///
+  /// The fixed area is capped at [_kFixedAreaMaxFraction] of [maxHeight]
+  /// (the body's height, from the LayoutBuilder). Its column is
+  /// mainAxisSize.min with the controls in a loose [Flexible]: the header is
+  /// laid out first, the controls get what is left of the cap, take their
+  /// natural height when they fit, and scroll in their own view when they
+  /// don't.
+  Widget _buildDesktopList({required double hPad, required double maxHeight}) {
+    // The column header shows only when rows do: not while page one loads,
+    // not in the empty or error states.
+    final showHeader = !_isLoading && _records.isNotEmpty;
+    final fixed = ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: maxHeight * _kFixedAreaMaxFraction,
+      ),
       child: ColoredBox(
-        key: const ValueKey('cve-header'),
+        key: const ValueKey('cve-fixed-area'),
         color: bgOf(context),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Flexible(
+              child: Scrollbar(
+                controller: _controlsScrollController,
+                thumbVisibility: true,
+                child: ScrollConfiguration(
+                  // The Scrollbar above is the one bar; the platform's
+                  // default desktop bar would draw a second.
+                  behavior: ScrollConfiguration.of(
+                    context,
+                  ).copyWith(scrollbars: false),
+                  child: SingleChildScrollView(
+                    key: const ValueKey('cve-controls-scroll'),
+                    controller: _controlsScrollController,
+                    child: _buildControls(
+                      desktop: true,
+                      hPad: hPad,
+                      divider: !showHeader,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            if (showHeader) _buildHeader(hPad),
+          ],
+        ),
+      ),
+    );
+
+    final Widget rows = _loadFailed && _records.isEmpty
+        ? CustomScrollView(slivers: [_errorSliver()])
+        : _refreshable(
+            CustomScrollView(
+              controller: _scrollController,
+              physics: const AlwaysScrollableScrollPhysics(),
+              slivers: _bodySlivers(
+                desktop: true,
+                hPad: hPad,
+                topGap: showHeader,
+              ),
+            ),
+          );
+
+    // Nothing scrolls under the app bar on desktop, so its scrolled-under
+    // tint would be a false cue. The app bar learns of scrolling from the
+    // Scaffold's ScrollNotificationObserver, which reads ScrollNotifications
+    // and turns ScrollMetricsNotifications into them; both stop here. The
+    // RefreshIndicator and the Scrollbars sit below, so they still get them,
+    // and paging reads _scrollController, not notifications. Mobile lets
+    // them through: its controls do scroll under the app bar.
+    return NotificationListener<ScrollMetricsNotification>(
+      onNotification: (_) => true,
+      child: NotificationListener<ScrollNotification>(
+        onNotification: (_) => true,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            fixed,
+            Expanded(child: rows),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _errorSliver() => SliverFillRemaining(
+    hasScrollBody: false,
+    child: ErrorState(
+      title: "Couldn't load CVEs",
+      body: 'Check your connection and try again.',
+      onRetry: _load,
+    ),
+  );
+
+  Widget _refreshable(Widget scrollView) => RefreshIndicator(
+    onRefresh: _load,
+    color: kRed,
+    backgroundColor: surfaceOf(context),
+    child: scrollView,
+  );
+
+  /// The rows, or the loading / empty state in their place. [topGap] puts
+  /// the divider -> first card [_gap] at the top of the rows' scroll view,
+  /// under the desktop header, so it scrolls away with the rows.
+  List<Widget> _bodySlivers({
+    required bool desktop,
+    required double hPad,
+    bool topGap = false,
+  }) => [
+    if (_isLoading)
+      const SliverFillRemaining(
+        hasScrollBody: false,
+        child: Center(child: CircularProgressIndicator(color: kRed)),
+      )
+    else if (_records.isEmpty)
+      SliverFillRemaining(hasScrollBody: false, child: _buildEmpty())
+    else
+      SliverPadding(
+        padding: EdgeInsets.fromLTRB(hPad, topGap ? _gap : 0, hPad, 0),
+        sliver: SliverList.separated(
+          itemCount: _records.length,
+          separatorBuilder: (_, __) => const SizedBox(height: 8),
+          itemBuilder: (context, i) {
+            final r = _records[i];
+            return CveRecordRow(
+              record: r,
+              sort: _sort,
+              wide: desktop,
+              onTap: () => _pushDetail(r.cveId),
+            );
+          },
+        ),
+      ),
+    if (_isLoadingMore)
+      const SliverToBoxAdapter(
         child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: hPad),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const SizedBox(height: _gap),
-              CveTableHeader(sort: _sort),
-              const SizedBox(height: _gap),
-              Divider(color: borderOf(context), height: 1),
-            ],
+          padding: EdgeInsets.symmetric(vertical: 24),
+          child: Center(
+            child: SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(color: kRed, strokeWidth: 2),
+            ),
           ),
+        ),
+      ),
+    const SliverToBoxAdapter(child: SizedBox(height: 20)),
+  ];
+
+  /// The desktop column header ([CveTableHeader]), in the fixed area right
+  /// below the controls: it never scrolls, the rows scroll below it. The
+  /// fill is the scaffold background, and the grey divider is its bottom
+  /// edge (it replaces the controls' own divider).
+  Widget _buildHeader(double hPad) {
+    return ColoredBox(
+      key: const ValueKey('cve-header'),
+      color: bgOf(context),
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: hPad),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const SizedBox(height: _gap),
+            CveTableHeader(sort: _sort),
+            const SizedBox(height: _gap),
+            Divider(color: borderOf(context), height: 1),
+          ],
         ),
       ),
     );
@@ -543,8 +642,11 @@ class _CveScreenState extends State<CveScreen> {
   /// [_gap] → SEVERITY → 2 × [_gap] → FIX STATUS → 2 × [_gap] → PRODUCT
   /// FAMILY → 2 × [_gap] → COMPONENT → [_gap] → HIDE RHCOS-ONLY → [_gap] →
   /// column header. Without rows (loading, empty, error) there is no
-  /// header, and the controls end in their own [_gap] → divider. (The gaps inside the panel are [CveFilterPanel]'s own
-  /// 16 / 16 / 8, shared with the mobile sheet.)
+  /// header, and the controls end in their own [_gap] → divider. (The gaps
+  /// inside the panel are [CveFilterPanel]'s own 16 / 16 / 8, shared with
+  /// the mobile sheet.) On desktop everything down to that divider is the
+  /// fixed area; only the cards scroll. On mobile the whole block scrolls
+  /// with the list.
   static const double _gap = 8;
 
   /// Gap between a row's label and its controls.
