@@ -126,7 +126,44 @@ void main() {
     expect(repo.calls.last.filters.severities, {CveSeverity.low});
   });
 
-  testWidgets('desktop: a fix-status pill in MORE FILTERS reloads page one '
+  /// Desktop at 1280 with the FILTERS panel open, where SORT and SEVERITY
+  /// live.
+  Future<void> openDesktopFilters(
+    WidgetTester tester,
+    FakeCveRepository repo,
+  ) async {
+    setSurface(tester, 1280, heightDp: 900);
+    await tester.pumpWidget(host(CveScreen(repository: repo)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('cve-more-filters-toggle')));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('desktop: a sort pill in FILTERS reloads page one with that '
+      'sort', (tester) async {
+    final repo = FakeCveRepository();
+    await openDesktopFilters(tester, repo);
+    final before = repo.calls.length;
+    await tester.tap(find.byKey(const ValueKey('cve-sort-fixDate')));
+    await tester.pumpAndSettle();
+    expect(repo.calls, hasLength(before + 1), reason: 'one reload');
+    expect(repo.calls.last.sort, CveSort.fixDate);
+    expect(repo.calls.last.offset, 0);
+  });
+
+  testWidgets('desktop: a severity pill in FILTERS reloads page one with '
+      'that severity', (tester) async {
+    final repo = FakeCveRepository();
+    await openDesktopFilters(tester, repo);
+    final before = repo.calls.length;
+    await tester.tap(_pill(CveSeverity.critical.label));
+    await tester.pumpAndSettle();
+    expect(repo.calls, hasLength(before + 1), reason: 'one reload');
+    expect(repo.calls.last.filters.severities, {CveSeverity.critical});
+    expect(repo.calls.last.offset, 0);
+  });
+
+  testWidgets('desktop: a fix-status pill in FILTERS reloads page one '
       'with that filter', (tester) async {
     final repo = FakeCveRepository();
     setSurface(tester, 1280, heightDp: 900);
@@ -136,7 +173,7 @@ void main() {
     await tester.pumpAndSettle();
     final before = repo.calls.length;
 
-    // Scoped to the panel: the sort row has a FIXED pill too.
+    // Scoped to the panel: the SORT row has a FIXED pill too.
     Finder fixPill(String label) => find.descendant(
       of: find.byKey(const ValueKey('cve-more-filters')),
       matching: find.widgetWithText(FilterPill, label),

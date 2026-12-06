@@ -209,10 +209,10 @@ void main() {
 
     for (final (width, labels) in [
       (384.0, ['SORT', 'FILTER']),
-      // Desktop collapsed shows SORT and FILTER too; FIX STATUS is a row
-      // of the MORE FILTERS panel, its size checked expanded in
+      // Desktop builds its rows only behind the FILTERS toggle; SORT and
+      // SEVERITY are checked expanded, the other four in
       // cve_screen_layout_test.dart.
-      (1280.0, ['SORT', 'FILTER']),
+      (1280.0, ['SORT', 'SEVERITY']),
     ]) {
       testWidgets('row labels use the pills\' font size at ${width}dp', (
         tester,
@@ -222,6 +222,12 @@ void main() {
           host(CveScreen(repository: FakeCveRepository())),
         );
         await tester.pumpAndSettle();
+        if (width >= kCveDesktopBreakpoint) {
+          await tester.tap(
+            find.byKey(const ValueKey('cve-more-filters-toggle')),
+          );
+          await tester.pumpAndSettle();
+        }
         for (final label in labels) {
           final text = tester.widget<Text>(
             find.byKey(ValueKey('cve-row-label-$label')),
@@ -234,9 +240,10 @@ void main() {
     testWidgets('desktop: the label column fits all six labels, in Plex', (
       tester,
     ) async {
-      // Desktop's label set is all six labels, collapsed or expanded, so
-      // the column is the widest of them (HIDE RHCOS-ONLY). Measured with
-      // the bundled IBM Plex, so the printed width is the device's.
+      // Desktop's label set is all six labels, so the column is the widest
+      // of them (HIDE RHCOS-ONLY) on every expand. Collapsed, no column is
+      // built. Measured with the bundled IBM Plex, so the printed width is
+      // the device's.
       await loadAppFonts();
       setSurface(tester, 1280, heightDp: 900);
       await tester.pumpWidget(host(CveScreen(repository: FakeCveRepository())));
@@ -247,14 +254,20 @@ void main() {
             matching: find.byType(Stack),
           )
           .first;
-      final collapsed = tester.getSize(slotOf()).width;
-      await tester.tap(find.byKey(const ValueKey('cve-more-filters-toggle')));
+      final toggle = find.byKey(const ValueKey('cve-more-filters-toggle'));
+      await tester.tap(toggle);
       await tester.pumpAndSettle();
-      expect(tester.getSize(slotOf()).width, collapsed);
+      final column = tester.getSize(slotOf()).width;
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('cve-row-label-SORT')), findsNothing);
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(slotOf()).width, column);
       final widths = {
         for (final label in [
           'SORT',
-          'FILTER',
+          'SEVERITY',
           'FIX STATUS',
           'PRODUCT FAMILY',
           'COMPONENT',
@@ -265,10 +278,10 @@ void main() {
               .width,
       };
       final widest = widths.values.reduce((a, b) => a > b ? a : b);
-      expect(collapsed, widest);
+      expect(column, widest);
       // ignore: avoid_print
       print(
-        'IBM Plex, text scale 1.0: label column ${collapsed.toStringAsFixed(1)}'
+        'IBM Plex, text scale 1.0: label column ${column.toStringAsFixed(1)}'
         'dp; labels ${widths.map((k, v) => MapEntry(k, v.toStringAsFixed(1)))}',
       );
     });
