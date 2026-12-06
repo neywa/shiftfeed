@@ -967,11 +967,13 @@ void main() {
               );
             }
           }
-          // FIX fits its column: it never spills into the date gap.
+          // FIX overflows the dot-wide fix column into its gutters, but
+          // stays clear of the date column and inside the header band.
           final fix = tester.getRect(header('fix'));
-          final fixCol = tester.getRect(headerCol('fix'));
-          expect(fix.left, greaterThanOrEqualTo(fixCol.left - 0.01));
-          expect(fix.right, lessThanOrEqualTo(fixCol.right + 0.01));
+          final dateCol = tester.getRect(headerCol('date'));
+          final band = tester.getRect(find.byType(CveTableHeader));
+          expect(fix.left, greaterThan(dateCol.right));
+          expect(fix.right, lessThan(band.right));
 
           if (scale == 1.0) {
             double w(String key) => tester.getSize(inRow(0, key)).width;
@@ -984,7 +986,7 @@ void main() {
               'title ${w('cve-row-title')}, '
               'date ${w('cve-row-col-date')}, '
               'fix ${w('cve-row-col-fix')} '
-              '(title loses ${w('cve-row-col-fix') - dot} to FIX); '
+              '(dot $dot); '
               'header ${tester.getSize(find.byKey(const ValueKey('cve-header'))).height}, '
               'header line ${tester.getSize(find.byType(CveTableHeader)).height}',
             );
