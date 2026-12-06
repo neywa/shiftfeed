@@ -211,6 +211,21 @@ void main() {
             );
             final isLong = _desktopRows[i].title.startsWith(_long);
             expect(p.didExceedMaxLines, isLong, reason: 'row $i');
+
+            // The fix dot has 24dp of clear space on both sides: to the
+            // date column's right edge and to the card's right edge.
+            final dot = part(i, 'cve-row-col-fix');
+            expect(dot.width, CveFixDot.size, reason: 'row $i');
+            expect(
+              dot.left - part(i, 'cve-row-col-date').right,
+              closeTo(24, 0.01),
+              reason: 'date to dot, row $i',
+            );
+            expect(
+              tester.getRect(rows.at(i)).right - dot.right,
+              closeTo(24, 0.01),
+              reason: 'dot to row edge, row $i',
+            );
           }
           for (final MapEntry(:key, :value) in edges.entries) {
             for (final v in value) {

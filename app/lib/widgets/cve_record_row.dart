@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show OverflowBoxFit;
 import 'package:intl/intl.dart';
 
 import '../models/cve_fix_status.dart';
@@ -286,6 +287,17 @@ class CveRecordRow extends StatelessWidget {
   /// left and right from here so its cells sit in the row's columns.
   static const EdgeInsets contentPadding = EdgeInsets.fromLTRB(17, 14, 14, 14);
 
+  /// [contentPadding] for the [wide] row. Its right inset is the fix
+  /// gutter, so the dot has 24dp of clear space to the card's right edge,
+  /// the same as to the date on its left ([_CveTableLine.fixGutter]).
+  /// [CveTableHeader] takes its left and right from here.
+  static const EdgeInsets wideContentPadding = EdgeInsets.fromLTRB(
+    17,
+    14,
+    _CveTableLine.fixGutter,
+    14,
+  );
+
   static TextStyle _idStyle(BuildContext context) =>
       AppTextStyles.technicalLabel.copyWith(color: textPrimaryOf(context));
 
@@ -365,7 +377,7 @@ class CveRecordRow extends StatelessWidget {
             border: Border(left: BorderSide(color: accent, width: 3)),
           ),
           child: Padding(
-            padding: contentPadding,
+            padding: wide ? wideContentPadding : contentPadding,
             child: wide
                 ? _CveTableLine(
                     keyPrefix: 'cve-row',
@@ -515,11 +527,14 @@ class CveRecordRow extends StatelessWidget {
 /// [CveTableHeader] so each header cell sits in exactly the column of the
 /// row cell below it, by construction rather than by matching numbers.
 ///
-/// id | severity | CVSS | title | date | fix, 12dp apart with 8dp before
-/// the fix column. Every fixed column is a [_FixedColumn] whose reserve set
-/// lives here, so the row and the header reserve identical widths: the
-/// widest row content **and** the column's header word (so `SEVERITY` or
-/// `FIX` never spills into a gap). A null cell still reserves its column.
+/// id | severity | CVSS | title | date | fix, 12dp apart with [fixGutter]
+/// (24dp) before the fix column. Every column but fix is a [_FixedColumn]
+/// whose reserve set lives here, so the row and the header reserve
+/// identical widths: the widest row content **and** the column's header
+/// word (so `SEVERITY` never spills into a gap). A null cell still
+/// reserves its column. The fix column is exactly the dot's width, so the
+/// dot's gutters are exact; the header word `FIX` overflows it, centred,
+/// into the gutters.
 ///
 /// Placement inside a column: id start, severity and CVSS centred (the
 /// row's badges fill the column with [fillBadges]), date end, fix centred.
@@ -549,8 +564,10 @@ class _CveTableLine extends StatelessWidget {
   /// Gap between the columns.
   static const double _columnGap = 12;
 
-  /// Gap before the fix column.
-  static const double _fixGap = 8;
+  /// Clear space on each side of the fix dot: between the date column
+  /// and the dot, and (as [CveRecordRow.wideContentPadding]'s right
+  /// inset) between the dot and the card's right edge.
+  static const double fixGutter = 24;
 
   /// The widest real id form: a 7-digit sequence (CVE-2017-1000117 and
   /// other older ids are in the catalogue). IBM Plex Mono, so any
@@ -631,16 +648,19 @@ class _CveTableLine extends StatelessWidget {
           ],
           child: date,
         ),
-        const SizedBox(width: _fixGap),
-        // The dot is narrower than the word FIX, so the column reserves
-        // both: FIX sits over the dot and never spills into the date gap.
-        _FixedColumn(
+        const SizedBox(width: fixGutter),
+        // The column is exactly the dot, so both gutters are exactly
+        // [fixGutter] at every text scale. The header word FIX is wider
+        // than the dot: it overflows the column, centred over the dot,
+        // into the gutters (half of its excess each side, well under 24).
+        SizedBox(
           key: col('fix'),
-          reserve: [
-            const SizedBox.square(dimension: CveFixDot.size),
-            word('FIX'),
-          ],
-          child: fix,
+          width: CveFixDot.size,
+          child: OverflowBox(
+            maxWidth: double.infinity,
+            fit: OverflowBoxFit.deferToChild,
+            child: fix,
+          ),
         ),
       ],
     );
@@ -651,7 +671,7 @@ class _CveTableLine extends StatelessWidget {
 /// PUBLISHED or FIXED | FIX, in [cveHeaderStyle].
 ///
 /// It shares [_CveTableLine] with the wide [CveRecordRow], and takes its
-/// horizontal inset from [CveRecordRow.contentPadding], so placed at the
+/// horizontal inset from [CveRecordRow.wideContentPadding], so placed at the
 /// rows' horizontal padding each cell sits over its column. The date word
 /// follows [sort] ([cveDateHeader]). Marked as a header for screen
 /// readers; the reserve copies have no semantics, so each word is read
@@ -675,8 +695,8 @@ class CveTableHeader extends StatelessWidget {
       container: true,
       child: Padding(
         padding: EdgeInsets.only(
-          left: CveRecordRow.contentPadding.left,
-          right: CveRecordRow.contentPadding.right,
+          left: CveRecordRow.wideContentPadding.left,
+          right: CveRecordRow.wideContentPadding.right,
         ),
         child: _CveTableLine(
           keyPrefix: 'cve-header',
