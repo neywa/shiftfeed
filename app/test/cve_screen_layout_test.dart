@@ -4,6 +4,7 @@
 // the full width there, the pushed detail is capped.
 import 'dart:async';
 
+import 'package:flutter/gestures.dart' show HitTestResult;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shiftfeed/models/cve_record.dart';
@@ -164,10 +165,10 @@ void main() {
       expect(row.left, 12);
       expect(row.width, 1920 - 2 * 12);
       // Controls and rows share their edges: the controls' padding is the
-      // rows' padding. Collapsed, the toggle ends where the card does;
-      // expanded, the label column starts where the card does.
+      // rows' padding. The toggle starts where the card does, collapsed
+      // and expanded; expanded, so does the label column.
       final toggle = find.byKey(const ValueKey('cve-more-filters-toggle'));
-      expect(tester.getRect(toggle).right, row.right);
+      expect(tester.getRect(toggle).left, row.left);
       await tester.tap(toggle);
       await tester.pumpAndSettle();
       final label = tester.getRect(
@@ -243,8 +244,8 @@ void main() {
       print(
         '1280dp controls top -> first row: ${before - controls.top}dp; '
         'controls height (collapsed): ${controls.height}dp; '
-        'toggle right ${toggle.right} vs controls right '
-        '${controls.right - 12}; '
+        'toggle left ${toggle.left} vs controls left '
+        '${controls.left + 12}; '
         'label column (expanded): ${tester.getSize(slot).width}dp',
       );
     });
@@ -285,23 +286,38 @@ void main() {
       expect(find.byType(FilterPill), findsOneWidget, reason: 'the toggle');
       expect(find.text('FILTERS'), findsOneWidget);
 
-      // red rule -> 8 -> toggle row (pill height) -> 8 -> divider -> 8 ->
-      // first card: the bottom 8 is the divider -> first card gap.
+      // red rule -> 8 -> toggle row (pill height), then the pinned column
+      // header (8 -> header line -> 8 -> divider), then 8 -> first card.
+      // The controls have no divider of their own while the header shows.
       final controls = tester.getRect(
         find.byKey(const ValueKey('cve-controls')),
       );
       final toggle = find.byKey(const ValueKey('cve-more-filters-toggle'));
       final pillH = FilterPill.heightOf(tester.element(toggle));
+      final header = tester.getRect(find.byKey(const ValueKey('cve-header')));
+      final line = tester.getRect(find.byType(CveTableHeader));
       final firstRow = tester.getRect(find.byType(CveRecordRow).first).top;
       // ignore: avoid_print
       print(
-        '1280dp collapsed: controls height ${controls.height}dp '
-        '(rule -> divider bottom ${controls.height - 8}dp); controls top '
-        '-> first row ${firstRow - controls.top}dp; pill $pillH',
+        '1280dp collapsed: controls height ${controls.height}dp; header '
+        '${header.height}dp (line ${line.height}dp); controls top -> first '
+        'row ${firstRow - controls.top}dp (was 53.0); pill $pillH',
       );
       expect(tester.getSize(toggle).height, pillH);
-      expect(controls.height, moreOrLessEquals(8 + pillH + 8 + 1 + 8));
-      expect(firstRow - controls.top, moreOrLessEquals(controls.height));
+      expect(controls.height, moreOrLessEquals(8 + pillH));
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('cve-controls')),
+          matching: find.byType(Divider),
+        ),
+        findsNothing,
+      );
+      expect(header.top, moreOrLessEquals(controls.bottom));
+      expect(header.height, moreOrLessEquals(8 + line.height + 8 + 1));
+      expect(
+        firstRow - controls.top,
+        moreOrLessEquals(8 + pillH + header.height + 8),
+      );
 
       await tester.tap(toggle);
       await tester.pumpAndSettle();
@@ -401,7 +417,7 @@ void main() {
 
     for (final scale in [1.0, 1.3]) {
       for (final width in [1280.0, 900.0]) {
-        testWidgets('collapsed toggle on the controls\' right edge at '
+        testWidgets('toggle on the controls\' left edge at '
             '${width}dp, text scale $scale', (tester) async {
           setSurface(tester, width, heightDp: 900);
           await tester.pumpWidget(
@@ -415,14 +431,17 @@ void main() {
           final controls = tester.getRect(
             find.byKey(const ValueKey('cve-controls')),
           );
+          final row = tester.getRect(find.byType(CveRecordRow).first);
           // ignore: avoid_print
           print(
-            '${width}dp scale $scale: toggle right ${toggle.right}, '
-            'controls right edge ${controls.right - 12}',
+            '${width}dp scale $scale: toggle left ${toggle.left}, '
+            'controls left edge ${controls.left + 12}',
           );
-          expect((toggle.right - (width - 12)).abs(), lessThanOrEqualTo(1));
-          expect(toggle.right, moreOrLessEquals(controls.right - 12));
-          // Expanding doesn't move it.
+          // hPad is 12 on desktop: the label column's and the card's left.
+          expect(toggle.left, moreOrLessEquals(controls.left + 12));
+          expect(toggle.left, moreOrLessEquals(12));
+          expect(toggle.left, moreOrLessEquals(row.left));
+          // Expanding doesn't move it, and it stays on the label column.
           await tester.tap(
             find.byKey(const ValueKey('cve-more-filters-toggle')),
           );
@@ -433,6 +452,14 @@ void main() {
               find.byKey(const ValueKey('cve-more-filters-toggle')),
             ),
             toggle,
+          );
+          expect(
+            toggle.left,
+            moreOrLessEquals(
+              tester
+                  .getRect(find.byKey(const ValueKey('cve-row-label-SORT')))
+                  .left,
+            ),
           );
         });
       }
@@ -705,17 +732,20 @@ void main() {
       final controls = tester.getRect(
         find.byKey(const ValueKey('cve-controls')),
       );
-      // Collapsed: rule -> 8 -> toggle row -> 8 -> divider.
+      // Collapsed: rule -> 8 -> toggle row -> 8 -> header line -> 8 ->
+      // its divider.
       final toggle = tester.getRect(toggleKey);
+      final line = tester.getRect(find.byType(CveTableHeader));
       final divider = tester.getRect(find.byType(Divider).first);
       expect(toggle.top - controls.top, moreOrLessEquals(8));
-      expect(divider.top - toggle.bottom, moreOrLessEquals(8));
+      expect(line.top - toggle.bottom, moreOrLessEquals(8));
+      expect(divider.top - line.bottom, moreOrLessEquals(8));
 
       await tester.tap(toggleKey);
       await tester.pumpAndSettle();
       // Expanded: toggle row -> 16 -> SORT -> 8 -> SEVERITY -> 16 ->
       // FIX STATUS -> 16 -> PRODUCT FAMILY -> 16 -> COMPONENT -> 8 ->
-      // HIDE RHCOS-ONLY -> 8 -> divider.
+      // HIDE RHCOS-ONLY -> 8 -> header line -> 8 -> divider.
       final sort = rowOf('SORT');
       final severity = rowOf('SEVERITY');
       final panel = tester.getRect(
@@ -733,8 +763,10 @@ void main() {
       expect(component.top - family.bottom, moreOrLessEquals(16));
       expect(rhcos.top - component.bottom, moreOrLessEquals(8));
       expect(rhcos.bottom, moreOrLessEquals(panel.bottom));
+      final lineAfter = tester.getRect(find.byType(CveTableHeader));
       final dividerAfter = tester.getRect(find.byType(Divider).first);
-      expect(dividerAfter.top - panel.bottom, moreOrLessEquals(8));
+      expect(lineAfter.top - panel.bottom, moreOrLessEquals(8));
+      expect(dividerAfter.top - lineAfter.bottom, moreOrLessEquals(8));
     });
 
     testWidgets('the label column keeps its width across expand / collapse', (
@@ -848,6 +880,249 @@ void main() {
         tester.getSize(placeholder).height,
         FilterPill.heightOf(tester.element(placeholder)),
       );
+    });
+  });
+
+  group('desktop column header', () {
+    // A 5-digit id first, a 7-digit id (the widest real form) after it.
+    FakeCveRepository tableRepo({int count = 2}) => FakeCveRepository(
+      pageFor: (_) => [
+        record('CVE-2026-12345', lastFix: DateTime.utc(2026, 5, 30)),
+        record(
+          'CVE-2017-1000117',
+          severity: 'low',
+          cvss: 10.0,
+          fix: null,
+          title: 'git: a much longer title that has to ellipsise ' * 4,
+        ),
+        for (var i = 3; i <= count; i++) record('CVE-2026-$i'),
+      ],
+    );
+
+    Finder header(String col) => find.byKey(ValueKey('cve-header-$col'));
+    Finder headerCol(String col) => find.byKey(ValueKey('cve-header-col-$col'));
+    Finder inRow(int i, String key) => find.descendant(
+      of: find.byType(CveRecordRow).at(i),
+      matching: find.byKey(ValueKey(key)),
+    );
+
+    Future<void> selectSort(WidgetTester tester, CveSort sort) async {
+      final toggle = find.byKey(const ValueKey('cve-more-filters-toggle'));
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ValueKey('cve-sort-${sort.name}')));
+      await tester.pumpAndSettle();
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+    }
+
+    String dateWord(WidgetTester tester) =>
+        tester.widget<Text>(header('date')).data!;
+
+    for (final scale in [1.0, 1.3]) {
+      for (final sort in [CveSort.published, CveSort.fixDate]) {
+        testWidgets('cells sit in the row columns: ${sort.name}, text scale '
+            '$scale', (tester) async {
+          await loadAppFonts();
+          setSurface(tester, 1280, heightDp: 900);
+          await tester.pumpWidget(
+            host(CveScreen(repository: tableRepo()), textScale: scale),
+          );
+          await tester.pumpAndSettle();
+          if (sort != CveSort.published) await selectSort(tester, sort);
+          expect(tester.takeException(), isNull);
+
+          for (final i in [0, 1]) {
+            final why = 'row $i, ${sort.name}, scale $scale';
+            void left(Finder h, Finder r, String what) => expect(
+              (tester.getRect(h).left - tester.getRect(r).left).abs(),
+              lessThanOrEqualTo(0.5),
+              reason: '$what left, $why',
+            );
+            left(header('id'), inRow(i, 'cve-row-id'), 'id');
+            for (final col in ['id', 'severity', 'cvss', 'date', 'fix']) {
+              left(headerCol(col), inRow(i, 'cve-row-col-$col'), 'col $col');
+            }
+            left(header('title'), inRow(i, 'cve-row-title'), 'title');
+            expect(
+              (tester.getRect(header('date')).right -
+                      tester.getRect(inRow(i, 'cve-row-date')).right)
+                  .abs(),
+              lessThanOrEqualTo(0.5),
+              reason: 'date right, $why',
+            );
+            // Centred cells: the badges and the dot centre on the header
+            // word above them.
+            for (final (h, r) in [
+              ('severity', 'cve-row-col-severity'),
+              ('cvss', 'cve-row-col-cvss'),
+              ('fix', 'cve-row-col-fix'),
+            ]) {
+              expect(
+                (tester.getRect(header(h)).center.dx -
+                        tester.getRect(inRow(i, r)).center.dx)
+                    .abs(),
+                lessThanOrEqualTo(0.5),
+                reason: '$h centre, $why',
+              );
+            }
+          }
+          // FIX fits its column: it never spills into the date gap.
+          final fix = tester.getRect(header('fix'));
+          final fixCol = tester.getRect(headerCol('fix'));
+          expect(fix.left, greaterThanOrEqualTo(fixCol.left - 0.01));
+          expect(fix.right, lessThanOrEqualTo(fixCol.right + 0.01));
+
+          if (scale == 1.0) {
+            double w(String key) => tester.getSize(inRow(0, key)).width;
+            final dot = CveFixDot.size;
+            // ignore: avoid_print
+            print(
+              '1280dp ${sort.name} widths: id ${w('cve-row-col-id')}, '
+              'severity ${w('cve-row-col-severity')}, '
+              'CVSS ${w('cve-row-col-cvss')}, '
+              'title ${w('cve-row-title')}, '
+              'date ${w('cve-row-col-date')}, '
+              'fix ${w('cve-row-col-fix')} '
+              '(title loses ${w('cve-row-col-fix') - dot} to FIX); '
+              'header ${tester.getSize(find.byKey(const ValueKey('cve-header'))).height}, '
+              'header line ${tester.getSize(find.byType(CveTableHeader)).height}',
+            );
+          }
+        });
+      }
+    }
+
+    testWidgets('the date header follows the sort', (tester) async {
+      setSurface(tester, 1280, heightDp: 900);
+      await tester.pumpWidget(host(CveScreen(repository: tableRepo())));
+      await tester.pumpAndSettle();
+      expect(dateWord(tester), 'PUBLISHED');
+      await selectSort(tester, CveSort.fixDate);
+      expect(dateWord(tester), 'FIXED');
+      await selectSort(tester, CveSort.number);
+      expect(dateWord(tester), 'PUBLISHED');
+    });
+
+    testWidgets('marked as a header for screen readers', (tester) async {
+      final handle = tester.ensureSemantics();
+      setSurface(tester, 1280, heightDp: 900);
+      await tester.pumpWidget(host(CveScreen(repository: tableRepo())));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getSemantics(find.byType(CveTableHeader)),
+        matchesSemantics(
+          isHeader: true,
+          label: 'ID\nSEVERITY\nCVSS\nTITLE\nPUBLISHED\nFIX',
+        ),
+      );
+      handle.dispose();
+    });
+
+    testWidgets('pinned at the viewport top; rows scroll under it', (
+      tester,
+    ) async {
+      setSurface(tester, 1280, heightDp: 900);
+      await tester.pumpWidget(
+        host(CveScreen(repository: tableRepo(count: 40))),
+      );
+      await tester.pumpAndSettle();
+      final viewport = tester.getRect(find.byType(CustomScrollView));
+      final controls = tester.getRect(
+        find.byKey(const ValueKey('cve-controls')),
+      );
+      final before = tester.getRect(find.byKey(const ValueKey('cve-header')));
+      expect(before.top, moreOrLessEquals(controls.bottom));
+
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -1500));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('cve-controls')), findsNothing);
+      final headerBox = find.byKey(const ValueKey('cve-header'));
+      expect(headerBox, findsOneWidget);
+      final pinned = tester.getRect(headerBox);
+      expect(pinned.top, moreOrLessEquals(viewport.top));
+      expect(pinned.height, moreOrLessEquals(before.height));
+
+      // Hit-test what is on top: the header over its own band, a row just
+      // below its divider.
+      Set<RenderObject> hitsAt(Offset p) {
+        final result = HitTestResult();
+        WidgetsBinding.instance.hitTestInView(result, p, tester.view.viewId);
+        return {
+          for (final e in result.path)
+            if (e.target is RenderObject) e.target as RenderObject,
+        };
+      }
+
+      final rowBoxes = {
+        for (final e in find.byType(CveRecordRow).evaluate()) e.renderObject!,
+      };
+      final onHeader = hitsAt(pinned.center);
+      expect(onHeader, contains(tester.renderObject(headerBox)));
+      expect(onHeader.intersection(rowBoxes), isEmpty);
+      // The first row visible below the header (8dp rhythm aside, rows
+      // abut the divider while scrolling) is hit there, not the header.
+      var probe = Offset(pinned.center.dx, pinned.bottom + 1);
+      var below = hitsAt(probe);
+      if (below.intersection(rowBoxes).isEmpty) {
+        // Landed in an 8dp separator; step past it.
+        probe = probe.translate(0, 8);
+        below = hitsAt(probe);
+      }
+      expect(below.intersection(rowBoxes), isNotEmpty);
+      expect(below, isNot(contains(tester.renderObject(headerBox))));
+    });
+
+    testWidgets('absent on mobile', (tester) async {
+      setSurface(tester, 384);
+      await tester.pumpWidget(host(CveScreen(repository: tableRepo())));
+      await tester.pumpAndSettle();
+      expect(find.byType(CveRecordRow), findsWidgets);
+      expect(find.byKey(const ValueKey('cve-header')), findsNothing);
+      expect(find.byType(CveTableHeader), findsNothing);
+    });
+
+    // Without rows the controls keep their own divider: one line, always.
+    void ownDivider(WidgetTester tester) => expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('cve-controls')),
+        matching: find.byType(Divider),
+      ),
+      findsOneWidget,
+    );
+
+    testWidgets('absent while page one loads', (tester) async {
+      final repo = FakeCveRepository(manual: true);
+      setSurface(tester, 1280, heightDp: 900);
+      await tester.pumpWidget(host(CveScreen(repository: repo)));
+      await tester.pump();
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.byType(CveTableHeader), findsNothing);
+      ownDivider(tester);
+      repo.pending.single.complete([record('CVE-2026-1')]);
+      await tester.pumpAndSettle();
+      expect(find.byType(CveTableHeader), findsOneWidget);
+    });
+
+    testWidgets('absent when empty', (tester) async {
+      setSurface(tester, 1280, heightDp: 900);
+      await tester.pumpWidget(
+        host(CveScreen(repository: FakeCveRepository(pageFor: (_) => []))),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('No CVEs tracked yet'), findsOneWidget);
+      expect(find.byType(CveTableHeader), findsNothing);
+      ownDivider(tester);
+    });
+
+    testWidgets('absent on error', (tester) async {
+      final repo = FakeCveRepository()..failRecords = true;
+      setSurface(tester, 1280, heightDp: 900);
+      await tester.pumpWidget(host(CveScreen(repository: repo)));
+      await tester.pumpAndSettle();
+      expect(find.text("Couldn't load CVEs"), findsOneWidget);
+      expect(find.byType(CveTableHeader), findsNothing);
+      ownDivider(tester);
     });
   });
 }

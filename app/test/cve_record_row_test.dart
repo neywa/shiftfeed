@@ -181,6 +181,20 @@ void main() {
           );
           if (w > widest) widest = w;
         }
+        if (wide) {
+          // The desktop column also reserves its header word, which is
+          // wider than every severity badge, so the header never spills.
+          final word = await _naturalWidth(
+            tester,
+            Builder(
+              builder: (c) =>
+                  Text('SEVERITY', softWrap: false, style: cveHeaderStyle(c)),
+            ),
+          );
+          // ignore: avoid_print
+          print('severity column: badges $widest, SEVERITY word $word');
+          if (word > widest) widest = word;
+        }
         final natural = {
           for (final s in CveSeverity.values)
             s: await _naturalWidth(tester, CveSeverityBadge(s)),
