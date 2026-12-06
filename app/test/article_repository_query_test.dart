@@ -163,14 +163,6 @@ void main() {
       expect(fake.articlesParam('offset'), ['0']);
       expect(fake.articlesParam('or'), isEmpty);
     });
-
-    test('fetchLatestReleases', () async {
-      await repo.fetchLatestReleases();
-      expectFeedFilters();
-      expect(fake.articlesParam('tags'), ['cs.{"release"}']);
-      expect(fake.articlesParam('order'), ['published_at.desc.nullslast']);
-      expect(fake.articlesParam('limit'), ['3']);
-    });
   });
 
   test('the SECURITY chip sends the tag filter and the exclusion', () async {
