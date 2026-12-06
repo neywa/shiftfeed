@@ -79,7 +79,7 @@ void main() {
     });
   }
 
-  testWidgets('colours are the severity colour, CveBadge treatment', (
+  testWidgets('solid severity fill, letter in maxContrastOn(fill)', (
     tester,
   ) async {
     setSurface(tester, 1280);
@@ -89,18 +89,62 @@ void main() {
       final text = tester.widget<Text>(
         find.descendant(of: square, matching: find.byKey(_letterKey)),
       );
-      expect(text.style!.color, s.color);
+      expect(text.style!.color, maxContrastOn(s.color), reason: s.label);
       expect(text.style!.fontSize, CveSeverityLetter.fontSize);
       expect(text.style!.fontWeight, FontWeight.w700);
       final box = tester.widget<DecoratedBox>(
         find.descendant(of: square, matching: find.byType(DecoratedBox)).first,
       );
       final deco = box.decoration as BoxDecoration;
-      expect(deco.color, s.color.withValues(alpha: 0.15));
-      expect((deco.border! as Border).top.color, s.color);
-      expect((deco.border! as Border).top.width, 0.5);
+      expect(deco.color, s.color, reason: s.label);
+      expect(deco.border, isNull);
       expect(deco.borderRadius, BorderRadius.circular(3));
     }
+  });
+
+  // A lone 9px letter is the whole signal: it must clear 4.5:1 on its fill.
+  test('letter vs fill is at least 4.5:1 for every severity', () {
+    for (final s in CveSeverity.values) {
+      final ratio = _contrast(maxContrastOn(s.color), s.color);
+      // ignore: avoid_print
+      print('${s.label}: letter vs fill ${ratio.toStringAsFixed(2)}:1');
+      expect(ratio, greaterThanOrEqualTo(4.5), reason: s.label);
+    }
+  });
+
+  group('maxContrastOn', () {
+    test('black on light fills, white on dark ones', () {
+      for (final c in const [
+        Color(0xFFFFFFFF),
+        Color(0xFFFFAA00),
+        Color(0xFFFF0000),
+      ]) {
+        expect(maxContrastOn(c), Colors.black, reason: '$c');
+      }
+      for (final c in const [
+        Color(0xFF000000),
+        Color(0xFF1A1A1A),
+        Color(0xFF0D0D0D),
+      ]) {
+        expect(maxContrastOn(c), Colors.white, reason: '$c');
+      }
+    });
+
+    test('its pick never contrasts less than the other one', () {
+      final fills = [
+        for (final s in CveSeverity.values) s.color,
+        for (var v = 0; v <= 255; v += 15) Color.fromARGB(255, v, v, v),
+      ];
+      for (final c in fills) {
+        final pick = maxContrastOn(c);
+        final other = pick == Colors.black ? Colors.white : Colors.black;
+        expect(
+          _contrast(pick, c),
+          greaterThanOrEqualTo(_contrast(other, c)),
+          reason: '$c',
+        );
+      }
+    });
   });
 
   testWidgets('semantics: "Severity: <Title>", read once', (tester) async {
@@ -143,19 +187,18 @@ void main() {
     handle.dispose();
   });
 
-  // Report only (CLAUDE.md "Known gap"): the letter colour against the
-  // square's effective fill, the 15% tint composited over surfaceOf.
-  test('contrast ratios (report only)', () {
+  // Report only (CLAUDE.md "Known gap"): the solid square as a 3:1 UI mark
+  // against the sidebar's surfaceOf, in both themes.
+  test('square vs surface (report only)', () {
     for (final (name, surface) in [
       ('dark', kSurface),
       ('light', kLightSurface),
     ]) {
       for (final s in CveSeverity.values) {
-        final fill = Color.alphaBlend(s.color.withValues(alpha: 0.15), surface);
         // ignore: avoid_print
         print(
-          '$name ${s.label}: letter ${_contrast(s.color, fill).toStringAsFixed(2)}:1 '
-          'on fill, ${_contrast(s.color, surface).toStringAsFixed(2)}:1 on surface',
+          '$name ${s.label}: square vs surface '
+          '${_contrast(s.color, surface).toStringAsFixed(2)}:1',
         );
       }
     }

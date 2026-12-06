@@ -37,9 +37,16 @@ class CveSeverityBadge extends StatelessWidget {
 }
 
 /// The compact severity mark of the desktop sidebar's LATEST CVES block: a
-/// square holding the first letter of [CveSeverity.label] (C, H, M, L), in
-/// [CveBadge]'s colour treatment. Sidebar only; the CVE screen and the
-/// detail keep [CveSeverityBadge].
+/// square holding the first letter of [CveSeverity.label] (C, H, M, L).
+/// Sidebar only; the CVE screen and the detail keep [CveSeverityBadge].
+///
+/// **Solid fill, max-contrast letter.** The square is filled with
+/// [CveSeverity.color], and the letter is [maxContrastOn] that fill (black
+/// or white, whichever contrasts more), not [onAccent]. onAccent's 0.40
+/// threshold is tuned for the selected pills and gives white here at
+/// 4.00 / 2.94 / 3.54:1 for critical / high / low. A lone 9px letter is the
+/// whole signal, so it must clear 4.5:1. Black gives 5.25 / 7.15 / 11.00 /
+/// 5.92.
 ///
 /// **Square by layout.** The letter sits on invisible copies of every
 /// severity's letter, so the box is the widest letter's box whatever the
@@ -89,7 +96,7 @@ class CveSeverityLetter extends StatelessWidget {
               Text(
                 _letterOf(s),
                 key: const ValueKey('cve-severity-letter-text'),
-                style: style(s.color),
+                style: style(maxContrastOn(s.color)),
               ),
           ],
         ),
@@ -110,8 +117,7 @@ class CveSeverityLetter extends StatelessWidget {
         child: ExcludeSemantics(
           child: DecoratedBox(
             decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.15),
-              border: Border.all(color: color, width: 0.5),
+              color: color,
               borderRadius: BorderRadius.circular(3),
             ),
             child: _letterSquare(severity: severity),

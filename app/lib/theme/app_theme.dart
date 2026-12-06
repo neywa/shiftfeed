@@ -77,6 +77,18 @@ Color onAccent(Color accent) =>
         ? Colors.black
         : Colors.white;
 
+/// Black or white, whichever has the higher WCAG contrast ratio against
+/// [fill]. For a small mark whose glyph is the whole signal
+/// (`CveSeverityLetter`); selected controls keep [onAccent], whose 0.40
+/// threshold they are tuned around. The ratio is (L1 + 0.05) / (L2 + 0.05),
+/// with black at luminance 0 and white at 1.
+Color maxContrastOn(Color fill) {
+  final l = fill.computeLuminance();
+  final vsBlack = (l + 0.05) / 0.05;
+  final vsWhite = 1.05 / (l + 0.05);
+  return vsBlack >= vsWhite ? Colors.black : Colors.white;
+}
+
 /// Named text styles that aren't part of the Material [TextTheme].
 class AppTextStyles {
   AppTextStyles._();
