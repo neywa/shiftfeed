@@ -5,7 +5,9 @@ No network: the fake Supabase client stands in for PostgREST.
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 
@@ -21,6 +23,14 @@ from scraper.sources.vex.announce import (
 from scraper.tests.fake_supabase import FakeClient
 
 NOW = datetime(2026, 12, 4, 12, 0, tzinfo=timezone.utc)
+
+_DART_ARTICLE_REPOSITORY = (
+    Path(__file__).resolve().parents[2]
+    / "app"
+    / "lib"
+    / "repositories"
+    / "article_repository.dart"
+)
 
 
 def _row(n: int, **overrides) -> dict:
@@ -246,3 +256,32 @@ class TestMarkAnnounced:
             ("update", "cve_records", None)
         ] * 3
         assert all(r["announced_at"] for r in client.rows("cve_records"))
+
+
+class TestDartFeedExclusionContract:
+    """Pins the app's feed exclusion prefix against CVE_URL.
+
+    The app hides these announcement articles from its feed by url prefix
+    (`kRedHatCvePageUrlPrefix` in article_repository.dart). app/ and scraper/
+    never import from each other, so this parses the Dart source: if CVE_URL
+    changes alone, every new CVE article would reappear in the feed. Same
+    technique as TestDartContract in test_cve_severity.py.
+    """
+
+    def _dart_prefix(self) -> str:
+        src = _DART_ARTICLE_REPOSITORY.read_text()
+        m = re.search(
+            r"const String kRedHatCvePageUrlPrefix\s*=\s*'([^']+)';", src
+        )
+        assert m is not None, (
+            "kRedHatCvePageUrlPrefix literal not found in "
+            f"{_DART_ARTICLE_REPOSITORY}; fix this parser, don't delete it"
+        )
+        return m.group(1)
+
+    def test_prefix_matches_cve_url(self):
+        assert self._dart_prefix() == announce.CVE_URL.format("")
+
+    def test_announced_articles_fall_under_the_prefix(self):
+        article = article_from_record(_row(1))
+        assert article.url.startswith(self._dart_prefix())
