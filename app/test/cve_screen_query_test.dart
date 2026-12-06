@@ -105,6 +105,23 @@ void main() {
     expect(repo.calls, hasLength(2));
   });
 
+  testWidgets('desktop: scrolling the rows to the end loads page 2', (
+    tester,
+  ) async {
+    final repo = FakeCveRepository(
+      pageFor: (c) => c.offset == 0 ? _page(1, 50) : _page(51, 10),
+    );
+    setSurface(tester, 1280, heightDp: 900);
+    await tester.pumpWidget(host(CveScreen(repository: repo)));
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -20000));
+    await tester.pumpAndSettle();
+    expect(repo.calls.map((c) => c.offset), [0, 50]);
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -20000));
+    await tester.pumpAndSettle();
+    expect(repo.calls, hasLength(2));
+  });
+
   testWidgets('a filter change after paging starts again at offset 0', (
     tester,
   ) async {
