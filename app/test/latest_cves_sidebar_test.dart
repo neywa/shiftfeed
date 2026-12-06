@@ -9,9 +9,11 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shiftfeed/models/cve_fix_status.dart';
 import 'package:shiftfeed/models/cve_record.dart';
+import 'package:shiftfeed/models/cve_severity.dart';
 import 'package:shiftfeed/screens/cve_screen.dart';
 import 'package:shiftfeed/screens/home_screen.dart';
 import 'package:shiftfeed/widgets/cve_detail_view.dart';
+import 'package:shiftfeed/widgets/cve_record_row.dart';
 
 import 'cve_test_support.dart';
 
@@ -65,30 +67,42 @@ void main() {
     expect(find.text(_records.first.title), findsNWidgets(4));
   });
 
-  testWidgets('fix dots use CveFixStatus.colorOf; unknown is a ring', (
+  Finder rowOf(String cveId) =>
+      find.ancestor(of: find.text(cveId), matching: find.byType(InkWell));
+
+  testWidgets('the severity badge shows the record\'s CveSeverity label', (
     tester,
   ) async {
     setSurface(tester, 1280);
-    await tester.pumpWidget(host(_sidebar(_records)));
-    for (final r in _records) {
-      final row = find.ancestor(
-        of: find.text(r.cveId),
-        matching: find.byType(InkWell),
-      );
-      final dot = tester
-          .widgetList<Container>(
-            find.descendant(of: row, matching: find.byType(Container)),
-          )
-          .firstWhere((c) => c.decoration is BoxDecoration);
-      final deco = dot.decoration! as BoxDecoration;
-      final fix = r.fixStatus;
-      if (fix == null) {
-        expect(deco.color, isNull);
-        expect(deco.border, isNotNull);
-      } else {
-        expect(deco.color, fix.colorOf(tester.element(row)));
-      }
-    }
+    await tester.pumpWidget(
+      host(_sidebar([record('CVE-2026-7', severity: 'critical')])),
+    );
+    final badges = find.descendant(
+      of: rowOf('CVE-2026-7'),
+      matching: find.byType(CveSeverityBadge),
+    );
+    expect(badges, findsOneWidget);
+    expect(
+      tester.widget<CveSeverityBadge>(badges).severity,
+      CveSeverity.critical,
+    );
+    expect(
+      find.descendant(
+        of: badges,
+        matching: find.text(CveSeverity.critical.label),
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('an unrated record shows no severity badge', (tester) async {
+    setSurface(tester, 1280);
+    await tester.pumpWidget(
+      host(_sidebar([record('CVE-2026-8', severity: null)])),
+    );
+    expect(tester.takeException(), isNull);
+    expect(find.text('CVE-2026-8'), findsOneWidget);
+    expect(find.byType(CveSeverityBadge), findsNothing);
   });
 
   testWidgets('an empty list hides the whole block', (tester) async {
@@ -207,61 +221,164 @@ void main() {
     });
   });
 
-  // The live right sidebar's content column is ~240dp wide (measured on the
-  // 1440 web capture: x 1181 to 1420). A single-line row there left the
-  // title ~8 characters ("runc: git…") once a 6-digit id and "20 hours
-  // ago" took their share, hence the two-line row.
-  group('at the real ~240dp sidebar width', () {
+  // The live right sidebar's content column is 240dp wide (280 minus 20dp
+  // padding each side). Line 1 is measured at its widest realistic content:
+  // a 7-digit id, the widest severity label and the widest date.
+  group('at the real 240dp sidebar width', () {
     const width = 240.0;
     const title =
         'runc: github.com/opencontainers/runc: runc: CRIU external mount '
         'key delimiter injection via symlink allows host path bind-mount '
         'on restore';
-    final live = [
-      for (var i = 0; i < 4; i++)
-        record(
-          'CVE-2026-11910$i',
-          title: title,
-          fix: i == 3 ? null : CveFixStatus.none,
-          published: DateTime.now().subtract(const Duration(hours: 20)),
-        ),
-    ];
+    const id7 = 'CVE-2017-1000117';
+    const id6 = 'CVE-2026-119100';
+
+    RenderParagraph paraOf(WidgetTester tester, Finder text) =>
+        tester.renderObject<RenderParagraph>(
+          find.descendant(of: text, matching: find.byType(RichText)),
+        );
 
     for (final scale in [1.0, 1.3]) {
-      testWidgets('title shows >= 30 characters, no overflow, '
-          'text scale $scale', (tester) async {
+      testWidgets('two lines, widest line 1, text scale $scale', (
+        tester,
+      ) async {
         await loadAppFonts();
         setSurface(tester, 1280);
+
+        // The widest severity badge at this scale, measured, not named.
+        await tester.pumpWidget(
+          host(
+            Wrap(
+              children: [
+                for (final s in CveSeverity.values)
+                  CveSeverityBadge(s, key: ValueKey(s)),
+              ],
+            ),
+            textScale: scale,
+          ),
+        );
+        final widest = CveSeverity.values.reduce(
+          (a, b) =>
+              tester.getSize(find.byKey(ValueKey(a))).width >=
+                  tester.getSize(find.byKey(ValueKey(b))).width
+              ? a
+              : b,
+        );
+        // The widest date the sidebar can show: day 30 of every month,
+        // rendered by the sidebar itself and measured.
+        final days = [for (var m = 1; m <= 12; m++) DateTime.utc(2026, m, 30)];
+        await tester.pumpWidget(
+          host(
+            _sidebar([
+              for (final d in days)
+                record('CVE-2026-${d.month}', severity: null, published: d),
+            ], width: width),
+            textScale: scale,
+          ),
+        );
+        final published = days.reduce(
+          (a, b) =>
+              tester
+                      .getSize(find.text(LatestCvesSidebar.formatDate(a)))
+                      .width >=
+                  tester
+                      .getSize(find.text(LatestCvesSidebar.formatDate(b)))
+                      .width
+              ? a
+              : b,
+        );
+        final date = LatestCvesSidebar.formatDate(published);
+        // ignore: avoid_print
+        print(
+          'scale $scale: widest severity ${widest.label}, widest date $date',
+        );
+
+        final live = [
+          for (final id in [id7, id6])
+            record(
+              id,
+              title: title,
+              severity: widest.name,
+              published: published,
+            ),
+        ];
         await tester.pumpWidget(
           host(_sidebar(live, width: width), textScale: scale),
         );
+        // a) no overflow.
         expect(tester.takeException(), isNull);
-        expect(find.text('20 hours ago'), findsNWidgets(4));
+        expect(find.text(date), findsNWidgets(2));
 
-        final titles = find.text(title);
-        expect(titles, findsNWidgets(4));
-        final text = tester.widget<Text>(titles.first);
-        expect(text.maxLines, 2);
-        expect(text.overflow, TextOverflow.ellipsis);
+        for (final id in [id7, id6]) {
+          final row = rowOf(id);
+          final rowRect = tester.getRect(row);
 
-        // How many characters are actually visible: the text position at
-        // the end of the last laid-out line.
-        final para = tester.renderObject<RenderParagraph>(
-          find.descendant(of: titles.first, matching: find.byType(RichText)),
-        );
-        final size = para.size;
-        final visible = para
-            .getPositionForOffset(Offset(size.width, size.height - 1))
-            .offset;
-        // ignore: avoid_print
-        print('scale $scale: $visible visible title characters');
-        expect(visible, greaterThanOrEqualTo(30));
+          // b) the title is one ellipsised line.
+          final titleText = find.descendant(
+            of: row,
+            matching: find.text(title),
+          );
+          final text = tester.widget<Text>(titleText);
+          expect(text.maxLines, 1);
+          expect(text.overflow, TextOverflow.ellipsis);
+          // One line's height, from the paragraph's own resolved span and
+          // scaler (a TextPainter in a test, not in build).
+          final titlePara = paraOf(tester, titleText);
+          final oneLine = TextPainter(
+            text: titlePara.text,
+            textDirection: TextDirection.ltr,
+            textScaler: titlePara.textScaler,
+            maxLines: 1,
+          )..layout();
+          expect(titlePara.size.height, closeTo(oneLine.height, 0.5));
+          oneLine.dispose();
 
-        // The id isn't squeezed: it sits on line 1 with the age.
-        final id = tester.getRect(find.text('CVE-2026-119100'));
-        final age = tester.getRect(find.text('20 hours ago').first);
-        expect(age.left, greaterThanOrEqualTo(id.right));
-        expect(tester.getRect(titles.first).top, greaterThan(id.bottom));
+          // c) id, badge and date share one line; the date ends the row.
+          final idText = find.text(id);
+          final badge = find.descendant(
+            of: row,
+            matching: find.byType(CveSeverityBadge),
+          );
+          final dateText = find.descendant(of: row, matching: find.text(date));
+          final idRect = tester.getRect(idText);
+          final badgeRect = tester.getRect(badge);
+          final dateRect = tester.getRect(dateText);
+          expect(badgeRect.center.dy, closeTo(idRect.center.dy, 0.5));
+          expect(dateRect.center.dy, closeTo(idRect.center.dy, 0.5));
+          expect(dateRect.right, closeTo(rowRect.right, 0.5));
+          expect(tester.getRect(titleText).top, greaterThan(idRect.bottom));
+
+          // d) badge and date at their full intrinsic widths.
+          final badgeBox = tester.renderObject<RenderBox>(badge);
+          expect(
+            badgeBox.size.width,
+            greaterThanOrEqualTo(
+              badgeBox.getMaxIntrinsicWidth(double.infinity) - 0.5,
+            ),
+          );
+          final datePara = paraOf(tester, dateText);
+          expect(datePara.didExceedMaxLines, isFalse);
+          expect(
+            datePara.size.width,
+            greaterThanOrEqualTo(
+              datePara.getMaxIntrinsicWidth(double.infinity) - 0.5,
+            ),
+          );
+
+          // e) report the id: rendered vs intrinsic width, and ellipsis.
+          final idPara = paraOf(tester, idText);
+          final intrinsic = idPara.getMaxIntrinsicWidth(double.infinity);
+          final ellipsised = idPara.didExceedMaxLines;
+          // ignore: avoid_print
+          print(
+            'scale $scale: $id rendered '
+            '${idPara.size.width.toStringAsFixed(1)} / intrinsic '
+            '${intrinsic.toStringAsFixed(1)}, ellipsised: $ellipsised',
+          );
+          if (id == id6 && scale == 1.0) {
+            expect(ellipsised, isFalse);
+          }
+        }
       });
     }
   });
