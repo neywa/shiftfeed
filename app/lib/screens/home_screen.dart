@@ -24,7 +24,7 @@ import '../utils/favicons.dart';
 import '../utils/open_article.dart';
 import '../widgets/article_card.dart';
 import '../widgets/brand_title.dart';
-import '../widgets/cve_record_row.dart' show CveSeverityBadge;
+import '../widgets/cve_record_row.dart' show CveSeverityLetter;
 import '../widgets/error_state.dart';
 import '../widgets/filter_pill.dart';
 import '../widgets/main_app_bar.dart';
@@ -2203,15 +2203,15 @@ class LatestCvesSidebar extends StatelessWidget {
   static String formatDate(DateTime d) =>
       DateFormat('d MMM').format(d.isUtc ? d : d.toUtc());
 
-  /// Exactly two lines. Line 1: the CVE id, the severity badge (none when
-  /// unrated, never a guess) and the right-aligned publication date
-  /// ([formatDate]). Line 2: the start of the title, one line, ellipsised.
+  /// Exactly two lines. Line 1: the severity square ([CveSeverityLetter]),
+  /// 8dp, the CVE id and the right-aligned publication date ([formatDate]).
+  /// Line 2: the start of the title, one line, ellipsised.
   ///
-  /// On line 1 the id is the only flexible part: the badge and the date keep
-  /// their natural widths. The id sits in an Expanded inner Row rather than
-  /// beside a Spacer, because a Flexible id next to a Spacer would get only
-  /// half the free space and ellipsise while room remained. The empty space
-  /// left in the inner Row pushes the date to the right edge.
+  /// An unrated CVE gets [CveSeverityLetter.blank], an empty slot of the
+  /// square's size, never a guessed severity, so every id starts at the
+  /// same x. On line 1 the id is the only flexible part: it is Expanded, so
+  /// it takes all the free space (ellipsising only as a last resort) and
+  /// its slack pushes the date to the right edge.
   Widget _row(BuildContext context, CveRecord r) {
     final primary = textPrimaryOf(context);
     final muted = textMutedOf(context);
@@ -2228,27 +2228,22 @@ class LatestCvesSidebar extends StatelessWidget {
             children: [
               Row(
                 children: [
+                  if (severity != null)
+                    CveSeverityLetter(severity)
+                  else
+                    CveSeverityLetter.blank(),
+                  const SizedBox(width: 8),
                   Expanded(
-                    child: Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            r.cveId,
-                            maxLines: 1,
-                            softWrap: false,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              color: primary,
-                            ),
-                          ),
-                        ),
-                        if (severity != null) ...[
-                          const SizedBox(width: 8),
-                          CveSeverityBadge(severity),
-                        ],
-                      ],
+                    child: Text(
+                      r.cveId,
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: primary,
+                      ),
                     ),
                   ),
                   if (published != null) ...[

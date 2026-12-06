@@ -53,9 +53,7 @@ class _PushCounter extends NavigatorObserver {
 }
 
 void main() {
-  testWidgets('four records render four rows under the header', (
-    tester,
-  ) async {
+  testWidgets('four records render four rows under the header', (tester) async {
     setSurface(tester, 1280);
     await tester.pumpWidget(host(_sidebar(_records)));
     expect(tester.takeException(), isNull);
@@ -70,39 +68,69 @@ void main() {
   Finder rowOf(String cveId) =>
       find.ancestor(of: find.text(cveId), matching: find.byType(InkWell));
 
-  testWidgets('the severity badge shows the record\'s CveSeverity label', (
+  testWidgets(
+    'the severity square comes first and shows the record\'s letter',
+    (tester) async {
+      setSurface(tester, 1280);
+      await tester.pumpWidget(
+        host(_sidebar([record('CVE-2026-7', severity: 'critical')])),
+      );
+      final row = rowOf('CVE-2026-7');
+      final squares = find.descendant(
+        of: row,
+        matching: find.byType(CveSeverityLetter),
+      );
+      expect(squares, findsOneWidget);
+      expect(
+        tester.widget<CveSeverityLetter>(squares).severity,
+        CveSeverity.critical,
+      );
+      final letter = find.descendant(
+        of: squares,
+        matching: find.byKey(const ValueKey('cve-severity-letter-text')),
+      );
+      expect(
+        tester.widget<Text>(letter).data,
+        CveSeverity.critical.label.substring(0, 1),
+      );
+      // First on line 1: its left edge is the row's left edge, before the id.
+      expect(
+        tester.getRect(squares).left,
+        closeTo(tester.getRect(row).left, 0.5),
+      );
+      expect(
+        tester.getRect(squares).right,
+        lessThan(tester.getRect(find.text('CVE-2026-7')).left),
+      );
+    },
+  );
+
+  testWidgets('an unrated record shows no square, but its id stays aligned', (
     tester,
   ) async {
     setSurface(tester, 1280);
     await tester.pumpWidget(
-      host(_sidebar([record('CVE-2026-7', severity: 'critical')])),
-    );
-    final badges = find.descendant(
-      of: rowOf('CVE-2026-7'),
-      matching: find.byType(CveSeverityBadge),
-    );
-    expect(badges, findsOneWidget);
-    expect(
-      tester.widget<CveSeverityBadge>(badges).severity,
-      CveSeverity.critical,
-    );
-    expect(
-      find.descendant(
-        of: badges,
-        matching: find.text(CveSeverity.critical.label),
+      host(
+        _sidebar([
+          record('CVE-2026-7', severity: 'low'),
+          record('CVE-2026-8', severity: null),
+        ]),
       ),
-      findsOneWidget,
-    );
-  });
-
-  testWidgets('an unrated record shows no severity badge', (tester) async {
-    setSurface(tester, 1280);
-    await tester.pumpWidget(
-      host(_sidebar([record('CVE-2026-8', severity: null)])),
     );
     expect(tester.takeException(), isNull);
     expect(find.text('CVE-2026-8'), findsOneWidget);
-    expect(find.byType(CveSeverityBadge), findsNothing);
+    expect(
+      find.descendant(
+        of: rowOf('CVE-2026-8'),
+        matching: find.byType(CveSeverityLetter),
+      ),
+      findsNothing,
+    );
+    expect(find.byType(CveSeverityLetter), findsOneWidget);
+    expect(
+      tester.getRect(find.text('CVE-2026-8')).left,
+      closeTo(tester.getRect(find.text('CVE-2026-7')).left, 0.5),
+    );
   });
 
   testWidgets('an empty list hides the whole block', (tester) async {
@@ -223,7 +251,7 @@ void main() {
 
   // The live right sidebar's content column is 240dp wide (280 minus 20dp
   // padding each side). Line 1 is measured at its widest realistic content:
-  // a 7-digit id, the widest severity label and the widest date.
+  // a 7-digit id and the widest date. Every severity square is one size.
   group('at the real 240dp sidebar width', () {
     const width = 240.0;
     const title =
@@ -245,25 +273,6 @@ void main() {
         await loadAppFonts();
         setSurface(tester, 1280);
 
-        // The widest severity badge at this scale, measured, not named.
-        await tester.pumpWidget(
-          host(
-            Wrap(
-              children: [
-                for (final s in CveSeverity.values)
-                  CveSeverityBadge(s, key: ValueKey(s)),
-              ],
-            ),
-            textScale: scale,
-          ),
-        );
-        final widest = CveSeverity.values.reduce(
-          (a, b) =>
-              tester.getSize(find.byKey(ValueKey(a))).width >=
-                  tester.getSize(find.byKey(ValueKey(b))).width
-              ? a
-              : b,
-        );
         // The widest date the sidebar can show: day 30 of every month,
         // rendered by the sidebar itself and measured.
         final days = [for (var m = 1; m <= 12; m++) DateTime.utc(2026, m, 30)];
@@ -289,16 +298,14 @@ void main() {
         );
         final date = LatestCvesSidebar.formatDate(published);
         // ignore: avoid_print
-        print(
-          'scale $scale: widest severity ${widest.label}, widest date $date',
-        );
+        print('scale $scale: widest date $date');
 
         final live = [
           for (final id in [id7, id6])
             record(
               id,
               title: title,
-              severity: widest.name,
+              severity: 'critical',
               published: published,
             ),
         ];
@@ -333,29 +340,33 @@ void main() {
           expect(titlePara.size.height, closeTo(oneLine.height, 0.5));
           oneLine.dispose();
 
-          // c) id, badge and date share one line; the date ends the row.
+          // c) square, id and date share one line, in that order: the
+          // square starts the row, the date ends it.
           final idText = find.text(id);
-          final badge = find.descendant(
+          final square = find.descendant(
             of: row,
-            matching: find.byType(CveSeverityBadge),
+            matching: find.byType(CveSeverityLetter),
           );
           final dateText = find.descendant(of: row, matching: find.text(date));
           final idRect = tester.getRect(idText);
-          final badgeRect = tester.getRect(badge);
+          final squareRect = tester.getRect(square);
           final dateRect = tester.getRect(dateText);
-          expect(badgeRect.center.dy, closeTo(idRect.center.dy, 0.5));
+          expect(squareRect.center.dy, closeTo(idRect.center.dy, 0.5));
           expect(dateRect.center.dy, closeTo(idRect.center.dy, 0.5));
+          expect(squareRect.left, closeTo(rowRect.left, 0.5));
+          expect(squareRect.right, lessThan(idRect.left));
           expect(dateRect.right, closeTo(rowRect.right, 0.5));
           expect(tester.getRect(titleText).top, greaterThan(idRect.bottom));
 
-          // d) badge and date at their full intrinsic widths.
-          final badgeBox = tester.renderObject<RenderBox>(badge);
+          // d) square (still square) and date at their full intrinsic widths.
+          final squareBox = tester.renderObject<RenderBox>(square);
           expect(
-            badgeBox.size.width,
+            squareBox.size.width,
             greaterThanOrEqualTo(
-              badgeBox.getMaxIntrinsicWidth(double.infinity) - 0.5,
+              squareBox.getMaxIntrinsicWidth(double.infinity) - 0.5,
             ),
           );
+          expect(squareBox.size.width, closeTo(squareBox.size.height, 0.5));
           final datePara = paraOf(tester, dateText);
           expect(datePara.didExceedMaxLines, isFalse);
           expect(
@@ -365,19 +376,19 @@ void main() {
             ),
           );
 
-          // e) report the id: rendered vs intrinsic width, and ellipsis.
+          // e) report the id: its slot (the Expanded id's paragraph box)
+          // vs its intrinsic width, and ellipsis. With the severity a fixed
+          // square ahead of it, neither id ellipsises, even at 1.3.
           final idPara = paraOf(tester, idText);
           final intrinsic = idPara.getMaxIntrinsicWidth(double.infinity);
           final ellipsised = idPara.didExceedMaxLines;
           // ignore: avoid_print
           print(
-            'scale $scale: $id rendered '
+            'scale $scale: $id slot '
             '${idPara.size.width.toStringAsFixed(1)} / intrinsic '
             '${intrinsic.toStringAsFixed(1)}, ellipsised: $ellipsised',
           );
-          if (id == id6 && scale == 1.0) {
-            expect(ellipsised, isFalse);
-          }
+          expect(ellipsised, isFalse);
         }
       });
     }
