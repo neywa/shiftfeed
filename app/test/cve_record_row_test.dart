@@ -64,6 +64,45 @@ bool _overlapsVertically(Rect a, Rect b) =>
     a.top < b.bottom && b.top < a.bottom;
 
 void main() {
+  testWidgets('wide: no title tooltip; the fix-dot tooltip stays; the '
+      'title is read once', (tester) async {
+    final handle = tester.ensureSemantics();
+    final title = 'git: a much longer title that has to ellipsise ' * 4;
+    await _pump(
+      tester,
+      record('CVE-2026-1', title: title, fix: CveFixStatus.partial),
+      wide: true,
+    );
+    expect(tester.takeException(), isNull);
+    final row = find.byType(CveRecordRow);
+    final tips = tester
+        .widgetList<Tooltip>(
+          find.descendant(of: row, matching: find.byType(Tooltip)),
+        )
+        .toList();
+    expect(tips.where((t) => t.message == title), isEmpty);
+    // The fix dot's tooltip is the row's only one, unchanged.
+    expect(tips.map((t) => t.message), [CveFixStatus.partial.label]);
+    expect(
+      find.descendant(
+        of: find.byType(CveFixDot),
+        matching: find.byType(Tooltip),
+      ),
+      findsOneWidget,
+    );
+    // Screen readers get the title once, from the Text itself.
+    var reads = 0;
+    bool visit(SemanticsNode n) {
+      reads += RegExp(RegExp.escape(title.trim())).allMatches(n.label).length;
+      n.visitChildren(visit);
+      return true;
+    }
+
+    visit(tester.getSemantics(find.byType(Scaffold)));
+    expect(reads, 1);
+    handle.dispose();
+  });
+
   group('fix dot', () {
     for (final status in CveFixStatus.values) {
       for (final theme in [appTheme(), lightTheme()]) {

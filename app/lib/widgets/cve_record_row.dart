@@ -241,8 +241,8 @@ class _FixedColumn extends StatelessWidget {
 /// **[wide] (the CVE screen at >= 900dp): one line, a table.** Columns, in
 /// order: id | severity | CVSS | title | date | [CveFixDot]. The id,
 /// severity, CVSS, date and fix columns have fixed widths, so they line up
-/// row to row; the title takes the rest, one line, ellipsised, with the
-/// full title in a Tooltip. The layout is [_CveTableLine], shared with
+/// row to row; the title takes the rest, one line, ellipsised (the full
+/// title is in the detail). The layout is [_CveTableLine], shared with
 /// [CveTableHeader], so the header's cells sit in these columns.
 ///
 /// **Narrow (the default): two lines.** At 384dp there is no room for the
@@ -379,19 +379,13 @@ class CveRecordRow extends StatelessWidget {
                     ),
                     severity: severityBadge,
                     cvss: cvssBadge,
-                    // The full title on hover or long press. Its semantics
-                    // are off: the Text below is already read.
-                    title: Tooltip(
-                      message: record.title,
-                      excludeFromSemantics: true,
-                      child: Text(
-                        record.title,
-                        key: const ValueKey('cve-row-title'),
-                        maxLines: 1,
-                        softWrap: false,
-                        overflow: TextOverflow.ellipsis,
-                        style: titleStyle,
-                      ),
+                    title: Text(
+                      record.title,
+                      key: const ValueKey('cve-row-title'),
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                      style: titleStyle,
                     ),
                     date: meta == null ? null : dateText(meta),
                     fix: CveFixDot(record.fixStatus),
