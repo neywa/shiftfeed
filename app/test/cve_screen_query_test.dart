@@ -26,6 +26,18 @@ List<CveRecord> _page(int start, int n) => [
   for (var i = 0; i < n; i++) record('CVE-2026-${start + i}'),
 ];
 
+/// Scripts and counts the family facets request.
+class _FacetRepo extends FakeCveRepository {
+  Future<List<CveFacet>> Function() facets = () async => const [];
+  int facetCalls = 0;
+
+  @override
+  Future<List<CveFacet>> fetchFamilyFacets() {
+    facetCalls++;
+    return facets();
+  }
+}
+
 Future<void> _pump(WidgetTester tester, Widget screen) async {
   setSurface(tester, 384);
   await tester.pumpWidget(host(screen));
@@ -252,6 +264,157 @@ void main() {
       await tester.pumpWidget(host(screen(repo, true)));
       await tester.pumpAndSettle();
       expect(repo.calls, hasLength(1));
+    });
+  });
+
+  group('stale reload on revisit', () {
+    late DateTime clock;
+    setUp(() => clock = DateTime.utc(2026, 12, 14, 12));
+
+    /// Leaves the screen, lets [away] pass and comes back.
+    Future<void> revisit(
+      WidgetTester tester,
+      FakeCveRepository repo,
+      Duration away,
+    ) async {
+      Widget screen(bool active) => host(
+        CveScreen(repository: repo, isActive: active, now: () => clock),
+      );
+      await tester.pumpWidget(screen(false));
+      await tester.pumpAndSettle();
+      clock = clock.add(away);
+      await tester.pumpWidget(screen(true));
+      await tester.pumpAndSettle();
+    }
+
+    for (final width in [384.0, 1280.0]) {
+      testWidgets('11 min reloads page one, sort and filters kept ($width)', (
+        tester,
+      ) async {
+        final repo = FakeCveRepository(pageFor: (_) => _page(1, 50));
+        setSurface(tester, width);
+        await tester.pumpWidget(
+          host(CveScreen(repository: repo, now: () => clock)),
+        );
+        await tester.pumpAndSettle();
+        if (width >= 900) {
+          await tester.tap(
+            find.byKey(const ValueKey('cve-more-filters-toggle')),
+          );
+          await tester.pumpAndSettle();
+        }
+        await tester.tap(_pill('CVE ID'));
+        await tester.pumpAndSettle();
+        await tester.tap(_pill('HIGH'));
+        await tester.pumpAndSettle();
+        // Scrolled, so the reload's jump to the top has something to do.
+        double offset() => tester
+            .widget<CustomScrollView>(find.byType(CustomScrollView))
+            .controller!
+            .offset;
+        await tester.drag(find.byType(CveRecordRow).at(1), const Offset(0, -300));
+        await tester.pumpAndSettle();
+        expect(offset(), greaterThan(0));
+        final before = repo.calls.length;
+
+        await revisit(tester, repo, const Duration(minutes: 11));
+        expect(tester.takeException(), isNull);
+        expect(repo.calls, hasLength(before + 1));
+        expect(repo.calls.last.offset, 0);
+        expect(repo.calls.last.sort, CveSort.number);
+        expect(repo.calls.last.filters.severities, {CveSeverity.high});
+        expect(offset(), 0);
+      });
+    }
+
+    testWidgets('5 min does not reload', (tester) async {
+      final repo = FakeCveRepository();
+      await _pump(tester, CveScreen(repository: repo, now: () => clock));
+      await revisit(tester, repo, const Duration(minutes: 5));
+      expect(repo.calls, hasLength(1));
+    });
+
+    testWidgets('not while a load is in flight', (tester) async {
+      final repo = FakeCveRepository(manual: true);
+      setSurface(tester, 384);
+      Widget screen(bool active) => host(
+        CveScreen(repository: repo, isActive: active, now: () => clock),
+      );
+      await tester.pumpWidget(screen(true));
+      await tester.pump();
+      await tester.pumpWidget(screen(false));
+      clock = clock.add(const Duration(minutes: 11));
+      await tester.pumpWidget(screen(true));
+      await tester.pump();
+      expect(repo.calls, hasLength(1));
+      repo.pending.single.complete([]);
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('a failed stale reload keeps the rows, next visit retries', (
+      tester,
+    ) async {
+      final repo = FakeCveRepository();
+      await _pump(tester, CveScreen(repository: repo, now: () => clock));
+      repo.failRecords = true;
+      await revisit(tester, repo, const Duration(minutes: 11));
+      expect(repo.calls, hasLength(2));
+      expect(find.byType(CveRecordRow), findsOneWidget);
+
+      repo.failRecords = false;
+      await revisit(tester, repo, const Duration(minutes: 1));
+      expect(repo.calls, hasLength(3));
+    });
+  });
+
+  group('desktop family facets on revisit', () {
+    Future<_FacetRepo> visitTwice(
+      WidgetTester tester,
+      Future<List<CveFacet>> Function() first,
+    ) async {
+      setSurface(tester, 1280, heightDp: 900);
+      final repo = _FacetRepo()..facets = first;
+      Widget screen(bool active) =>
+          host(CveScreen(repository: repo, isActive: active));
+      await tester.pumpWidget(screen(true));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('cve-more-filters-toggle')));
+      await tester.pumpAndSettle();
+      expect(repo.facetCalls, 1);
+
+      repo.facets = () async => const [CveFacet('GitOps', 7)];
+      await tester.pumpWidget(screen(false));
+      await tester.pumpAndSettle();
+      expect(repo.facetCalls, 1, reason: 'no retry while hidden');
+      await tester.pumpWidget(screen(true));
+      await tester.pumpAndSettle();
+      // The list itself is fresh, so only the facets may reload.
+      expect(repo.calls, hasLength(1));
+      return repo;
+    }
+
+    testWidgets('failed ones are fetched again', (tester) async {
+      final repo = await visitTwice(
+        tester,
+        () async => throw Exception('offline'),
+      );
+      expect(repo.facetCalls, 2);
+      expect(_pill('GITOPS'), findsOneWidget);
+    });
+
+    testWidgets('empty ones are fetched again', (tester) async {
+      final repo = await visitTwice(tester, () async => const []);
+      expect(repo.facetCalls, 2);
+      expect(_pill('GITOPS'), findsOneWidget);
+    });
+
+    testWidgets('good ones are not', (tester) async {
+      final repo = await visitTwice(
+        tester,
+        () async => const [CveFacet('OpenShift', 9)],
+      );
+      expect(repo.facetCalls, 1);
+      expect(_pill('OPENSHIFT'), findsOneWidget);
     });
   });
 

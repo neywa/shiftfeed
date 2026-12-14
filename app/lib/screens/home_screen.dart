@@ -34,6 +34,7 @@ import '../widgets/sidebar_section_header.dart';
 import '../widgets/toggle_button.dart';
 import 'bookmarks_screen.dart';
 import 'cve_screen.dart';
+import 'desktop_sections.dart';
 import 'nav_tabs.dart';
 import 'releases_screen.dart';
 import 'settings_screen.dart';
@@ -41,6 +42,10 @@ import 'submit_screen.dart';
 import 'versions_screen.dart';
 
 const double _desktopBreakpoint = 900;
+
+/// Width of the desktop right sidebar, and of the gap the hidden feed keeps
+/// in its place (see `_buildDesktopSection`).
+const double _kRightSidebarWidth = 280;
 
 /// Font size of the desktop sidebar's wordmark. Its vertical [ProBadge] is
 /// sized off this so the two stay in step.
@@ -93,6 +98,13 @@ class _HomeScreenState extends State<HomeScreen> {
   int _offset = 0;
   bool _hasMore = true;
   int _bottomNavIndex = 0;
+
+  /// What the desktop shell's centre column shows. Not persisted.
+  DesktopSection _desktopSection = DesktopSection.feed;
+
+  /// The CVE section's own Navigator: the list, with a detail on top.
+  final GlobalKey<NavigatorState> _cveNavigatorKey =
+      GlobalKey<NavigatorState>();
 
   /// Layout mode is owned by [LayoutNotifier] (persisted across launches).
   /// Reading via [context.watch] in build registers the home screen as a
@@ -370,20 +382,6 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  void _openBookmarks() {
-    Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => const BookmarksScreen()),
-    ).then((_) => _loadBookmarkStates());
-  }
-
-  void _openSubmit() {
-    Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => const SubmitScreen()),
-    );
-  }
-
   List<OcpVersion> get _displayedOcpVersions {
     final active = _ocpVersions.where((v) => v.isActive).toList()
       ..sort((a, b) => b.compareChannelTo(a));
@@ -607,23 +605,56 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _openDigest() => openDigest(context);
 
-  void _openVersions() {
-    Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => const VersionsScreen()),
-    );
+  /// Switches the desktop shell's centre column. Leaving Saved re-reads the
+  /// bookmark states, because articles may have been removed there. A CVE
+  /// detail left open is still open on return.
+  void _showSection(DesktopSection section) {
+    final previous = _desktopSection;
+    if (section == previous) {
+      // CVE Alerts clicked again: from a detail back to the list.
+      if (section == DesktopSection.cves) _popToCveList();
+      return;
+    }
+    setState(() => _desktopSection = section);
+    if (previous == DesktopSection.saved) _loadBookmarkStates();
   }
 
-  /// Desktop/web route to the CVE screen. The mobile layout reaches the
-  /// same screen through the bottom-nav tab at index 2; the desktop shell
-  /// has no bottom nav, so this pushes it as a route (isTab: false → own
-  /// title + back arrow). Reached from the left sidebar and from the
-  /// "LATEST CVES" right-sidebar header ([LatestCvesSidebar]).
-  void _openCves() {
-    Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => const CveScreen()),
-    );
+  void _popToCveList() =>
+      _cveNavigatorKey.currentState?.popUntil((route) => route.isFirst);
+
+  /// System back on any section but the feed: an open CVE detail (or
+  /// filter sheet) first, then the feed. Only the current section counts,
+  /// because a hidden CVE section keeps its detail open.
+  void _onDesktopBack() {
+    final cves = _cveNavigatorKey.currentState;
+    if (_desktopSection == DesktopSection.cves &&
+        cves != null &&
+        cves.canPop()) {
+      cves.maybePop();
+      return;
+    }
+    _showSection(DesktopSection.feed);
+  }
+
+  /// A LATEST CVES row: the CVE section with that CVE's detail on top, so
+  /// back lands on the list. After the frame, because on a first visit the
+  /// section's Navigator doesn't exist until then.
+  void _openCveDetail(String cveId) {
+    _showSection(DesktopSection.cves);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final cves = _cveNavigatorKey.currentState;
+      if (!mounted || cves == null) return;
+      _popToCveList();
+      cves.push(cveDetailRoute(cveId, repository: _cveRepository));
+    });
+  }
+
+  /// A left-nav feed entry (All News or a source): back to the feed, then
+  /// the filter. Two steps because [_onSourceSelected] returns early when
+  /// the source is already the selected one.
+  void _showFeedFor(String? source) {
+    _showSection(DesktopSection.feed);
+    _onSourceSelected(source);
   }
 
   void _comingSoon() {
@@ -1028,19 +1059,64 @@ class _HomeScreenState extends State<HomeScreen> {
       body: Column(
         children: [
           if (_showTrialExpiredBanner) _buildTrialBanner(),
-          const OfflineBanner(),
+          // The other sections' screens bring their own banner.
+          if (_desktopSection == DesktopSection.feed) const OfflineBanner(),
           Expanded(
             child: Row(
               children: [
                 _buildLeftSidebar(),
-                Expanded(child: _buildDesktopMain()),
-                _buildRightSidebar(),
+                Expanded(
+                  child: DesktopSectionStack(
+                    current: _desktopSection,
+                    builder: _buildDesktopSection,
+                    onBack: _onDesktopBack,
+                  ),
+                ),
               ],
             ),
           ),
         ],
       ),
     );
+  }
+
+  /// One centre-column section. The screens keep `isTab: false`, so they
+  /// wear their own titled AppBar; it shows no back arrow because
+  /// HomeScreen is the bottom route.
+  Widget _buildDesktopSection(DesktopSection section) {
+    final isActive = _desktopSection == section;
+    return switch (section) {
+      // The right sidebar belongs to the feed. While the feed is hidden an
+      // empty box keeps its width: hidden sections are still laid out, and
+      // a wider feed would reflow its grid and lose the scroll position.
+      DesktopSection.feed => Row(
+          children: [
+            Expanded(child: _buildDesktopMain()),
+            if (_desktopSection == DesktopSection.feed)
+              _buildRightSidebar()
+            else
+              const SizedBox(width: _kRightSidebarWidth),
+          ],
+        ),
+      DesktopSection.versions => VersionsScreen(isActive: isActive),
+      // Its own Navigator, so a detail opens in the centre column. The list
+      // is a `pages:` entry because that updates on every rebuild; a route
+      // builder would keep the first `isActive` forever. The listener keeps
+      // this Navigator's "nothing left to pop" from reaching the app: it
+      // would tell Android that back is unhandled while the list is showing.
+      // DesktopSectionStack's PopScope alone reports that.
+      DesktopSection.cves => NotificationListener<NavigationNotification>(
+          onNotification: (_) => true,
+          child: Navigator(
+            key: _cveNavigatorKey,
+            pages: [MaterialPage<void>(child: CveScreen(isActive: isActive))],
+            onDidRemovePage: (_) {},
+          ),
+        ),
+      DesktopSection.releases => ReleasesScreen(isActive: isActive),
+      DesktopSection.saved => BookmarksScreen(isActive: isActive),
+      DesktopSection.submit => SubmitScreen(isActive: isActive),
+    };
   }
 
   Widget _buildTrialBanner() {
@@ -1201,32 +1277,34 @@ class _HomeScreenState extends State<HomeScreen> {
                 _navItem(
                   icon: Icons.grid_view_rounded,
                   label: 'All News',
-                  selected: _selectedSource == null,
-                  onTap: () => _onSourceSelected(null),
+                  selected: _desktopSection == DesktopSection.feed &&
+                      _selectedSource == null,
+                  onTap: () => _showFeedFor(null),
                 ),
-                _navItem(
+                _sectionNavItem(
                   icon: Icons.verified_outlined,
                   label: 'OCP Versions',
-                  selected: false,
-                  onTap: _openVersions,
+                  section: DesktopSection.versions,
                 ),
-                _navItem(
+                _sectionNavItem(
                   icon: Icons.shield_outlined,
                   label: 'CVE Alerts',
-                  selected: false,
-                  onTap: _openCves,
+                  section: DesktopSection.cves,
                 ),
-                _navItem(
+                _sectionNavItem(
+                  icon: Icons.new_releases_outlined,
+                  label: 'Releases',
+                  section: DesktopSection.releases,
+                ),
+                _sectionNavItem(
                   icon: Icons.bookmark_outline,
                   label: 'Saved',
-                  selected: false,
-                  onTap: _openBookmarks,
+                  section: DesktopSection.saved,
                 ),
-                _navItem(
+                _sectionNavItem(
                   icon: Icons.add_link_outlined,
                   label: 'Submit a Link',
-                  selected: false,
-                  onTap: _openSubmit,
+                  section: DesktopSection.submit,
                 ),
               ],
             ),
@@ -1252,6 +1330,19 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _sectionNavItem({
+    required IconData icon,
+    required String label,
+    required DesktopSection section,
+  }) {
+    return _navItem(
+      icon: icon,
+      label: label,
+      selected: _desktopSection == section,
+      onTap: () => _showSection(section),
     );
   }
 
@@ -1295,11 +1386,12 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _sourceItem(String source) {
-    final selected = _selectedSource == source;
+    final selected = _desktopSection == DesktopSection.feed &&
+        _selectedSource == source;
     return Material(
       color: Colors.transparent,
       child: InkWell(
-        onTap: () => _onSourceSelected(source),
+        onTap: () => _showFeedFor(source),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           decoration: BoxDecoration(
@@ -1620,7 +1712,7 @@ class _HomeScreenState extends State<HomeScreen> {
         .fold(0, (a, b) => a > b ? a : b);
 
     return Container(
-      width: 280,
+      width: _kRightSidebarWidth,
       decoration: BoxDecoration(
         color: _surface,
         border: Border(left: BorderSide(color: _border)),
@@ -1632,15 +1724,19 @@ class _HomeScreenState extends State<HomeScreen> {
           children: [
             LatestOcpReleasesSidebar(
               versions: _displayedOcpVersions,
-              onViewAll: _openVersions,
+              onViewAll: () => _showSection(DesktopSection.versions),
               onCopy: _copyVersionSummary,
             ),
             // The desktop/web entry point to the CVE catalogue: the
             // counterpart of the mobile bottom-nav tab. Hidden when empty.
-            LatestCvesSidebar(records: _latestCves, onViewAll: _openCves),
+            LatestCvesSidebar(
+              records: _latestCves,
+              onViewAll: () => _showSection(DesktopSection.cves),
+              onOpen: _openCveDetail,
+            ),
             LatestReleasesSidebar(
               articles: _latestReleases,
-              onViewAll: _openReleases,
+              onViewAll: () => _showSection(DesktopSection.releases),
               onOpen: (article) => _onArticleTap(article, desktop: true),
             ),
             Text(
@@ -1773,15 +1869,6 @@ class _HomeScreenState extends State<HomeScreen> {
           side: BorderSide(color: borderOf(context)),
         ),
       ),
-    );
-  }
-
-  /// The LATEST RELEASES sidebar block's VIEW ALL: the releases screen,
-  /// pushed as a route (desktop only; mobile has no such block).
-  void _openReleases() {
-    Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => const ReleasesScreen()),
     );
   }
 
@@ -1997,10 +2084,9 @@ class _ToggleBtn extends StatelessWidget {
 /// `cve_records` by publication date, from
 /// [CveRepository.fetchLatestCveRecords].
 ///
-/// The header (and VIEW ALL) calls [onViewAll], which opens the CVE screen.
-/// A row opens the same screen, which pushes that CVE's detail route once
-/// after the first frame ([CveScreen.initialCveId]), so back lands on the
-/// CVE list. Renders nothing when [records] is empty.
+/// The header (and VIEW ALL) calls [onViewAll], which shows the CVE section.
+/// A row calls [onOpen] with its CVE id, which shows that section with the
+/// CVE's detail on top. Renders nothing when [records] is empty.
 ///
 /// Its own widget, not a HomeScreen method, so it can be tested without
 /// HomeScreen's Supabase-backed state.
@@ -2008,24 +2094,14 @@ class LatestCvesSidebar extends StatelessWidget {
   final List<CveRecord> records;
   final VoidCallback onViewAll;
 
-  /// Test seam, handed to the pushed [CveScreen].
-  final CveRepository? repository;
+  final void Function(String cveId) onOpen;
 
   const LatestCvesSidebar({
     super.key,
     required this.records,
     required this.onViewAll,
-    @visibleForTesting this.repository,
+    required this.onOpen,
   });
-
-  void _open(BuildContext context, String cveId) {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => CveScreen(initialCveId: cveId, repository: repository),
-      ),
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -2072,7 +2148,7 @@ class LatestCvesSidebar extends StatelessWidget {
     return Material(
       color: Colors.transparent,
       child: InkWell(
-        onTap: () => _open(context, r.cveId),
+        onTap: () => onOpen(r.cveId),
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 2),
           child: Column(

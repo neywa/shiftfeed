@@ -241,6 +241,7 @@ void main() {
           LatestCvesSidebar(
             records: [record('CVE-2026-1', fix: CveFixStatus.none)],
             onViewAll: () {},
+            onOpen: (_) {},
           ),
           LatestReleasesSidebar(
             articles: _articles,

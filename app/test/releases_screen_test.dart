@@ -126,6 +126,78 @@ void main() {
     });
   });
 
+  group('reload on revisit', () {
+    late DateTime clock;
+    setUp(() => clock = DateTime.utc(2026, 12, 14, 12));
+
+    Widget at(FakeReleasesRepository repo, {bool active = true}) => host(
+      ReleasesScreen(repository: repo, isActive: active, now: () => clock),
+    );
+
+    Future<void> revisit(
+      WidgetTester tester,
+      FakeReleasesRepository repo,
+      Duration away,
+    ) async {
+      await tester.pumpWidget(at(repo, active: false));
+      await tester.pumpAndSettle();
+      clock = clock.add(away);
+      await tester.pumpWidget(at(repo));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('11 min reloads page one with the project kept', (
+      tester,
+    ) async {
+      setSurface(tester, 1280);
+      final repo = FakeReleasesRepository((_) async => page('r', 30));
+      await tester.pumpWidget(at(repo));
+      await tester.pumpAndSettle();
+      await tester.tap(pill('istio'));
+      await tester.pumpAndSettle();
+      double offset() => tester
+          .widget<CustomScrollView>(find.byType(CustomScrollView))
+          .controller!
+          .offset;
+      await tester.drag(find.byType(ReleaseRow).at(3), const Offset(0, -200));
+      await tester.pumpAndSettle();
+      expect(offset(), greaterThan(0));
+      final before = repo.calls.length;
+
+      await revisit(tester, repo, const Duration(minutes: 11));
+      expect(tester.takeException(), isNull);
+      expect(repo.calls, hasLength(before + 1));
+      expect(repo.calls.last, (limit: 30, offset: 0, projectTag: 'istio'));
+      expect(offset(), 0);
+    });
+
+    testWidgets('5 min does not reload', (tester) async {
+      setSurface(tester, 1280);
+      final repo = FakeReleasesRepository((_) async => page('r', 3));
+      await tester.pumpWidget(at(repo));
+      await tester.pumpAndSettle();
+      await revisit(tester, repo, const Duration(minutes: 5));
+      expect(repo.calls, hasLength(1));
+    });
+
+    testWidgets('an empty or failed load is retried at once', (tester) async {
+      setSurface(tester, 1280);
+      final repo = FakeReleasesRepository((_) async => []);
+      await tester.pumpWidget(at(repo));
+      await tester.pumpAndSettle();
+
+      repo.handler = (_) async => throw Exception('offline');
+      await revisit(tester, repo, Duration.zero);
+      expect(repo.calls, hasLength(2));
+      expect(find.text("Couldn't load releases"), findsOneWidget);
+
+      repo.handler = (_) async => page('r', 3);
+      await revisit(tester, repo, Duration.zero);
+      expect(repo.calls, hasLength(3));
+      expect(find.byType(ReleaseRow), findsNWidgets(3));
+    });
+  });
+
   group('paging', () {
     for (final width in [1280.0, 384.0]) {
       testWidgets('the bottom requests offset 30; a short page stops it '

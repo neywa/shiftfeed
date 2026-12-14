@@ -11,11 +11,40 @@ import '../widgets/error_state.dart';
 import '../widgets/filter_pill.dart';
 import '../widgets/main_app_bar.dart';
 import '../widgets/offline_banner.dart';
+import 'desktop_sections.dart';
 
 /// The widest the pushed detail page's content is drawn, in dp. Advisory
 /// and description text stretched across a 1920 window runs far past a
 /// readable line length. Phones are far narrower, so mobile is unaffected.
 const double kCveDetailMaxWidth = 860;
+
+/// The route that shows one CVE's detail, with its own AppBar and back
+/// arrow. Pushed on whichever Navigator should hold it: the root one on
+/// mobile (a full-screen page), the CVE section's nested one on desktop, so
+/// the detail stays in the centre column (see `HomeScreen`). The CVE need
+/// not be on the list: the detail view fetches by id.
+Route<void> cveDetailRoute(String cveId, {CveRepository? repository}) {
+  // Created once here, not in the builder, which runs on every rebuild.
+  final repo = repository ?? CveRepository();
+  return MaterialPageRoute<void>(
+    builder: (context) => Scaffold(
+      backgroundColor: bgOf(context),
+      appBar: AppBar(
+        title: Text(cveId, style: AppTextStyles.screenTitle),
+        backgroundColor: bgOf(context),
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Container(height: 1, color: kRed),
+        ),
+      ),
+      body: CveDetailView(
+        cveId: cveId,
+        repository: repo,
+        maxContentWidth: kCveDetailMaxWidth,
+      ),
+    ),
+  );
+}
 
 /// The CVE catalogue: `cve_records` from the phase9 VEX tables, with
 /// server-side sorting and filtering through [CveRepository].
@@ -28,35 +57,30 @@ const double kCveDetailMaxWidth = 860;
 /// sheet. At or above it every sort and filter control sits behind one
 /// FILTERS toggle, collapsed by default, so the list comes first.
 class CveScreen extends StatefulWidget {
-  /// Whether this screen is the visible tab. Inside the mobile
-  /// `IndexedStack` the State is kept alive, so `initState` runs only once
-  /// at launch; the parent flips this when the CVE tab is selected so a
-  /// previously-empty/failed load can self-heal on revisit. Defaults to
-  /// true for the desktop push-route case where the screen is built fresh.
+  /// Whether this screen is the visible tab (mobile) or centre-column
+  /// section (desktop). Both keep the State alive in an `IndexedStack`, so
+  /// `initState` runs only once; the parent flips this when the screen is
+  /// selected so an empty, failed or stale load is redone on revisit.
   final bool isActive;
 
   /// True when this screen is a bottom-nav tab: it then wears the shared
-  /// [MainAppBar]. False on the desktop push-route, which keeps its own
-  /// descriptive title and back arrow.
+  /// [MainAppBar]. False as a desktop section, which keeps its own
+  /// descriptive title.
   final bool isTab;
 
   /// Production passes nothing and gets a [CveRepository]. Tests inject a
-  /// fake; `LatestCvesSidebar` (home_screen.dart) forwards its own seam here, which is why this
-  /// one isn't `@visibleForTesting`.
+  /// fake.
   final CveRepository? repository;
 
-  /// A CVE to open on arrival: the desktop sidebar's LATEST CVES rows pass
-  /// their id. Its detail route is pushed once after the first frame, at
-  /// every width, so back lands on the list. It need not be on the first
-  /// page of the list: the detail view fetches by id.
-  final String? initialCveId;
+  /// Clock for the stale check ([kSectionStaleAfter]); a test seam.
+  final DateTime Function() now;
 
   const CveScreen({
     super.key,
     this.isActive = true,
     this.isTab = false,
-    this.initialCveId,
     this.repository,
+    @visibleForTesting this.now = DateTime.now,
   });
 
   @override
@@ -79,6 +103,9 @@ class _CveScreenState extends State<CveScreen> {
   bool _isLoadingMore = false;
   bool _hasMore = true;
 
+  /// When page one last loaded successfully, for the stale check.
+  DateTime? _loadedAt;
+
   /// Bumped by every [_load]. A response from an older generation (the user
   /// changed a filter while it was in flight) is dropped, so a slow page
   /// can't overwrite the list for the current filters.
@@ -97,14 +124,9 @@ class _CveScreenState extends State<CveScreen> {
   /// launch.
   bool _filtersExpanded = false;
 
-  /// True until [CveScreen.initialCveId]'s detail route has been pushed, so
-  /// it is pushed at most once (a resize rebuilds the LayoutBuilder).
-  bool _initialRoutePending = false;
-
   @override
   void initState() {
     super.initState();
-    _initialRoutePending = widget.initialCveId != null;
     _scrollController.addListener(_onScroll);
     _load();
   }
@@ -119,16 +141,27 @@ class _CveScreenState extends State<CveScreen> {
   @override
   void didUpdateWidget(CveScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    // Self-heal on tab revisit, same pattern as VersionsScreen. The
-    // IndexedStack keeps this State alive, so initState only ran once at
-    // launch; re-attempt a load that came up empty or failed, but skip
-    // when data is already good or a load is in flight.
-    if (!oldWidget.isActive &&
-        widget.isActive &&
-        !_isLoading &&
-        (_records.isEmpty || _loadFailed)) {
-      _load();
-    }
+    if (!oldWidget.isActive && widget.isActive) _reloadOnRevisit();
+  }
+
+  /// The `IndexedStack` keeps this State alive, so `initState` ran only
+  /// once. On a revisit, reload if the last load failed or came up empty,
+  /// or if the data is older than [kSectionStaleAfter]. Skipped when the
+  /// data is fresh or a load is in flight. The sort and filters are State fields, so a reload keeps them.
+  ///
+  /// After the frame, because this is called from didUpdateWidget and a
+  /// load jumps the list to the top, which must not happen mid-build.
+  void _reloadOnRevisit() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !widget.isActive) return;
+      _retryFamilyFacets();
+      if (_isLoading || _isLoadingMore) return;
+      if (_records.isEmpty ||
+          _loadFailed ||
+          isSectionStale(_loadedAt, widget.now())) {
+        _load();
+      }
+    });
   }
 
   CveFilters get _filters => CveFilters(
@@ -168,6 +201,7 @@ class _CveScreenState extends State<CveScreen> {
       if (!mounted || gen != _loadGen) return;
       setState(() {
         _records = rows;
+        _loadedAt = widget.now();
         _hasMore = rows.length == _pageSize;
         _isLoading = false;
       });
@@ -242,6 +276,22 @@ class _CveScreenState extends State<CveScreen> {
     _loadFamilyFacets().catchError((_) => const <CveFacet>[]);
   }
 
+  /// On a revisit, fetches the desktop facets again if they failed or came
+  /// back empty. Back to null (loading) first: that shows the placeholder
+  /// and keeps a second revisit from doubling the request. Mobile never
+  /// sets [_familyFacetsRequested]; its sheet loads them on opening.
+  void _retryFamilyFacets() {
+    if (!_familyFacetsRequested) return;
+    final loaded = _familyFacets;
+    if (loaded == null || (loaded.isNotEmpty && !_familyFacetsFailed)) return;
+    setState(() {
+      _familyFacets = null;
+      _familyFacetsFailed = false;
+      _familyFacetsRequested = false;
+    });
+    _ensureFamilyFacets();
+  }
+
   void _setSort(CveSort sort) {
     if (sort == _sort) return;
     setState(() => _sort = sort);
@@ -286,27 +336,7 @@ class _CveScreenState extends State<CveScreen> {
   }
 
   void _pushDetail(String cveId) {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) => Scaffold(
-          backgroundColor: bgOf(context),
-          appBar: AppBar(
-            title: Text(cveId, style: AppTextStyles.screenTitle),
-            backgroundColor: bgOf(context),
-            bottom: PreferredSize(
-              preferredSize: const Size.fromHeight(1),
-              child: Container(height: 1, color: kRed),
-            ),
-          ),
-          body: CveDetailView(
-            cveId: cveId,
-            repository: _repository,
-            maxContentWidth: kCveDetailMaxWidth,
-          ),
-        ),
-      ),
-    );
+    Navigator.push(context, cveDetailRoute(cveId, repository: _repository));
   }
 
   @override
@@ -339,13 +369,6 @@ class _CveScreenState extends State<CveScreen> {
               builder: (context, constraints) {
                 final width = constraints.maxWidth;
                 final desktop = width >= kCveDesktopBreakpoint;
-                final initial = widget.initialCveId;
-                if (_initialRoutePending && initial != null) {
-                  _initialRoutePending = false;
-                  WidgetsBinding.instance.addPostFrameCallback((_) {
-                    if (mounted) _pushDetail(initial);
-                  });
-                }
                 if (desktop) _ensureFamilyFacets();
                 final hPad = _hPadFor(width);
                 return desktop

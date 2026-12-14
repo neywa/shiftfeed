@@ -19,15 +19,14 @@ import '../widgets/paywall_sheet.dart';
 
 class BookmarksScreen extends StatefulWidget {
   /// True when this screen is a bottom-nav tab: it then wears the shared
-  /// [MainAppBar] (wordmark + the four actions). False on the desktop
-  /// push-route, which keeps its own descriptive title and back arrow.
+  /// [MainAppBar] (wordmark + the four actions). False as a
+  /// desktop section, which keeps its own descriptive title.
   final bool isTab;
 
-  /// Whether this screen is the visible tab. Inside the mobile `IndexedStack`
-  /// the State is kept alive, so `initState` runs only once at launch; the
-  /// parent flips this when the Saved tab is selected so the swipe-to-delete
-  /// hint replays on every visit. Defaults to true for the desktop
-  /// push-route case where the screen is built fresh.
+  /// Whether this screen is the visible tab (mobile) or centre-column
+  /// section (desktop). Both keep the State alive in an `IndexedStack`, so
+  /// `initState` runs only once; the parent flips this when the screen is
+  /// selected so the swipe-to-delete hint replays on every visit.
   final bool isActive;
 
   const BookmarksScreen({
