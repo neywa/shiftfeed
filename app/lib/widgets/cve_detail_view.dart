@@ -8,6 +8,7 @@ import '../models/cve_record.dart';
 import '../repositories/article_repository.dart' show RepoException;
 import '../repositories/cve_repository.dart';
 import '../theme/app_theme.dart';
+import 'cve_filter_panel.dart' show CveRowAnchor;
 import 'cve_record_row.dart';
 import 'error_state.dart';
 
@@ -226,10 +227,20 @@ class _CveDetailViewState extends State<CveDetailView> {
   }
 
   Widget _buildLoaded(BuildContext context, CveDetail d, double hPad) {
+    final description = d.record.description?.trim();
     return ListView(
       padding: EdgeInsets.fromLTRB(hPad, 16, hPad, 32),
       children: [
-        _Header(record: d.record),
+        _Header(key: const ValueKey('cve-detail-header'), record: d.record),
+        const SizedBox(height: 24),
+        _Facts(key: const ValueKey('cve-detail-facts'), record: d.record),
+        if (description != null && description.isNotEmpty) ...[
+          const SizedBox(height: 24),
+          _ExpandableText(
+            description,
+            key: const ValueKey('cve-detail-description'),
+          ),
+        ],
         const SizedBox(height: 24),
         _sectionLabel(context, 'AFFECTED PRODUCTS'),
         const SizedBox(height: 8),
@@ -241,106 +252,286 @@ class _CveDetailViewState extends State<CveDetailView> {
         else
           for (final family in groupStreams(d.streams))
             _FamilySection(group: family, advisories: d.advisories),
-        const SizedBox(height: 24),
-        _sectionLabel(context, 'LINKS'),
-        const SizedBox(height: 4),
-        _LinkRow(
-          label: 'Red Hat CVE page',
-          onTap: () => _open(redHatCveUrl(d.record.cveId)),
-        ),
-        _LinkRow(
-          label: 'VEX data',
-          onTap: () =>
-              _open(vexDataUrl(d.record.cveId, year: d.record.cveYear)),
+        Column(
+          key: const ValueKey('cve-detail-links'),
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const SizedBox(height: 24),
+            _sectionLabel(context, 'LINKS'),
+            const SizedBox(height: 4),
+            _LinkRow(
+              label: 'Red Hat CVE page',
+              onTap: () => _open(redHatCveUrl(d.record.cveId)),
+            ),
+            _LinkRow(
+              label: 'VEX data',
+              onTap: () =>
+                  _open(vexDataUrl(d.record.cveId, year: d.record.cveYear)),
+            ),
+          ],
         ),
       ],
     );
   }
 }
 
-Widget _sectionLabel(BuildContext context, String text) => Text(
-  text,
-  style: AppTextStyles.sectionLabel.copyWith(
-    color: textSecondaryOf(context),
-    fontWeight: FontWeight.w700,
-  ),
+/// The detail page's one label style: AFFECTED PRODUCTS, LINKS and every
+/// facts label. Callers pass the text already upper-cased.
+///
+/// The page runs on three sizes: 16 for the title only, 13 for all reading
+/// text, 11 for labels only; weights are w400 and w600, nothing else.
+TextStyle cveDetailLabelStyle(BuildContext context) => TextStyle(
+  fontFamily: kFontSans,
+  fontSize: 11,
+  fontWeight: FontWeight.w600,
+  letterSpacing: 1.5,
+  color: textSecondaryOf(context),
 );
+
+/// Reading text: sans 13 w400.
+TextStyle _reading(Color color) => TextStyle(
+  fontFamily: kFontSans,
+  fontSize: 13,
+  fontWeight: FontWeight.w400,
+  color: color,
+);
+
+/// Identifiers (the CVE id, the CVSS vector): mono 13 w400.
+TextStyle _mono(Color color) => TextStyle(
+  fontFamily: kFontMono,
+  fontSize: 13,
+  fontWeight: FontWeight.w400,
+  color: color,
+);
+
+Widget _sectionLabel(BuildContext context, String text) =>
+    Text(text, style: cveDetailLabelStyle(context));
 
 class _Header extends StatelessWidget {
   final CveRecord record;
-  const _Header({required this.record});
+  const _Header({super.key, required this.record});
 
   @override
   Widget build(BuildContext context) {
-    final primary = textPrimaryOf(context);
-    final muted = textMutedOf(context);
-    final caption = AppTextStyles.caption.copyWith(
-      color: textSecondaryOf(context),
-    );
-    final r = record;
-
-    final facts = <String>[
-      if (r.cwe != null) r.cwe!,
-      if (r.publicDate != null) 'Published ${formatCveDate(r.publicDate!)}',
-      'Last modified ${formatCveDate(r.vexModified)}',
-    ];
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Wrap(
-          spacing: 8,
-          runSpacing: 6,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            SelectableText(
-              r.cveId,
-              style: AppTextStyles.technicalLabel.copyWith(
-                color: primary,
-                fontSize: 16,
-              ),
-            ),
-            if (r.severity != null) CveSeverityBadge(r.severity!),
-            if (r.fixStatus != null) CveFixLight(r.fixStatus!),
-          ],
+        SelectableText(
+          record.cveId,
+          key: const ValueKey('cve-detail-id'),
+          style: _mono(textSecondaryOf(context)),
         ),
-        if (r.cvssScore != null) ...[
-          const SizedBox(height: 8),
-          Wrap(
+        const SizedBox(height: 8),
+        Text(
+          record.title,
+          key: const ValueKey('cve-detail-title'),
+          style: TextStyle(
+            fontFamily: kFontSans,
+            fontSize: 16,
+            fontWeight: FontWeight.w600,
+            color: textPrimaryOf(context),
+            height: 1.35,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// The facts labels, in display order. Every label slot reserves all of
+/// them, so the label column is the widest label's width by layout.
+const List<String> kCveFactLabels = [
+  'SEVERITY',
+  'CVSS',
+  'FIX STATUS',
+  'CWE',
+  'PUBLISHED',
+  'MODIFIED',
+];
+
+/// "High" from [CveSeverity.high]: the bucket name in title case.
+String _titleCase(String word) =>
+    word.isEmpty ? word : word[0].toUpperCase() + word.substring(1);
+
+/// One row per fact: a label column, then the value.
+///
+/// A fact whose data is null is omitted, except SEVERITY, which reads
+/// "Not rated" (never a guessed severity). Severity and status colours
+/// appear only as a [CveDot]; the words are in theme text colours.
+class _Facts extends StatelessWidget {
+  final CveRecord record;
+  const _Facts({super.key, required this.record});
+
+  @override
+  Widget build(BuildContext context) {
+    final r = record;
+    final primary = textPrimaryOf(context);
+    final secondary = textSecondaryOf(context);
+    final rows = <Widget>[
+      _FactRow(
+        label: 'SEVERITY',
+        value: _severity(context, primary, secondary),
+      ),
+      if (r.cvssScore != null)
+        _FactRow(
+          label: 'CVSS',
+          value: Wrap(
             spacing: 8,
+            runSpacing: 4,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              CveBadge(
-                label: 'CVSS ${r.cvssScore!.toStringAsFixed(1)}',
-                color: primary,
+              CveRowAnchor(
+                child: Text(
+                  r.cvssScore!.toStringAsFixed(1),
+                  key: const ValueKey('cve-fact-cvss-score'),
+                  style: _reading(primary),
+                ),
               ),
               if (r.cvssVector != null)
-                SelectableText(
-                  r.cvssVector!,
-                  style: AppTextStyles.technicalLabel.copyWith(
-                    color: muted,
-                    fontSize: 11,
+                CveRowAnchor(
+                  child: SelectableText(
+                    r.cvssVector!,
+                    key: const ValueKey('cve-fact-cvss-vector'),
+                    style: _mono(secondary),
                   ),
                 ),
             ],
           ),
-        ],
-        const SizedBox(height: 8),
-        Text(facts.join(' · '), style: caption),
-        const SizedBox(height: 12),
-        Text(
-          r.title,
-          style: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w600,
-            color: primary,
-            height: 1.35,
+        ),
+      if (r.fixStatus != null)
+        _FactRow(
+          label: 'FIX STATUS',
+          value: CveRowAnchor(
+            child: Row(
+              children: [
+                CveDot(r.fixStatus!.colorOf(context)),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    r.fixStatus!.label,
+                    key: const ValueKey('cve-fact-fix-text'),
+                    style: _reading(primary),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
-        if (r.description != null && r.description!.trim().isNotEmpty) ...[
-          const SizedBox(height: 8),
-          _ExpandableText(r.description!.trim()),
+      if (r.cwe != null) _textFact('CWE', r.cwe!, primary),
+      if (r.publicDate != null)
+        _textFact('PUBLISHED', formatCveDate(r.publicDate!), primary),
+      _textFact('MODIFIED', formatCveDate(r.vexModified), primary),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (var i = 0; i < rows.length; i++) ...[
+          if (i > 0) const SizedBox(height: 8),
+          rows[i],
         ],
+      ],
+    );
+  }
+
+  Widget _textFact(String label, String text, Color color) => _FactRow(
+    label: label,
+    value: CveRowAnchor(child: Text(text, style: _reading(color))),
+  );
+
+  Widget _severity(BuildContext context, Color primary, Color secondary) {
+    final sev = record.severity;
+    if (sev == null) {
+      return CveRowAnchor(
+        child: Text(
+          'Not rated',
+          key: const ValueKey('cve-fact-severity-text'),
+          style: _reading(secondary),
+        ),
+      );
+    }
+    final bucket = _titleCase(sev.name);
+    final word = record.severityWord?.trim().toLowerCase();
+    // Red Hat's own word, when it differs from the bucket's name:
+    // important → High, moderate → Medium.
+    final own = (word != null && word.isNotEmpty && word != sev.name)
+        ? _titleCase(word)
+        : null;
+    return CveRowAnchor(
+      child: Row(
+        children: [
+          CveDot(sev.color),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text.rich(
+              key: const ValueKey('cve-fact-severity-text'),
+              TextSpan(
+                style: _reading(primary),
+                children: [
+                  TextSpan(text: bucket),
+                  if (own != null)
+                    TextSpan(
+                      text: ' · $own',
+                      style: TextStyle(color: secondary),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A label, then its value. The label is centred on the value's first
+/// line by layout alone: both sides wrap their first-line widgets in
+/// [CveRowAnchor], which reports a box's centre as its baseline, and the
+/// row aligns on baselines.
+class _FactRow extends StatelessWidget {
+  final String label;
+  final Widget value;
+  const _FactRow({required this.label, required this.value});
+
+  /// Space between the label column and the value.
+  static const double gap = 16;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = cveDetailLabelStyle(context);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.baseline,
+      textBaseline: TextBaseline.alphabetic,
+      children: [
+        CveRowAnchor(
+          child: Stack(
+            key: ValueKey('cve-fact-labelcol-$label'),
+            alignment: Alignment.centerLeft,
+            children: [
+              for (final other in kCveFactLabels)
+                if (other != label)
+                  Visibility(
+                    visible: false,
+                    maintainSize: true,
+                    maintainAnimation: true,
+                    maintainState: true,
+                    child: Text(other, style: style, softWrap: false),
+                  ),
+              Text(
+                label,
+                key: ValueKey('cve-fact-label-$label'),
+                style: style,
+                softWrap: false,
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: gap),
+        Expanded(
+          child: KeyedSubtree(
+            key: ValueKey('cve-fact-value-$label'),
+            child: value,
+          ),
+        ),
       ],
     );
   }
@@ -351,7 +542,7 @@ class _Header extends StatelessWidget {
 class _ExpandableText extends StatefulWidget {
   final String text;
   static const int maxLines = 6;
-  const _ExpandableText(this.text);
+  const _ExpandableText(this.text, {super.key});
 
   @override
   State<_ExpandableText> createState() => _ExpandableTextState();
@@ -362,9 +553,11 @@ class _ExpandableTextState extends State<_ExpandableText> {
 
   @override
   Widget build(BuildContext context) {
-    final style = DefaultTextStyle.of(context).style.merge(
-      TextStyle(fontSize: 13, height: 1.45, color: textSecondaryOf(context)),
-    );
+    // One merged style, used by both the overflow measurement and the
+    // rendered Text, so the two can never disagree about line breaks.
+    final style = DefaultTextStyle.of(
+      context,
+    ).style.merge(_reading(textSecondaryOf(context)).copyWith(height: 1.5));
     return LayoutBuilder(
       builder: (context, constraints) {
         final painter = TextPainter(
@@ -374,6 +567,7 @@ class _ExpandableTextState extends State<_ExpandableText> {
           textScaler: MediaQuery.textScalerOf(context),
         )..layout(maxWidth: constraints.maxWidth);
         final overflows = painter.didExceedMaxLines;
+        painter.dispose();
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -391,7 +585,17 @@ class _ExpandableTextState extends State<_ExpandableText> {
                   padding: EdgeInsets.zero,
                   minimumSize: const Size(0, 32),
                 ),
-                child: Text(_expanded ? 'Show less' : 'Show more'),
+                // An explicit style: the button's own labelLarge (14 w500,
+                // no Plex) would otherwise set the size and family.
+                child: Text(
+                  _expanded ? 'Show less' : 'Show more',
+                  style: TextStyle(
+                    fontFamily: kFontSans,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: linkOf(context),
+                  ),
+                ),
               ),
           ],
         );
@@ -639,19 +843,24 @@ class _LinkRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 10),
-        child: Row(
-          children: [
-            Icon(Icons.open_in_new, size: 16, color: textSecondaryOf(context)),
-            const SizedBox(width: 8),
-            Text(
-              label,
-              style: TextStyle(fontSize: 13, color: textPrimaryOf(context)),
-            ),
-          ],
+    return ConstrainedBox(
+      key: ValueKey('cve-detail-link-$label'),
+      constraints: const BoxConstraints(minHeight: 40),
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Row(
+            children: [
+              Icon(
+                Icons.open_in_new,
+                size: 16,
+                color: textSecondaryOf(context),
+              ),
+              const SizedBox(width: 8),
+              Flexible(child: Text(label, style: _reading(linkOf(context)))),
+            ],
+          ),
         ),
       ),
     );
