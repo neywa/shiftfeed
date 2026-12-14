@@ -24,6 +24,7 @@ CveStreamStatus _s(
   String family = _ocp,
   String product = 'openshift',
   List<String> components = const ['etcd'],
+  List<String> fixedComponents = const [],
   List<String> advisories = const [],
   List<String> fixedIn = const [],
 }) => CveStreamStatus(
@@ -34,6 +35,7 @@ CveStreamStatus _s(
   majorOnly: majorOnly,
   status: status,
   components: components,
+  fixedComponents: fixedComponents,
   advisories: advisories,
   fixedIn: fixedIn,
 );
@@ -156,19 +158,28 @@ void main() {
 
     testWidgets('more than 5 collapse behind "N components"', (tester) async {
       await _pumpDetail(tester, streams: [_s('4.16', components: six)]);
-      expect(find.text('6 components'), findsOneWidget);
-      expect(find.text(six.join(', ')), findsNothing);
+      expect(find.text('6 components · 6 not fixed'), findsOneWidget);
+      for (final c in six) {
+        expect(find.text(c), findsNothing);
+      }
 
-      await tester.tap(find.text('6 components'));
+      await tester.tap(find.text('6 components · 6 not fixed'));
       await tester.pump();
-      expect(find.text(six.join(', ')), findsOneWidget);
+      for (final c in six) {
+        expect(find.text(c), findsOneWidget);
+      }
     });
 
     testWidgets('5 or fewer are listed inline', (tester) async {
       final five = six.take(5).toList();
       await _pumpDetail(tester, streams: [_s('4.16', components: five)]);
-      expect(find.text('5 components'), findsNothing);
-      expect(find.text(five.join(', ')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('cve-detail-components-toggle')),
+        findsNothing,
+      );
+      for (final c in five) {
+        expect(find.text(c), findsOneWidget);
+      }
     });
   });
 
@@ -181,16 +192,15 @@ void main() {
         ],
       );
       expect(find.textContaining(kWholeProductComponent), findsNothing);
-      final line = find.text('runc, crun, Entire product');
-      expect(line, findsOneWidget);
+      expect(_componentNames(tester), ['crun', 'runc', 'Entire product']);
 
-      final rich = tester.widget<Text>(line).textSpan! as TextSpan;
-      final entire = rich.children!.whereType<TextSpan>().last;
-      expect(entire.text, 'Entire product');
+      final line = find.text('Entire product');
+      final entire = tester.widget<Text>(line);
       expect(entire.style!.fontStyle, FontStyle.italic);
+      expect(entire.style!.fontFamily, kFontSans);
       // Secondary, not muted: muted text fails 4.5:1 on the page, so the
       // italic is now the marker's only distinction.
-      expect(rich.style!.color, textSecondaryOf(tester.element(line)));
+      expect(entire.style!.color, textSecondaryOf(tester.element(line)));
     });
 
     testWidgets('alone, it is the whole list', (tester) async {
@@ -216,10 +226,18 @@ void main() {
           ),
         ],
       );
-      expect(find.text('5 components + entire product'), findsOneWidget);
-      await tester.tap(find.text('5 components + entire product'));
+      const toggle = '5 components + entire product · 6 not fixed';
+      expect(find.text(toggle), findsOneWidget);
+      await tester.tap(find.text(toggle));
       await tester.pump();
-      expect(find.text('a1, a2, a3, a4, a5, Entire product'), findsOneWidget);
+      expect(_componentNames(tester), [
+        'a1',
+        'a2',
+        'a3',
+        'a4',
+        'a5',
+        'Entire product',
+      ]);
     });
   });
 
@@ -651,7 +669,9 @@ void main() {
         ) async {
           await _pumpLoaded(tester, width: width, theme: theme);
           // Expand the components so their text is painted too.
-          await tester.tap(find.text('8 components + entire product'));
+          await tester.tap(
+            find.text('8 components + entire product · 9 not fixed'),
+          );
           await tester.pumpAndSettle();
           final muted = textMutedOf(tester.element(find.byType(CveDetailView)));
           final texts = _paintedTexts(tester);
@@ -667,11 +687,254 @@ void main() {
 
     testWidgets('the whole-product marker on the big fixture', (tester) async {
       await _pumpLoaded(tester, width: 1280, textScale: 1.3);
-      await tester.tap(find.text('8 components + entire product'));
+      await tester.tap(
+        find.text('8 components + entire product · 9 not fixed'),
+      );
       await tester.pumpAndSettle();
       expect(find.textContaining(kWholeProductComponent), findsNothing);
       expect(find.textContaining('Entire product'), findsOneWidget);
       expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('per-component status', () {
+    test('a fixed stream: every component is fixed, even unlisted', () {
+      final s = _s(
+        '4.20',
+        status: CveStreamState.fixed,
+        components: ['a', 'b', kWholeProductComponent],
+      );
+      expect(s.fixedComponents, isEmpty);
+      for (final c in s.components) {
+        expect(componentIsFixed(s, c), isTrue, reason: c);
+      }
+    });
+
+    for (final state in [
+      CveStreamState.affected,
+      CveStreamState.willNotFix,
+      CveStreamState.investigating,
+    ]) {
+      test('${state.name}: fixed only if listed in fixedComponents', () {
+        final s = _s(
+          '4.19',
+          status: state,
+          components: ['a', 'b'],
+          fixedComponents: ['b'],
+        );
+        expect(componentIsFixed(s, 'a'), isFalse);
+        expect(componentIsFixed(s, 'b'), isTrue);
+      });
+    }
+
+    test('a fixedComponents entry that is not a component is ignored', () {
+      final s = _s('4.19', components: ['a'], fixedComponents: ['a', 'ghost']);
+      expect(orderedComponents(s), [('a', true)]);
+    });
+
+    test('order: not fixed, then fixed, alphabetical, Entire product last', () {
+      expect(orderedComponents(_componentStreams.first), [
+        ('openshift4/ose-foo', false),
+        ('openshift4/ose-oauth-server-rhel9', false),
+        (_longName, false),
+        ('openshift4/ose-cli-rhel9', true),
+        ('openshift4/ose-console-rhel9', true),
+        ('openshift4/ose-etcd-rhel9', true),
+        ('openshift4/ose-hyperkube-rhel9', true),
+        ('openshift4/ose-installer-rhel9', true),
+        (kWholeProductComponent, true),
+      ]);
+      // Not fixed, the whole-product row still goes last.
+      expect(
+        orderedComponents(
+          _s('4.1', components: [kWholeProductComponent, 'b', 'a']),
+        ),
+        [('a', false), ('b', false), (kWholeProductComponent, false)],
+      );
+    });
+
+    test('toggle text', () {
+      expect(
+        componentToggleText(_componentStreams[0]),
+        '8 components + entire product · 3 not fixed',
+      );
+      expect(
+        componentToggleText(_componentStreams[1]),
+        '6 components · all fixed',
+      );
+      // An unfixed whole-product row counts.
+      expect(
+        componentToggleText(
+          _s(
+            '4.1',
+            components: [kWholeProductComponent, 'a1', 'a2', 'a3', 'a4', 'a5'],
+            fixedComponents: ['a1', 'a2', 'a3', 'a4', 'a5'],
+          ),
+        ),
+        '5 components + entire product · 1 not fixed',
+      );
+    });
+
+    testWidgets('collapsed by default above 5 entries, toggle text shown', (
+      tester,
+    ) async {
+      await _pumpDetail(tester, streams: _componentStreams);
+      expect(find.byKey(const ValueKey('cve-detail-component')), findsNothing);
+      expect(
+        find.text('8 components + entire product · 3 not fixed'),
+        findsOneWidget,
+      );
+      expect(find.text('6 components · all fixed'), findsOneWidget);
+    });
+
+    testWidgets('widget order within a stream', (tester) async {
+      await _pumpDetail(tester, streams: [_componentStreams.first]);
+      await _expandAll(tester);
+      expect(_componentNames(tester), [
+        'openshift4/ose-foo',
+        'openshift4/ose-oauth-server-rhel9',
+        _longName,
+        'openshift4/ose-cli-rhel9',
+        'openshift4/ose-console-rhel9',
+        'openshift4/ose-etcd-rhel9',
+        'openshift4/ose-hyperkube-rhel9',
+        'openshift4/ose-installer-rhel9',
+        'Entire product',
+      ]);
+    });
+
+    testWidgets('semantics: one node per row, dot and words excluded', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await _pumpDetail(tester, streams: _componentStreams);
+      await _expandAll(tester);
+      expect(
+        find.bySemanticsLabel('openshift4/ose-foo: Not fixed'),
+        findsOneWidget,
+      );
+      expect(find.bySemanticsLabel('Entire product: Fixed'), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp(r'^Not fixed$')), findsNothing);
+      expect(find.bySemanticsLabel(RegExp(r'^Fixed$')), findsNothing);
+      expect(
+        find.bySemanticsLabel(RegExp(r'^openshift4/ose-foo$')),
+        findsNothing,
+      );
+      handle.dispose();
+    });
+
+    group('layout', () {
+      setUpAll(loadAppFonts);
+
+      for (final width in [384.0, 1280.0]) {
+        for (final scale in [1.0, 1.3]) {
+          final tag = '${width.toInt()}dp @ $scale';
+          testWidgets('rows: $tag', (tester) async {
+            await _pumpLoaded(
+              tester,
+              width: width,
+              textScale: scale,
+              streams: _componentStreams,
+            );
+            await _expandAll(tester);
+            expect(tester.takeException(), isNull);
+            final desktop = width > 900;
+
+            // The long name wraps, never ellipsised.
+            final longText = find.text(_longName);
+            final lt = tester.widget<Text>(longText);
+            expect(lt.maxLines, isNull);
+            expect(lt.overflow, isNull);
+            final lp = tester.renderObject<RenderParagraph>(longText);
+            // More than one line: taller than its first line.
+            final oneLine = lp.getFullHeightForCaret(
+              const TextPosition(offset: 0),
+            );
+            expect(lp.size.height, greaterThan(oneLine * 1.5));
+            expect(lp.didExceedMaxLines, isFalse);
+
+            final rows = find.byKey(const ValueKey('cve-detail-component'));
+            expect(rows, findsNWidgets(15));
+            final statuses = find.byKey(
+              const ValueKey('cve-detail-component-status'),
+            );
+            final names = find.byKey(
+              const ValueKey('cve-detail-component-name'),
+            );
+            final lefts = <double>[];
+            for (var i = 0; i < 15; i++) {
+              final st = tester.getRect(statuses.at(i));
+              lefts.add(st.left);
+
+              // The line this row belongs to.
+              final stream = find.ancestor(
+                of: statuses.at(i),
+                matching: find.byType(CveStreamRow),
+              );
+              final line = desktop
+                  ? find.descendant(
+                      of: stream,
+                      matching: find.byKey(
+                        const ValueKey('cve-detail-span-rest'),
+                      ),
+                    )
+                  : stream;
+              expect(
+                st.right,
+                closeTo(tester.getRect(line).right, 0.5),
+                reason: 'row $i right edge',
+              );
+
+              // The status centres on the name's first line.
+              final p = tester.renderObject<RenderParagraph>(names.at(i));
+              const start = TextPosition(offset: 0);
+              final firstLineCentre = p
+                  .localToGlobal(
+                    Offset(
+                      0,
+                      p.getOffsetForCaret(start, Rect.zero).dy +
+                          p.getFullHeightForCaret(start) / 2,
+                    ),
+                  )
+                  .dy;
+              final anchor = find.descendant(
+                of: statuses.at(i),
+                matching: find.byType(CveRowAnchor),
+              );
+              expect(anchor, findsOneWidget);
+              expect(
+                tester.getCenter(anchor).dy,
+                closeTo(firstLineCentre, 0.5),
+                reason: 'row $i status vs first line',
+              );
+            }
+            for (final l in lefts) {
+              expect(l, closeTo(lefts.first, 0.5));
+            }
+
+            if (desktop) {
+              final head = find.byKey(
+                const ValueKey('cve-detail-header-status'),
+              );
+              expect(
+                tester.getTopLeft(rows.first).dx,
+                closeTo(tester.getTopLeft(head.first).dx, 0.5),
+              );
+            } else {
+              final stream = tester.getRect(find.byType(CveStreamRow).first);
+              expect(
+                tester.getTopLeft(rows.first).dx,
+                closeTo(stream.left, 0.5),
+              );
+            }
+            // ignore: avoid_print
+            print(
+              'component status column at $tag: '
+              '${tester.getSize(statuses.first).width.toStringAsFixed(1)}dp',
+            );
+          });
+        }
+      }
     });
   });
 
@@ -921,5 +1184,74 @@ final List<CveStreamStatus> _bigStreams = [
     family: 'Other Red Hat operators',
     product: 'serverless',
     fixedIn: ['1.35.1'],
+  ),
+];
+
+/// Expands every collapsed component list.
+Future<void> _expandAll(WidgetTester tester) async {
+  final toggles = find.byKey(const ValueKey('cve-detail-components-toggle'));
+  for (var i = 0; i < toggles.evaluate().length; i++) {
+    await tester.ensureVisible(toggles.at(i));
+    await tester.tap(toggles.at(i));
+    await tester.pumpAndSettle();
+  }
+}
+
+/// The visible component names, top to bottom.
+List<String> _componentNames(WidgetTester tester) {
+  final f = find.byKey(const ValueKey('cve-detail-component-name'));
+  final els = f.evaluate().toList()
+    ..sort(
+      (a, b) => tester
+          .getTopLeft(find.byWidget(a.widget))
+          .dy
+          .compareTo(tester.getTopLeft(find.byWidget(b.widget)).dy),
+    );
+  return [for (final e in els) (e.widget as Text).data!];
+}
+
+/// 120 characters of mono, too long for one line even on the 860dp desktop
+/// detail, so it must wrap.
+const _longName =
+    'registry.redhat.io/openshift4/ose-cluster-kube-apiserver-operator-'
+    'rhel9-multi-architecture-bundle-container-v4.19.0-202612';
+
+/// Two streams: 4.19 affected with 8 components (3 not fixed, one 120
+/// characters) plus a fixed whole-product marker; 4.20 fixed with 6
+/// components and an empty fixedComponents.
+final List<CveStreamStatus> _componentStreams = [
+  _s(
+    '4.19',
+    components: [
+      kWholeProductComponent,
+      'openshift4/ose-foo',
+      _longName,
+      'openshift4/ose-oauth-server-rhel9',
+      'openshift4/ose-cli-rhel9',
+      'openshift4/ose-etcd-rhel9',
+      'openshift4/ose-console-rhel9',
+      'openshift4/ose-installer-rhel9',
+      'openshift4/ose-hyperkube-rhel9',
+    ],
+    fixedComponents: [
+      kWholeProductComponent,
+      'openshift4/ose-cli-rhel9',
+      'openshift4/ose-etcd-rhel9',
+      'openshift4/ose-console-rhel9',
+      'openshift4/ose-installer-rhel9',
+      'openshift4/ose-hyperkube-rhel9',
+    ],
+  ),
+  _s(
+    '4.20',
+    status: CveStreamState.fixed,
+    components: [
+      'openshift4/ose-cli-rhel9',
+      'openshift4/ose-etcd-rhel9',
+      'openshift4/ose-console-rhel9',
+      'openshift4/ose-installer-rhel9',
+      'openshift4/ose-hyperkube-rhel9',
+      'openshift4/ose-oauth-server-rhel9',
+    ],
   ),
 ];

@@ -949,6 +949,141 @@ class _AdvisoryLink extends StatelessWidget {
 /// How [kWholeProductComponent] reads in a stream's component list.
 const String kEntireProductLabel = 'Entire product';
 
+/// Whether [component] is fixed in stream [s]. Exactly two outcomes.
+///
+/// The scraper (`_to_stream_status` in scraper/sources/vex/parser.py) sets
+/// `components = fixed ∪ unfixed` and `fixed_components = fixed − unfixed`:
+/// a component with one unfixed build in the stream is not fixed. A stream
+/// is `fixed` exactly when nothing is unfixed, so then every component is.
+/// Otherwise a component is fixed only if [CveStreamStatus.fixedComponents]
+/// lists it. Won't fix and Under investigation are stream-level states and
+/// are never attributed to a single component.
+bool componentIsFixed(CveStreamStatus s, String component) {
+  if (s.status == CveStreamState.fixed) return true;
+  return s.fixedComponents.contains(component);
+}
+
+/// A stream's components in display order, each with [componentIsFixed]:
+/// not fixed first, then fixed, alphabetical within each group, then
+/// [kWholeProductComponent] last whatever its status. Only
+/// [CveStreamStatus.components] is iterated, so a `fixedComponents` entry
+/// that is not a component is ignored.
+List<(String, bool)> orderedComponents(CveStreamStatus s) {
+  final named = namedComponents(s.components);
+  final notFixed = [
+    for (final c in named)
+      if (!componentIsFixed(s, c)) c,
+  ]..sort();
+  final fixed = [
+    for (final c in named)
+      if (componentIsFixed(s, c)) c,
+  ]..sort();
+  return [
+    for (final c in notFixed) (c, false),
+    for (final c in fixed) (c, true),
+    if (s.components.contains(kWholeProductComponent))
+      (kWholeProductComponent, componentIsFixed(s, kWholeProductComponent)),
+  ];
+}
+
+/// The collapsed components toggle: "12 components · 3 not fixed",
+/// "12 components + entire product · all fixed". The not-fixed count
+/// includes the whole-product row.
+String componentToggleText(CveStreamStatus s) {
+  final entries = orderedComponents(s);
+  final wholeProduct = s.components.contains(kWholeProductComponent);
+  final named = entries.length - (wholeProduct ? 1 : 0);
+  final notFixed = entries.where((e) => !e.$2).length;
+  return '$named components'
+      '${wholeProduct ? ' + entire product' : ''}'
+      ' · ${notFixed == 0 ? 'all fixed' : '$notFixed not fixed'}';
+}
+
+String _componentStatusLabel(bool fixed) => fixed ? 'Fixed' : 'Not fixed';
+
+/// A component's status: a [CveDot] in the fix-light green or red, 6dp,
+/// then "Fixed" / "Not fixed" in the primary text colour.
+class _ComponentStatus extends StatelessWidget {
+  final bool fixed;
+  const _ComponentStatus(this.fixed);
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        CveDot(
+          (fixed ? CveFixStatus.full : CveFixStatus.none).colorOf(context),
+          size: 8,
+        ),
+        const SizedBox(width: 6),
+        Text(
+          _componentStatusLabel(fixed),
+          style: _reading(textPrimaryOf(context)),
+          softWrap: false,
+        ),
+      ],
+    );
+  }
+}
+
+/// One component row: the name (mono 13, secondary, wrapping, never
+/// ellipsised; the whole-product marker is "Entire product" in sans
+/// italic), 12dp, then its status in a [CveFixedColumn] reserving both
+/// labels, at the line's right edge, so every status shares a left edge.
+/// The status centres on the name's first line. One semantics node,
+/// "`name`: Fixed" (or "Entire product: Not fixed").
+class _ComponentRow extends StatelessWidget {
+  final String component;
+  final bool fixed;
+  const _ComponentRow(this.component, this.fixed);
+
+  @override
+  Widget build(BuildContext context) {
+    final secondary = textSecondaryOf(context);
+    final whole = component == kWholeProductComponent;
+    final name = whole ? kEntireProductLabel : component;
+    return Semantics(
+      container: true,
+      label: '$name: ${_componentStatusLabel(fixed)}',
+      excludeSemantics: true,
+      child: Padding(
+        key: const ValueKey('cve-detail-component'),
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
+          children: [
+            Expanded(
+              child: _FirstLineAnchor(
+                child: Text(
+                  name,
+                  key: const ValueKey('cve-detail-component-name'),
+                  style: whole
+                      ? _reading(
+                          secondary,
+                        ).copyWith(fontStyle: FontStyle.italic)
+                      : _mono(secondary),
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            CveFixedColumn(
+              key: const ValueKey('cve-detail-component-status'),
+              alignment: AlignmentDirectional.topStart,
+              reserve: const [
+                _NoBaseline(child: _ComponentStatus(true)),
+                _NoBaseline(child: _ComponentStatus(false)),
+              ],
+              child: CveRowAnchor(child: _ComponentStatus(fixed)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// One stream of the AFFECTED PRODUCTS section.
 ///
 /// **[wide]:** one table line (version | status | fixed in | advisory)
@@ -957,6 +1092,10 @@ const String kEntireProductLabel = 'Entire product';
 /// **Narrow:** line 1 is the version, 12dp, then the status; line 2, only
 /// when there is content, is "Fixed in" plus the versions, " · ", then the
 /// advisory links, and it wraps. Components follow at the row's left edge.
+///
+/// Components are one [_ComponentRow] each (name, then Fixed / Not fixed
+/// from [componentIsFixed]); wide, they span from the STATUS column to the
+/// line's right edge, narrow, the whole row.
 ///
 /// Either way: 8dp above and below, and a 0.5dp hairline under the row
 /// unless it is the family's [last].
@@ -1107,36 +1246,36 @@ class _CveStreamRowState extends State<CveStreamRow> {
     );
   }
 
-  /// The components under the row, or null when there are none.
+  /// The components under the row, one [_ComponentRow] each in
+  /// [orderedComponents] order, or null when there are none.
   /// [kWholeProductComponent] is the scraper's "whole product" marker,
-  /// never shown raw: it renders as "Entire product", italic, last.
+  /// never shown raw: it renders as "Entire product", italic, last. Above
+  /// [CveStreamRow.componentCollapseThreshold] entries (the marker counts)
+  /// the rows sit behind a [componentToggleText] toggle.
   Widget? _components(BuildContext context) {
     final s = widget.stream;
     final secondary = textSecondaryOf(context);
-    final named = namedComponents(s.components);
-    final wholeProduct = s.components.contains(kWholeProductComponent);
-    final entryCount = named.length + (wholeProduct ? 1 : 0);
-    if (entryCount == 0) return null;
-    final collapse = entryCount > CveStreamRow.componentCollapseThreshold;
+    final entries = orderedComponents(s);
+    if (entries.isEmpty) return null;
+    final collapse = entries.length > CveStreamRow.componentCollapseThreshold;
     return Column(
       key: const ValueKey('cve-detail-components'),
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (collapse)
           InkWell(
+            key: const ValueKey('cve-detail-components-toggle'),
             onTap: () => setState(() => _showComponents = !_showComponents),
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 4),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  // Flexible: the "+ entire product" label is long
-                  // enough to overflow a narrow pane unconstrained.
+                  // Flexible: the label is long enough to overflow a
+                  // narrow pane unconstrained, so it wraps.
                   Flexible(
                     child: Text(
-                      wholeProduct
-                          ? '${named.length} components + entire product'
-                          : '${named.length} components',
+                      componentToggleText(s),
                       style: _reading(secondary),
                     ),
                   ),
@@ -1150,21 +1289,7 @@ class _CveStreamRowState extends State<CveStreamRow> {
             ),
           ),
         if (!collapse || _showComponents)
-          Text.rich(
-            TextSpan(
-              style: _mono(secondary),
-              children: [
-                TextSpan(text: named.join(', ')),
-                if (wholeProduct) ...[
-                  if (named.isNotEmpty) const TextSpan(text: ', '),
-                  const TextSpan(
-                    text: kEntireProductLabel,
-                    style: TextStyle(fontStyle: FontStyle.italic),
-                  ),
-                ],
-              ],
-            ),
-          ),
+          for (final (c, fixed) in entries) _ComponentRow(c, fixed),
       ],
     );
   }

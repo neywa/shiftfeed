@@ -207,7 +207,7 @@ self-healing across offline launches.
 
 **The whole-product marker is a third.** The parser records a status that names a whole product, not a component, with the component `"(product)"` (`PRODUCT_COMPONENT` in [parser.py](scraper/sources/vex/parser.py)). That string lands in `cve_records.components`, `cve_product_status.components` and the `cve_component_facets` view. The app's copy is `kWholeProductComponent` in [cve_record.dart](app/lib/models/cve_record.dart), and it is **never displayed raw**:
 - The list row shows no components at all, so the marker only matters in the detail and the facets.
-- The detail lists it last, as "Entire product" in secondary italic. The italic is its only distinction, because no text on the detail page is muted.
+- The detail gives it its own component row, last whatever its status, as "Entire product" in sans italic `textSecondaryOf` (the named components are mono). It has its own Fixed / Not fixed status and semantics ("Entire product: Fixed"). The italic, not a muted colour, is its distinction, because no text on the detail page is muted.
 - `searchComponentFacets` drops it client-side. It fetches `limit + 1` rows so a page stays full, and the SQL is unchanged.
 
 `TestDartWholeProductContract` (same file) fails if the two strings drift.
@@ -377,6 +377,19 @@ The screen places it in `_buildHeader`:
     - VERSION and STATUS are `CveFixedColumn`s. VERSION reserves every version label in its family and is capped at 0.3 of the line. Without the cap an unversioned stream's product name (up to 70 characters) would overflow; a longer label wraps inside the column.
     - Cells align on their first line: the reserve copies sit in `_NoBaseline`, and a version label in `_FirstLineAnchor`, which reports the centre of a wrapped label's first line.
   - **Below 900:** two-line `CveStreamRow`s.
+  - **Components: one row per component**, under the stream line, each with its own status, **Fixed** or **Not fixed**:
+    - **Placement:** on desktop a row starts at the STATUS column's left edge (span mode of `_StreamTableLine`). On mobile it starts at the stream row's left edge. Either way it ends at the line's right edge.
+    - **The rule:** `componentIsFixed` (public, pure) returns fixed if the stream's status is `fixed`, otherwise only if `fixedComponents` lists the component. There are only those two outcomes, because the parser (`_to_stream_status`) knows nothing finer: `components = fixed ∪ unfixed` and `fixed_components = fixed − unfixed` (one unfixed build makes a component not fixed), and a stream is `fixed` exactly when nothing is unfixed. Won't fix and Under investigation are stream-level states and are **never attributed to a single component**.
+    - **Unknown entries:** only `components` is iterated, so a `fixedComponents` entry that isn't a component is ignored.
+    - **Order:** `orderedComponents` puts the not-fixed rows first, then the fixed ones, alphabetical within each group. The whole-product row goes last whatever its status.
+    - **The row** (`_ComponentRow`): 4dp of vertical padding, then the name, 12dp, and the status.
+      - The name is mono 13 in `textSecondaryOf`. It wraps and is never ellipsised.
+      - The status is `CveDot(8)` in `CveFixStatus.full`/`.none.colorOf`, 6dp, then the word at 13 w400 in `textPrimaryOf`. It sits in a `CveFixedColumn` that reserves both labels, so every status shares one left edge across streams: 68.9dp at text scale 1.0, 84.7 at 1.3.
+      - The status centres on the name's first line through `_FirstLineAnchor`.
+      - There are no hairlines between component rows.
+    - **Semantics:** one node per row, "`name`: Not fixed". The dot and the visible words are excluded.
+    - **Collapse:** above 5 entries (the whole-product row counts as one), the rows sit behind a `componentToggleText` toggle (key `cve-detail-components-toggle`). It reads "12 components · 3 not fixed", "12 components + entire product · 3 not fixed", or "· all fixed" when nothing is unfixed. The not-fixed count includes the whole-product row.
+    - **Tests find by key:** rows are `cve-detail-component`, names `cve-detail-component-name`, status columns `cve-detail-component-status`. The status reserves are real `Text`.
 - **Tests:** the type-scale test in `cve_detail_view_test.dart` walks every painted paragraph on the loaded page (SelectableText included). It skips `Visibility(visible: false)` reserve copies, and it skips `Icon` subtrees by widget ancestry, never by font size or family, so a stray 16dp `Text` still fails.
 
 The detail groups streams by family → product with a numeric version order (`groupStreams`: minors ascending, then the major-only "N.x (other versions)" row), since the repository's text order puts "4" before "4.22". `FilterPill` gained an optional `leading` widget for the fix-status dots; it must stay no taller than the line box, or the pill outgrows `heightOf`. Widget tests inject a fake through `CveScreen(repository:)`, and `test/cve_test_support.dart` holds it.
