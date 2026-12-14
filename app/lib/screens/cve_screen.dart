@@ -12,11 +12,6 @@ import '../widgets/filter_pill.dart';
 import '../widgets/main_app_bar.dart';
 import '../widgets/offline_banner.dart';
 
-/// Width at which the controls switch from the bottom-sheet layout to the
-/// inline desktop one. Mirrors `_desktopBreakpoint` in home_screen.dart.
-/// Navigation is the same on both sides: a tap pushes the detail route.
-const double kCveDesktopBreakpoint = 900;
-
 /// The widest the pushed detail page's content is drawn, in dp. Advisory
 /// and description text stretched across a 1920 window runs far past a
 /// readable line length. Phones are far narrower, so mobile is unaffected.
