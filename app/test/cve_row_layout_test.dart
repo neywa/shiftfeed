@@ -12,7 +12,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shiftfeed/models/cve_fix_status.dart';
 import 'package:shiftfeed/models/cve_record.dart';
 import 'package:shiftfeed/repositories/cve_repository.dart';
+import 'package:shiftfeed/screens/cve_screen.dart';
 import 'package:shiftfeed/widgets/cve_record_row.dart';
+import 'package:shiftfeed/widgets/filter_pill.dart';
 
 import 'cve_test_support.dart';
 
@@ -338,6 +340,85 @@ void main() {
               'CVE title slot @ ${width.toInt()}, ${sort.name}, text scale '
               '$scale: ${slot.toStringAsFixed(1)}',
             );
+          });
+        }
+      }
+    }
+  });
+
+  // The whole screen in the desktop shell's centre column, up to text scale
+  // 2.0. The table must never overflow: above 1.3 the two-line rows take
+  // over, and so does the bottom sheet for the filters.
+  group('no overflow at any text scale', () {
+    final rows = [
+      // The widest of everything in one row.
+      record(
+        'CVE-2017-1000117',
+        severity: 'critical',
+        cvss: 10.0,
+        published: DateTime.utc(2026, 5, 30),
+        lastFix: DateTime.utc(2026, 5, 30),
+        title: _long,
+      ),
+      ..._desktopRows,
+    ];
+    for (final width in [760.0, kWideTableMinWidth]) {
+      for (final scale in [1.0, 1.3, 1.5, 1.75, 2.0]) {
+        for (final sort in [CveSort.published, CveSort.fixDate]) {
+          testWidgets('${width.toInt()}dp, ${sort.name}, text scale $scale', (
+            tester,
+          ) async {
+            await loadAppFonts();
+            // Tall, so every row is built.
+            setSurface(tester, 1280, heightDp: 2400);
+            await tester.pumpWidget(
+              host(
+                Center(
+                  child: SizedBox(
+                    width: width,
+                    child: CveScreen(
+                      repository: FakeCveRepository(pageFor: (_) => rows),
+                    ),
+                  ),
+                ),
+                textScale: scale,
+              ),
+            );
+            await tester.pumpAndSettle();
+            expect(tester.takeException(), isNull);
+
+            final wide = scale <= 1.3;
+            final filters = find.byKey(
+              ValueKey(wide ? 'cve-more-filters-toggle' : 'cve-filters-button'),
+            );
+            if (wide) {
+              await tester.tap(filters);
+              await tester.pumpAndSettle();
+              expect(tester.takeException(), isNull, reason: 'filters open');
+            }
+            if (sort == CveSort.fixDate) {
+              await tester.tap(find.widgetWithText(FilterPill, 'FIXED').first);
+              await tester.pumpAndSettle();
+            }
+            expect(tester.takeException(), isNull);
+            final built = tester.widgetList<CveRecordRow>(
+              find.byType(CveRecordRow),
+            );
+            expect(built, hasLength(rows.length));
+            for (final r in built) {
+              expect(r.wide, wide);
+              expect(r.sort, sort);
+            }
+            expect(
+              find.byType(CveTableHeader),
+              wide ? findsOneWidget : findsNothing,
+            );
+            if (!wide) {
+              await tester.tap(filters);
+              await tester.pumpAndSettle();
+              expect(find.byType(BottomSheet), findsOneWidget);
+              expect(tester.takeException(), isNull, reason: 'filters open');
+            }
           });
         }
       }

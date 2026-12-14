@@ -290,6 +290,39 @@ void main() {
     release('Something else released', tags: ['release']),
   ];
 
+  // Up to text scale 2.0 in the shell's centre column: the table to 1.3,
+  // two-line rows above, and never an overflow.
+  for (final width in [760.0, kWideTableMinWidth]) {
+    for (final scale in [1.0, 1.3, 1.5, 1.75, 2.0]) {
+      testWidgets('no overflow in a ${width.toInt()}dp column, text scale '
+          '$scale', (tester) async {
+        setSurface(tester, 1280, heightDp: 2400);
+        final repo = FakeReleasesRepository((_) async => varied);
+        await tester.pumpWidget(
+          host(
+            Center(
+              child: SizedBox(
+                width: width,
+                child: ReleasesScreen(repository: repo),
+              ),
+            ),
+            textScale: scale,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        final wide = scale <= 1.3;
+        final rows = tester.widgetList<ReleaseRow>(find.byType(ReleaseRow));
+        expect(rows, hasLength(varied.length));
+        expect(rows.every((r) => r.wide == wide), isTrue);
+        expect(
+          find.byType(ReleasesTableHeader),
+          wide ? findsOneWidget : findsNothing,
+        );
+      });
+    }
+  }
+
   // The shell's centre column: 760dp in a 1280 window, 720dp the narrowest
   // the table is used at.
   for (final width in [760.0, kWideTableMinWidth]) {

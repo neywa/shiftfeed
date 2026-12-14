@@ -20,16 +20,28 @@ const double kCveDesktopBreakpoint = 900;
 /// leaves the centre column 760.
 const double kWideTableMinWidth = 720;
 
+/// The largest text scale the tables are used at. Their fixed columns grow
+/// with the text and only the title gives way: under the Fixed sort at 1.3
+/// its slot is already down to 111.0dp at 760 own width and 71.0 at 720,
+/// and further up the CVE row overflows its card.
+const double kWideTableMaxTextScale = 1.3;
+
 /// Whether a widget [ownWidth] wide (from its LayoutBuilder) uses its
 /// desktop table layout. Shared by the CVE list, the CVE detail and the
 /// releases list.
 ///
-/// Both halves are needed. The window check keeps a phone in landscape
-/// (823dp, wider than [kWideTableMinWidth], but in the mobile shell) on the
-/// two-line rows.
-bool useWideTable(BuildContext context, double ownWidth) =>
-    MediaQuery.sizeOf(context).width >= kCveDesktopBreakpoint &&
-    ownWidth >= kWideTableMinWidth;
+/// All three conditions are needed. The window check keeps a phone in
+/// landscape (823dp, wider than [kWideTableMinWidth], but in the mobile
+/// shell) on the two-line rows. The text-scale check
+/// ([kWideTableMaxTextScale]) keeps the table from overflowing.
+bool useWideTable(BuildContext context, double ownWidth) {
+  // Read at 14, the row title's size: a TextScaler need not be linear. The
+  // epsilon absorbs rounding, so exactly 1.3 still counts as wide.
+  final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+  return MediaQuery.sizeOf(context).width >= kCveDesktopBreakpoint &&
+      ownWidth >= kWideTableMinWidth &&
+      textScale <= kWideTableMaxTextScale + 0.001;
+}
 
 /// `3 Dec 2026`. Formats the UTC calendar day, never a local conversion:
 /// `cve_records` dates are calendar dates (see `_parseCalendarDate` in

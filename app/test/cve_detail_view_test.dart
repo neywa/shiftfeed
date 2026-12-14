@@ -488,6 +488,50 @@ void main() {
   group('affected products layout', () {
     setUpAll(loadAppFonts);
 
+    // The desktop shell's centre column up to text scale 2.0: the table to
+    // 1.3, two-line rows above. _pumpLoaded fails on an overflow.
+    for (final width in [760.0, 720.0]) {
+      for (final scale in [1.0, 1.3, 1.5, 1.75, 2.0]) {
+        testWidgets('no overflow in a ${width.toInt()}dp column @ $scale', (
+          tester,
+        ) async {
+          await _pumpLoaded(
+            tester,
+            width: width,
+            window: 1280,
+            textScale: scale,
+          );
+          final wide = scale <= 1.3;
+          expect(
+            find.byKey(const ValueKey('cve-detail-header-version')),
+            wide ? findsWidgets : findsNothing,
+          );
+          expect(
+            find.byKey(const ValueKey('cve-detail-line1')),
+            wide ? findsNothing : findsWidgets,
+          );
+          // Expand every collapsed component list and scroll to the end, so
+          // nothing on the page stays unbuilt.
+          final toggles = find.byKey(
+            const ValueKey('cve-detail-components-toggle'),
+          );
+          for (var i = 0; i < toggles.evaluate().length; i++) {
+            await tester.ensureVisible(toggles.at(i));
+            await tester.pumpAndSettle();
+            await tester.tap(toggles.at(i));
+            await tester.pumpAndSettle();
+          }
+          await tester.fling(
+            find.byType(ListView),
+            const Offset(0, -20000),
+            8000,
+          );
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+        });
+      }
+    }
+
     for (final scale in [1.0, 1.3]) {
       testWidgets('desktop: header columns sit in every row @ $scale', (
         tester,
