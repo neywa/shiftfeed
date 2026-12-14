@@ -173,9 +173,7 @@ void main() {
   });
 
   group('the whole-product marker', () {
-    testWidgets('renders as "Entire product", muted italic, last', (
-      tester,
-    ) async {
+    testWidgets('renders as "Entire product", italic, last', (tester) async {
       await _pumpDetail(
         tester,
         streams: [
@@ -190,7 +188,9 @@ void main() {
       final entire = rich.children!.whereType<TextSpan>().last;
       expect(entire.text, 'Entire product');
       expect(entire.style!.fontStyle, FontStyle.italic);
-      expect(rich.style!.color, textMutedOf(tester.element(line)));
+      // Secondary, not muted: muted text fails 4.5:1 on the page, so the
+      // italic is now the marker's only distinction.
+      expect(rich.style!.color, textSecondaryOf(tester.element(line)));
     });
 
     testWidgets('alone, it is the whole list', (tester) async {
@@ -297,27 +297,28 @@ void main() {
           final texts = _paintedTexts(tester);
           expect(texts, isNotEmpty);
           var sixteen = 0;
+          final identifiers = _identifierTexts();
           for (final t in texts) {
-            for (final st in t.styles) {
+            for (final (text, st) in t.spans) {
               expect(
                 st.fontSize,
                 anyOf(11.0, 13.0, 16.0),
-                reason: '"${t.text}" is ${st.fontSize}',
+                reason: '"$text" is ${st.fontSize}',
               );
               expect(
                 st.fontWeight ?? FontWeight.w400,
                 anyOf(FontWeight.w400, FontWeight.w600),
-                reason: '"${t.text}" is ${st.fontWeight}',
+                reason: '"$text" is ${st.fontWeight}',
               );
               if (st.fontFamily == 'IBM Plex Mono') {
                 expect(
-                  t.text,
-                  anyOf(_stress.cveId, _stress.cvssVector),
-                  reason: 'mono is for identifiers only',
+                  identifiers,
+                  contains(text),
+                  reason: 'mono is for identifiers only: "$text"',
                 );
               }
             }
-            if (t.styles.any((st) => st.fontSize == 16)) {
+            if (t.spans.any((e) => e.$2.fontSize == 16)) {
               sixteen++;
               expect(t.text, _stress.title);
             }
@@ -465,6 +466,214 @@ void main() {
       });
     }
   });
+
+  group('affected products layout', () {
+    setUpAll(loadAppFonts);
+
+    for (final scale in [1.0, 1.3]) {
+      testWidgets('desktop: header columns sit in every row @ $scale', (
+        tester,
+      ) async {
+        await _pumpLoaded(tester, width: 1280, textScale: scale);
+        expect(find.byKey(const ValueKey('cve-detail-line1')), findsNothing);
+        const cols = ['version', 'status', 'fixedin', 'advisory'];
+        final headers = find.byKey(const ValueKey('cve-detail-header-version'));
+        expect(headers, findsNWidgets(2), reason: 'one header per family');
+        final rowCount = find
+            .byKey(const ValueKey('cve-detail-col-version'))
+            .evaluate()
+            .length;
+        expect(rowCount, _bigStreams.length);
+
+        // Family boundaries: the header's y splits the rows.
+        final header2Y = tester.getTopLeft(headers.at(1)).dy;
+        for (final c in cols) {
+          final h = find.byKey(ValueKey('cve-detail-header-$c'));
+          final r = find.byKey(ValueKey('cve-detail-col-$c'));
+          for (var i = 0; i < rowCount; i++) {
+            final row = tester.getRect(r.at(i));
+            final head = tester.getRect(h.at(row.top > header2Y ? 1 : 0));
+            expect(row.left, closeTo(head.left, 0.5), reason: '$c, row $i');
+          }
+        }
+
+        // Each family's widths (header 0 = OCP, 1 = other operators).
+        for (var f = 0; f < 2; f++) {
+          final w = {
+            for (final c in cols)
+              c: tester
+                  .getSize(find.byKey(ValueKey('cve-detail-header-$c')).at(f))
+                  .width,
+          };
+          // ignore: avoid_print
+          print(
+            'family $f @ $scale: VERSION ${w['version']!.toStringAsFixed(1)} '
+            'STATUS ${w['status']!.toStringAsFixed(1)} '
+            'FIXED IN ${w['fixedin']!.toStringAsFixed(1)} '
+            'ADVISORY ${w['advisory']!.toStringAsFixed(1)}',
+          );
+          expect(w['fixedin'], closeTo(w['advisory']!, 0.5));
+        }
+
+        // Components start at the STATUS column's left edge, in every row.
+        final comps = find.byKey(const ValueKey('cve-detail-components'));
+        expect(comps, findsNWidgets(_bigStreams.length));
+        final statusHeads = find.byKey(
+          const ValueKey('cve-detail-header-status'),
+        );
+        for (var i = 0; i < _bigStreams.length; i++) {
+          final c = tester.getRect(comps.at(i));
+          final head = statusHeads.at(c.top > header2Y ? 1 : 0);
+          expect(c.left, closeTo(tester.getTopLeft(head).dx, 0.5));
+        }
+
+        // Every cell centres on the first line: the 32dp advisory targets
+        // and the version text share a centre.
+        final adv = find.byKey(
+          const ValueKey('cve-detail-advisory-RHSA-2026:1001'),
+        );
+        final row0Version = find
+            .descendant(
+              of: find.byKey(const ValueKey('cve-detail-col-version')).first,
+              matching: find.text('4.14'),
+            )
+            .last; // the visible label; the first is its reserve copy
+        expect(
+          tester.getCenter(row0Version).dy,
+          closeTo(tester.getCenter(adv).dy, 0.5),
+        );
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('mobile: version and status share line 1 @ $scale', (
+        tester,
+      ) async {
+        await _pumpLoaded(tester, width: 384, textScale: scale);
+        expect(
+          find.byKey(const ValueKey('cve-detail-header-version')),
+          findsNothing,
+        );
+        final lines1 = find.byKey(const ValueKey('cve-detail-line1'));
+        expect(lines1, findsNWidgets(_bigStreams.length));
+        for (var i = 0; i < _bigStreams.length; i++) {
+          final line = lines1.at(i);
+          final row = tester.widget<Row>(line);
+          final version = find.descendant(
+            of: line,
+            matching: find.byWidget((row.children.first as Flexible).child),
+          );
+          final status = find.descendant(
+            of: line,
+            matching: find.byWidget(row.children.last),
+          );
+          expect(
+            tester.getCenter(version).dy,
+            closeTo(tester.getCenter(status).dy, 0.5),
+            reason: 'row $i',
+          );
+        }
+        // Line 2 (fixed in · advisories) sits below line 1.
+        final lines2 = find.byKey(const ValueKey('cve-detail-line2'));
+        expect(
+          lines2,
+          findsNWidgets(
+            _bigStreams
+                .where((s) => s.fixedIn.isNotEmpty || s.advisories.isNotEmpty)
+                .length,
+          ),
+        );
+        for (final l2 in lines2.evaluate()) {
+          final l1 = find.descendant(
+            of: find.ancestor(
+              of: find.byWidget(l2.widget),
+              matching: find.byType(CveStreamRow),
+            ),
+            matching: find.byKey(const ValueKey('cve-detail-line1')),
+          );
+          expect(
+            tester.getRect(find.byWidget(l2.widget)).top,
+            greaterThanOrEqualTo(tester.getRect(l1).bottom),
+          );
+        }
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    for (final width in [384.0, 1280.0]) {
+      testWidgets('status semantics read once (${width.toInt()}dp)', (
+        tester,
+      ) async {
+        final handle = tester.ensureSemantics();
+        await _pumpLoaded(tester, width: width);
+        final fixed = _bigStreams
+            .where((s) => s.status == CveStreamState.fixed)
+            .length;
+        expect(find.bySemanticsLabel('Status: Fixed'), findsNWidgets(fixed));
+        expect(
+          find.bySemanticsLabel('Status: Affected'),
+          findsNWidgets(
+            _bigStreams
+                .where((s) => s.status == CveStreamState.affected)
+                .length,
+          ),
+        );
+        // The visible label is not a second node.
+        expect(find.bySemanticsLabel(RegExp(r'^Fixed$')), findsNothing);
+        handle.dispose();
+      });
+
+      testWidgets('advisory targets are >= 32dp (${width.toInt()}dp)', (
+        tester,
+      ) async {
+        await _pumpLoaded(tester, width: width, textScale: 1.3);
+        final targets = find.byWidgetPredicate(
+          (w) =>
+              w.key is ValueKey<String> &&
+              (w.key! as ValueKey<String>).value.startsWith(
+                'cve-detail-advisory-',
+              ),
+        );
+        expect(targets, findsNWidgets(5));
+        for (final t in targets.evaluate()) {
+          expect(
+            tester.getSize(find.byWidget(t.widget)).height,
+            greaterThanOrEqualTo(32),
+          );
+        }
+      });
+
+      for (final (name, theme) in [
+        ('dark', appTheme()),
+        ('light', lightTheme()),
+      ]) {
+        testWidgets('no text is muted ($name, ${width.toInt()}dp)', (
+          tester,
+        ) async {
+          await _pumpLoaded(tester, width: width, theme: theme);
+          // Expand the components so their text is painted too.
+          await tester.tap(find.text('8 components + entire product'));
+          await tester.pumpAndSettle();
+          final muted = textMutedOf(tester.element(find.byType(CveDetailView)));
+          final texts = _paintedTexts(tester);
+          expect(texts.length, greaterThan(40));
+          for (final t in texts) {
+            for (final (text, st) in t.spans) {
+              expect(st.color, isNot(muted), reason: '"$text" is muted');
+            }
+          }
+        });
+      }
+    }
+
+    testWidgets('the whole-product marker on the big fixture', (tester) async {
+      await _pumpLoaded(tester, width: 1280, textScale: 1.3);
+      await tester.tap(find.text('8 components + entire product'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining(kWholeProductComponent), findsNothing);
+      expect(find.textContaining('Entire product'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  });
 }
 
 CveDetail _detail({
@@ -529,12 +738,13 @@ Future<void> _pumpLoaded(
   double textScale = 1.0,
   ThemeData? theme,
   CveRecord? record,
+  List<CveStreamStatus>? streams,
 }) async {
   setSurface(tester, width, heightDp: 3000);
   final repo = FakeCveRepository(
     detail: CveDetail(
       record: record ?? _stress,
-      streams: _ocpStreams,
+      streams: streams ?? _bigStreams,
       advisories: const {},
     ),
   );
@@ -555,34 +765,40 @@ Future<void> _pumpLoaded(
   expect(tester.takeException(), isNull);
 }
 
-/// One painted text: its plain text and the resolved style of every span.
+/// One painted paragraph: its plain text and each non-empty span's text
+/// with its resolved style.
 class _PaintedText {
   final String text;
-  final List<TextStyle> styles;
-  _PaintedText(this.text, this.styles);
+  final List<(String, TextStyle)> spans;
+  _PaintedText(this.text, this.spans);
 }
 
-/// Every visible paragraph (RenderParagraph, and RenderEditable for
-/// SelectableText) under the header, facts, description and links.
-/// Invisible reserve copies (Visibility(visible: false)) are skipped, and
-/// so are icon glyphs, which are not text.
+/// Every visible paragraph on the loaded page: RenderParagraph, and
+/// RenderEditable for SelectableText.
+///
+/// Skipped, by widget ancestry and nothing else:
+/// - invisible reserve copies, under `Visibility(visible: false)`;
+/// - icon glyphs: an [Icon] paints its glyph as a RichText, so the walk
+///   stops at any `Icon` widget and never reaches it. Font size and family
+///   play no part, so a stray 16dp Text anywhere still fails the scale.
 List<_PaintedText> _paintedTexts(WidgetTester tester) {
   final seen = <RenderObject>{};
   final out = <_PaintedText>[];
   void visit(Element e) {
     final w = e.widget;
     if (w is Visibility && !w.visible) return;
+    if (w is Icon) return;
     final ro = e.renderObject;
     if (ro != null && seen.add(ro)) {
       InlineSpan? span;
       if (ro is RenderParagraph) span = ro.text;
       if (ro is RenderEditable) span = ro.text;
       if (span != null) {
-        final styles = <TextStyle>[];
+        final spans = <(String, TextStyle)>[];
         void walk(InlineSpan s, TextStyle inherited) {
           final st = s.style == null ? inherited : inherited.merge(s.style);
           if (s is TextSpan) {
-            if (s.text != null && s.text!.isNotEmpty) styles.add(st);
+            if (s.text != null && s.text!.isNotEmpty) spans.add((s.text!, st));
             for (final c in s.children ?? const <InlineSpan>[]) {
               walk(c, st);
             }
@@ -590,20 +806,90 @@ List<_PaintedText> _paintedTexts(WidgetTester tester) {
         }
 
         walk(span, const TextStyle());
-        final isIcon = styles.every((st) => st.fontFamily == 'MaterialIcons');
-        if (!isIcon) out.add(_PaintedText(span.toPlainText(), styles));
+        out.add(_PaintedText(span.toPlainText(), spans));
       }
     }
     e.visitChildren(visit);
   }
 
-  for (final k in [
-    'cve-detail-header',
-    'cve-detail-facts',
-    'cve-detail-description',
-    'cve-detail-links',
-  ]) {
-    visit(tester.element(find.byKey(ValueKey(k))));
+  visit(tester.element(find.byType(CveDetailView)));
+  return out;
+}
+
+/// Every string the page may set in mono: the id, the CVSS vector, version
+/// labels, fixed-in versions, advisory ids and component lists.
+Set<String> _identifierTexts() {
+  final out = <String>{_stress.cveId, _stress.cvssVector!, ', '};
+  for (final g in groupStreams(_bigStreams)) {
+    for (final p in g.products) {
+      for (final s in p.streams) {
+        out.add(streamDisplayLabel(s, p.streams));
+        out.add(s.fixedIn.join(', '));
+        for (var i = 0; i < s.fixedIn.length; i++) {
+          out.add(s.fixedIn[i]);
+          out.add('${s.fixedIn[i]},');
+        }
+        for (final id in s.advisories) {
+          out.add(advisoryText(id, null));
+        }
+        out.add(namedComponents(s.components).join(', '));
+        out.add(kEntireProductLabel);
+      }
+    }
   }
   return out;
 }
+
+/// Two families, 13 streams: short and long version labels (an unversioned
+/// product shows its name), a stream with 3 advisories and two fixed-in
+/// versions, a stream with 8 components plus the whole-product marker, and
+/// every status.
+final List<CveStreamStatus> _bigStreams = [
+  _s(
+    '4.14',
+    status: CveStreamState.fixed,
+    fixedIn: ['4.14.40'],
+    advisories: ['RHSA-2026:1001'],
+  ),
+  _s('4.15'),
+  _s(
+    '4.16',
+    status: CveStreamState.fixed,
+    fixedIn: ['4.16.30', '4.16.31'],
+    advisories: ['RHSA-2026:2001', 'RHSA-2026:2002', 'RHBA-2026:20003'],
+  ),
+  _s('4.17', status: CveStreamState.investigating),
+  _s('4.18', status: CveStreamState.willNotFix),
+  _s(
+    '4.19',
+    components: [
+      kWholeProductComponent,
+      'openshift4/ose-kube-apiserver-rhel9',
+      'openshift4/ose-etcd-rhel9',
+      'openshift4/ose-cli-rhel9',
+      'openshift4/ose-console-rhel9',
+      'openshift4/ose-installer-rhel9',
+      'openshift4/ose-hyperkube-rhel9',
+      'openshift4/ose-oauth-server-rhel9',
+      'openshift4/ose-haproxy-router-rhel9',
+    ],
+  ),
+  _s('4.20'),
+  _s('4.21'),
+  _s('4.22', status: CveStreamState.fixed, fixedIn: ['4.22.3']),
+  _s('4', majorOnly: true),
+  _s('5', majorOnly: true),
+  _s(
+    '',
+    family: 'Other Red Hat operators',
+    product: 'workload_availability_mdr',
+    status: CveStreamState.fixed,
+    advisories: ['RHSA-2026:3001'],
+  ),
+  _s(
+    '1.35',
+    family: 'Other Red Hat operators',
+    product: 'serverless',
+    fixedIn: ['1.35.1'],
+  ),
+];

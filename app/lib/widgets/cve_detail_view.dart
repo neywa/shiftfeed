@@ -1,12 +1,14 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../models/cve_fix_status.dart';
 import '../models/cve_record.dart';
 import '../repositories/article_repository.dart' show RepoException;
 import '../repositories/cve_repository.dart';
+import '../screens/cve_screen.dart' show kCveDesktopBreakpoint;
 import '../theme/app_theme.dart';
 import 'cve_filter_panel.dart' show CveRowAnchor;
 import 'cve_record_row.dart';
@@ -215,8 +217,12 @@ class _CveDetailViewState extends State<CveDetailView> {
       );
     }
     return LayoutBuilder(
-      builder: (context, constraints) =>
-          _buildLoaded(context, d, _hPadFor(constraints.maxWidth)),
+      builder: (context, constraints) => _buildLoaded(
+        context,
+        d,
+        _hPadFor(constraints.maxWidth),
+        wide: constraints.maxWidth >= kCveDesktopBreakpoint,
+      ),
     );
   }
 
@@ -226,7 +232,14 @@ class _CveDetailViewState extends State<CveDetailView> {
     return math.max(16.0, (width - cap) / 2);
   }
 
-  Widget _buildLoaded(BuildContext context, CveDetail d, double hPad) {
+  /// [wide]: the view itself is at least [kCveDesktopBreakpoint] wide, so
+  /// AFFECTED PRODUCTS is a table; below it, two-line rows.
+  Widget _buildLoaded(
+    BuildContext context,
+    CveDetail d,
+    double hPad, {
+    required bool wide,
+  }) {
     final description = d.record.description?.trim();
     return ListView(
       padding: EdgeInsets.fromLTRB(hPad, 16, hPad, 32),
@@ -243,15 +256,15 @@ class _CveDetailViewState extends State<CveDetailView> {
         ],
         const SizedBox(height: 24),
         _sectionLabel(context, 'AFFECTED PRODUCTS'),
-        const SizedBox(height: 8),
-        if (d.streams.isEmpty)
+        if (d.streams.isEmpty) ...[
+          const SizedBox(height: 8),
           Text(
             'No product status recorded.',
-            style: AppTextStyles.caption.copyWith(color: textMutedOf(context)),
-          )
-        else
+            style: _reading(textSecondaryOf(context)),
+          ),
+        ] else
           for (final family in groupStreams(d.streams))
-            _FamilySection(group: family, advisories: d.advisories),
+            _FamilySection(group: family, advisories: d.advisories, wide: wide),
         Column(
           key: const ValueKey('cve-detail-links'),
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -604,55 +617,328 @@ class _ExpandableTextState extends State<_ExpandableText> {
   }
 }
 
+/// One family, flat: 16dp, the family name, 8dp, a divider, then (wide)
+/// the column header and the rows. A product sub-heading shows above a
+/// product's rows when the family has several products, or when the one
+/// product is named differently from the family and has versions.
 class _FamilySection extends StatelessWidget {
   final CveFamilyGroup group;
   final Map<String, RhAdvisory> advisories;
-  const _FamilySection({required this.group, required this.advisories});
+  final bool wide;
+  const _FamilySection({
+    required this.group,
+    required this.advisories,
+    required this.wide,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final primary = textPrimaryOf(context);
     final showProduct = group.products.length > 1;
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      decoration: BoxDecoration(
-        color: surfaceOf(context),
-        border: Border.all(color: borderOf(context), width: 0.5),
-        borderRadius: BorderRadius.circular(6),
+    // Every version label in the family: the VERSION column reserves them
+    // all, so every row and the header share one column width.
+    final versions = [
+      for (final p in group.products)
+        for (final s in p.streams) streamDisplayLabel(s, p.streams),
+    ];
+    final lastStream = group.products.last.streams.last;
+    final heading = TextStyle(
+      fontFamily: kFontSans,
+      fontSize: 13,
+      fontWeight: FontWeight.w600,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 16),
+        Text(
+          group.family,
+          style: heading.copyWith(color: textPrimaryOf(context)),
+        ),
+        const SizedBox(height: 8),
+        Container(height: 1, color: borderOf(context)),
+        if (wide)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: _StreamTableLine.header(versionReserve: versions),
+          ),
+        for (final p in group.products) ...[
+          if (showProduct ||
+              (p.streams.first.productLabel != group.family &&
+                  p.streams.any((s) => s.stream.isNotEmpty)))
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                p.streams.first.productLabel,
+                style: heading.copyWith(color: textSecondaryOf(context)),
+              ),
+            ),
+          for (final s in p.streams)
+            CveStreamRow(
+              stream: s,
+              siblings: p.streams,
+              advisories: advisories,
+              wide: wide,
+              versionReserve: versions,
+              last: identical(s, lastStream),
+            ),
+        ],
+      ],
+    );
+  }
+}
+
+/// The desktop table's one layout, shared by the header and the rows (the
+/// way `_CveTableLine` serves the CVE list), so the header words sit in the
+/// row columns by construction:
+///
+/// VERSION | 24 | STATUS | 24 | FIXED IN | 24 | ADVISORY
+///
+/// VERSION and STATUS are [CveFixedColumn]s, as wide as their widest
+/// reserve (the header word, every version label in the family, every
+/// status cell). FIXED IN and ADVISORY share what is left, flex 1 each,
+/// and wrap. Cells align on their first line: every first-line widget is
+/// a [CveRowAnchor] and the row aligns on baselines.
+class _StreamTableLine extends StatelessWidget {
+  final List<String> versionReserve;
+  final Widget? version;
+  final Widget? status;
+  final Widget? fixedIn;
+  final Widget? advisory;
+
+  /// Span mode: an empty VERSION column, then [span] across the rest, so
+  /// it starts at the STATUS column's left edge.
+  final Widget? span;
+
+  /// 'cve-detail-col' (rows) or 'cve-detail-header' (the header).
+  final String keyPrefix;
+
+  static const double gap = 24;
+
+  /// The VERSION column is as wide as its widest reserve, but never wider
+  /// than this fraction of the line. An unversioned stream shows its
+  /// product name, up to 70 characters (~550dp in mono 13), which would
+  /// otherwise squeeze FIXED IN and ADVISORY to nothing or overflow. Every
+  /// line of a family gets the same width, so the cap keeps the columns
+  /// aligned; a longer label wraps inside the column.
+  static const double versionMaxFraction = 0.3;
+
+  const _StreamTableLine({
+    required this.versionReserve,
+    required this.version,
+    required this.status,
+    required this.fixedIn,
+    required this.advisory,
+  }) : span = null,
+       keyPrefix = 'cve-detail-col';
+
+  const _StreamTableLine.span({
+    required this.versionReserve,
+    required Widget child,
+  }) : span = child,
+       version = null,
+       status = null,
+       fixedIn = null,
+       advisory = null,
+       keyPrefix = 'cve-detail-span';
+
+  const _StreamTableLine.header({required this.versionReserve})
+    : span = null,
+      version = const CveRowAnchor(child: _HeaderWord('VERSION')),
+      status = const CveRowAnchor(child: _HeaderWord('STATUS')),
+      fixedIn = const CveRowAnchor(child: _HeaderWord('FIXED IN')),
+      advisory = const CveRowAnchor(child: _HeaderWord('ADVISORY')),
+      keyPrefix = 'cve-detail-header';
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) =>
+          _line(context, constraints.maxWidth * versionMaxFraction),
+    );
+  }
+
+  Widget _line(BuildContext context, double versionCap) {
+    final label = cveDetailLabelStyle(context);
+    final mono = _mono(textPrimaryOf(context));
+    // The reserves hide their baselines, so each fixed column's baseline
+    // is its visible cell's anchor alone.
+    final versionCol = ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: versionCap),
+      child: CveFixedColumn(
+        key: ValueKey('$keyPrefix-version'),
+        alignment: AlignmentDirectional.topStart,
+        reserve: [
+          _NoBaseline(child: Text('VERSION', style: label, softWrap: false)),
+          for (final v in versionReserve)
+            _NoBaseline(child: Text(v, style: mono, softWrap: false)),
+        ],
+        child: version,
       ),
-      padding: const EdgeInsets.all(12),
-      child: Column(
+    );
+    final sp = span;
+    if (sp != null) {
+      return Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          versionCol,
+          const SizedBox(width: gap),
+          Expanded(
+            child: KeyedSubtree(key: ValueKey('$keyPrefix-rest'), child: sp),
+          ),
+        ],
+      );
+    }
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.baseline,
+      textBaseline: TextBaseline.alphabetic,
+      children: [
+        versionCol,
+        const SizedBox(width: gap),
+        CveFixedColumn(
+          key: ValueKey('$keyPrefix-status'),
+          alignment: AlignmentDirectional.topStart,
+          reserve: [
+            _NoBaseline(child: Text('STATUS', style: label, softWrap: false)),
+            for (final st in CveStreamState.values)
+              _NoBaseline(child: _StatusCell(st)),
+          ],
+          child: status,
+        ),
+        const SizedBox(width: gap),
+        Expanded(
+          child: SizedBox(
+            key: ValueKey('$keyPrefix-fixedin'),
+            child: fixedIn ?? const SizedBox.shrink(),
+          ),
+        ),
+        const SizedBox(width: gap),
+        Expanded(
+          child: SizedBox(
+            key: ValueKey('$keyPrefix-advisory'),
+            child: advisory ?? const SizedBox.shrink(),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Reports no baseline, so a reserve copy in a [CveFixedColumn] never
+/// decides where the column sits in a baseline-aligned row.
+class _NoBaseline extends SingleChildRenderObjectWidget {
+  const _NoBaseline({super.child});
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderNoBaseline();
+}
+
+class _RenderNoBaseline extends RenderProxyBox {
+  @override
+  double? computeDistanceToActualBaseline(TextBaseline baseline) => null;
+
+  @override
+  double? computeDryBaseline(BoxConstraints constraints, TextBaseline b) =>
+      null;
+}
+
+/// Like [CveRowAnchor], but for a [Text] that may wrap: reports the centre
+/// of the text's first line as its baseline (from the paragraph's own
+/// caret metrics), so a wrapped version label still centres the row's
+/// other cells on its first line. Falls back to the box's centre.
+class _FirstLineAnchor extends SingleChildRenderObjectWidget {
+  const _FirstLineAnchor({super.child});
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderFirstLineAnchor();
+}
+
+class _RenderFirstLineAnchor extends RenderProxyBox {
+  @override
+  double? computeDistanceToActualBaseline(TextBaseline baseline) {
+    if (!hasSize) return null;
+    final c = child;
+    if (c is RenderParagraph) {
+      const start = TextPosition(offset: 0);
+      final top = c.getOffsetForCaret(start, Rect.zero).dy;
+      final height = c.getFullHeightForCaret(start);
+      return top + height / 2;
+    }
+    return size.height / 2;
+  }
+
+  @override
+  double? computeDryBaseline(BoxConstraints constraints, TextBaseline b) {
+    final c = child;
+    if (c == null) return null;
+    return c.getDryLayout(constraints).height / 2;
+  }
+}
+
+class _HeaderWord extends StatelessWidget {
+  final String text;
+  const _HeaderWord(this.text);
+
+  @override
+  Widget build(BuildContext context) =>
+      Text(text, style: cveDetailLabelStyle(context), softWrap: false);
+}
+
+/// A stream's status: a [CveDot] in the state's colour, 6dp, then the
+/// label in the theme's primary text colour (the colour is a 3:1 mark,
+/// never text). One semantics node, "Status: Fixed"; the dot and the
+/// visible label are excluded so it is read once.
+class _StatusCell extends StatelessWidget {
+  final CveStreamState state;
+  const _StatusCell(this.state);
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      container: true,
+      label: 'Status: ${state.label}',
+      excludeSemantics: true,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          CveDot(state.colorOf(context), size: 8),
+          const SizedBox(width: 6),
           Text(
-            group.family,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w700,
-              color: primary,
+            state.label,
+            style: _reading(textPrimaryOf(context)),
+            softWrap: false,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One advisory id, its own tap target (at least 32dp tall), opening the
+/// errata page. Mono 13 in [linkOf], no underline.
+class _AdvisoryLink extends StatelessWidget {
+  final String id;
+  final RhAdvisory? advisory;
+  const _AdvisoryLink(this.id, this.advisory);
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      key: ValueKey('cve-detail-advisory-$id'),
+      onTap: () => _open(advisoryUrl(id)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 32),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            widthFactor: 1,
+            child: Text(
+              advisoryText(id, advisory),
+              style: _mono(linkOf(context)),
             ),
           ),
-          for (final p in group.products) ...[
-            if (showProduct ||
-                (p.streams.first.productLabel != group.family &&
-                    p.streams.any((s) => s.stream.isNotEmpty))) ...[
-              const SizedBox(height: 8),
-              Text(
-                p.streams.first.productLabel,
-                style: AppTextStyles.caption.copyWith(
-                  color: textSecondaryOf(context),
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-            for (final s in p.streams)
-              CveStreamLine(
-                stream: s,
-                siblings: p.streams,
-                advisories: advisories,
-              ),
-          ],
-        ],
+        ),
       ),
     );
   }
@@ -661,177 +947,223 @@ class _FamilySection extends StatelessWidget {
 /// How [kWholeProductComponent] reads in a stream's component list.
 const String kEntireProductLabel = 'Entire product';
 
-/// One stream: version label, status chip, fixed versions, advisories and
-/// components.
-class CveStreamLine extends StatefulWidget {
+/// One stream of the AFFECTED PRODUCTS section.
+///
+/// **[wide]:** one table line (version | status | fixed in | advisory)
+/// through [_StreamTableLine], components below it from the STATUS column.
+///
+/// **Narrow:** line 1 is the version, 12dp, then the status; line 2, only
+/// when there is content, is "Fixed in" plus the versions, " · ", then the
+/// advisory links, and it wraps. Components follow at the row's left edge.
+///
+/// Either way: 8dp above and below, and a 0.5dp hairline under the row
+/// unless it is the family's [last].
+class CveStreamRow extends StatefulWidget {
   final CveStreamStatus stream;
   final List<CveStreamStatus> siblings;
   final Map<String, RhAdvisory> advisories;
+  final bool wide;
+
+  /// Every version label in the family, for the VERSION column (wide only).
+  final List<String> versionReserve;
+  final bool last;
 
   /// Above this many components the list collapses behind a toggle.
   static const int componentCollapseThreshold = 5;
 
-  const CveStreamLine({
+  const CveStreamRow({
     super.key,
     required this.stream,
     required this.siblings,
     required this.advisories,
+    this.wide = false,
+    this.versionReserve = const [],
+    this.last = false,
   });
 
   @override
-  State<CveStreamLine> createState() => _CveStreamLineState();
+  State<CveStreamRow> createState() => _CveStreamRowState();
 }
 
-class _CveStreamLineState extends State<CveStreamLine> {
+class _CveStreamRowState extends State<CveStreamRow> {
   bool _showComponents = false;
 
   @override
   Widget build(BuildContext context) {
     final s = widget.stream;
     final primary = textPrimaryOf(context);
-    final muted = textMutedOf(context);
-    final caption = AppTextStyles.caption.copyWith(
-      color: textSecondaryOf(context),
+    final secondary = textSecondaryOf(context);
+    final version = Text(
+      streamDisplayLabel(s, widget.siblings),
+      style: _mono(primary),
     );
-    // kWholeProductComponent is the scraper's "whole product" marker, never
-    // shown raw: it renders as "Entire product", muted italic, last.
-    final named = namedComponents(s.components);
-    final wholeProduct = s.components.contains(kWholeProductComponent);
-    final entryCount = named.length + (wholeProduct ? 1 : 0);
-    final collapse = entryCount > CveStreamLine.componentCollapseThreshold;
-    final componentStyle = AppTextStyles.technicalLabel.copyWith(
-      color: muted,
-      fontSize: 11,
-      fontWeight: FontWeight.w400,
-    );
+    final links = [
+      for (final id in s.advisories) _AdvisoryLink(id, widget.advisories[id]),
+    ];
+    final components = _components(context);
 
-    return Padding(
-      padding: const EdgeInsets.only(top: 10),
-      child: Column(
+    final Widget body;
+    if (widget.wide) {
+      body = Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            crossAxisAlignment: WrapCrossAlignment.center,
+          _StreamTableLine(
+            versionReserve: widget.versionReserve,
+            version: _FirstLineAnchor(child: version),
+            status: CveRowAnchor(child: _StatusCell(s.status)),
+            fixedIn: s.fixedIn.isEmpty
+                ? null
+                : Wrap(
+                    spacing: 8,
+                    children: [
+                      for (var i = 0; i < s.fixedIn.length; i++)
+                        CveRowAnchor(
+                          child: Text(
+                            i < s.fixedIn.length - 1
+                                ? '${s.fixedIn[i]},'
+                                : s.fixedIn[i],
+                            style: _mono(primary),
+                          ),
+                        ),
+                    ],
+                  ),
+            advisory: links.isEmpty
+                ? null
+                : Wrap(
+                    spacing: 12,
+                    children: [for (final l in links) CveRowAnchor(child: l)],
+                  ),
+          ),
+          if (components != null) ...[
+            const SizedBox(height: 4),
+            _StreamTableLine.span(
+              versionReserve: widget.versionReserve,
+              child: components,
+            ),
+          ],
+        ],
+      );
+    } else {
+      final hasLine2 = s.fixedIn.isNotEmpty || links.isNotEmpty;
+      body = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            key: const ValueKey('cve-detail-line1'),
             children: [
-              Text(
-                streamDisplayLabel(s, widget.siblings),
-                style: AppTextStyles.technicalLabel.copyWith(color: primary),
-              ),
-              _StatusChip(s.status),
-              if (s.fixedIn.isNotEmpty)
-                Text('Fixed in ${s.fixedIn.join(', ')}', style: caption),
+              Flexible(child: version),
+              const SizedBox(width: 12),
+              _StatusCell(s.status),
             ],
           ),
-          if (s.advisories.isNotEmpty)
+          if (hasLine2) ...[
+            const SizedBox(height: 4),
             Wrap(
-              spacing: 12,
+              key: const ValueKey('cve-detail-line2'),
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                for (final id in s.advisories)
-                  InkWell(
-                    onTap: () => _open(advisoryUrl(id)),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: Text(
-                        advisoryText(id, widget.advisories[id]),
-                        style: AppTextStyles.technicalLabel.copyWith(
-                          color: linkOf(context),
-                          fontSize: 11,
-                          decoration: TextDecoration.underline,
-                          decorationColor: linkOf(context),
+                if (s.fixedIn.isNotEmpty)
+                  Text.rich(
+                    TextSpan(
+                      style: _reading(secondary),
+                      children: [
+                        const TextSpan(text: 'Fixed in '),
+                        TextSpan(
+                          text: s.fixedIn.join(', '),
+                          style: _mono(primary),
                         ),
-                      ),
+                      ],
                     ),
+                  ),
+                if (s.fixedIn.isNotEmpty && links.isNotEmpty)
+                  Text(' · ', style: _reading(secondary)),
+                for (var i = 0; i < links.length; i++)
+                  Padding(
+                    padding: EdgeInsetsDirectional.only(
+                      end: i < links.length - 1 ? 12 : 0,
+                    ),
+                    child: links[i],
                   ),
               ],
             ),
-          if (entryCount > 0) ...[
-            if (collapse)
-              InkWell(
-                onTap: () => setState(() => _showComponents = !_showComponents),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      // Flexible: the "+ entire product" label is long
-                      // enough to overflow a narrow pane unconstrained.
-                      Flexible(
-                        child: Text(
-                          wholeProduct
-                              ? '${named.length} components + entire product'
-                              : '${named.length} components',
-                          style: caption,
-                        ),
-                      ),
-                      Icon(
-                        _showComponents ? Icons.expand_less : Icons.expand_more,
-                        size: 16,
-                        color: muted,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            if (!collapse || _showComponents)
-              Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: Text.rich(
-                  TextSpan(
-                    style: componentStyle,
-                    children: [
-                      TextSpan(text: named.join(', ')),
-                      if (wholeProduct) ...[
-                        if (named.isNotEmpty) const TextSpan(text: ', '),
-                        TextSpan(
-                          text: kEntireProductLabel,
-                          style: const TextStyle(fontStyle: FontStyle.italic),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
           ],
+          if (components != null) ...[const SizedBox(height: 4), components],
         ],
-      ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      decoration: widget.last
+          ? null
+          : BoxDecoration(
+              border: Border(
+                bottom: BorderSide(color: borderOf(context), width: 0.5),
+              ),
+            ),
+      child: body,
     );
   }
-}
 
-/// A non-interactive status chip: a tinted fill, a dot, and the label in
-/// the theme's primary text colour (never the status colour, which is
-/// tuned as a 3:1 mark and not as text).
-class _StatusChip extends StatelessWidget {
-  final CveStreamState state;
-  const _StatusChip(this.state);
-
-  @override
-  Widget build(BuildContext context) {
-    final color = state.colorOf(context);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        border: Border.all(color: color, width: 0.5),
-        borderRadius: BorderRadius.circular(3),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          CveDot(color, size: 6),
-          const SizedBox(width: 4),
-          Text(
-            state.label,
-            style: TextStyle(
-              fontSize: 10,
-              fontWeight: FontWeight.w600,
-              color: textPrimaryOf(context),
+  /// The components under the row, or null when there are none.
+  /// [kWholeProductComponent] is the scraper's "whole product" marker,
+  /// never shown raw: it renders as "Entire product", italic, last.
+  Widget? _components(BuildContext context) {
+    final s = widget.stream;
+    final secondary = textSecondaryOf(context);
+    final named = namedComponents(s.components);
+    final wholeProduct = s.components.contains(kWholeProductComponent);
+    final entryCount = named.length + (wholeProduct ? 1 : 0);
+    if (entryCount == 0) return null;
+    final collapse = entryCount > CveStreamRow.componentCollapseThreshold;
+    return Column(
+      key: const ValueKey('cve-detail-components'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (collapse)
+          InkWell(
+            onTap: () => setState(() => _showComponents = !_showComponents),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // Flexible: the "+ entire product" label is long
+                  // enough to overflow a narrow pane unconstrained.
+                  Flexible(
+                    child: Text(
+                      wholeProduct
+                          ? '${named.length} components + entire product'
+                          : '${named.length} components',
+                      style: _reading(secondary),
+                    ),
+                  ),
+                  Icon(
+                    _showComponents ? Icons.expand_less : Icons.expand_more,
+                    size: 16,
+                    color: secondary,
+                  ),
+                ],
+              ),
             ),
           ),
-        ],
-      ),
+        if (!collapse || _showComponents)
+          Text.rich(
+            TextSpan(
+              style: _mono(secondary),
+              children: [
+                TextSpan(text: named.join(', ')),
+                if (wholeProduct) ...[
+                  if (named.isNotEmpty) const TextSpan(text: ', '),
+                  const TextSpan(
+                    text: kEntireProductLabel,
+                    style: TextStyle(fontStyle: FontStyle.italic),
+                  ),
+                ],
+              ],
+            ),
+          ),
+      ],
     );
   }
 }

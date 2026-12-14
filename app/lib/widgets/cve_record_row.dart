@@ -361,13 +361,13 @@ Widget _reserve(Widget child) => Visibility(
 /// is stretched over the whole column (a badge with its label centred);
 /// otherwise it is placed by [alignment]. A null [child] still reserves the
 /// width, so an empty cell never shifts the columns after it.
-class _FixedColumn extends StatelessWidget {
+class CveFixedColumn extends StatelessWidget {
   final List<Widget> reserve;
   final Widget? child;
   final AlignmentGeometry alignment;
   final bool fill;
 
-  const _FixedColumn({
+  const CveFixedColumn({
     super.key,
     required this.reserve,
     required this.child,
@@ -404,7 +404,7 @@ class _FixedColumn extends StatelessWidget {
 ///
 /// Fixed widths come from layout, never from a measurement in build: each
 /// column stacks invisible copies of its widest content behind the visible
-/// one ([_FixedColumn]). The severity and CVSS badges use them on both
+/// one ([CveFixedColumn]). The severity and CVSS badges use them on both
 /// layouts, so every severity badge is the widest bucket label's width and
 /// every CVSS badge is `CVSS 10.0`'s. Because the copies are real Text,
 /// `find.text` also finds them: tests look up the row's parts by their
@@ -560,7 +560,7 @@ class CveRecordRow extends StatelessWidget {
                     dateStyle: dateStyle,
                     severityColumn: severityBadge == null
                         ? null
-                        : _FixedColumn(
+                        : CveFixedColumn(
                             key: const ValueKey('cve-row-col-severity'),
                             fill: true,
                             reserve: _CveTableLine.severityReserve(),
@@ -568,7 +568,7 @@ class CveRecordRow extends StatelessWidget {
                           ),
                     cvssColumn: cvssBadge == null
                         ? null
-                        : _FixedColumn(
+                        : CveFixedColumn(
                             key: const ValueKey('cve-row-col-cvss'),
                             fill: true,
                             reserve: _CveTableLine.cvssReserve(textPrimary),
@@ -683,7 +683,7 @@ class CveRecordRow extends StatelessWidget {
 /// column (so the widest id is 24dp from its badge; shorter ids show
 /// more), 8dp between the severity and CVSS badges, 24dp before the
 /// title, 12dp before the date and [fixGutter] (24dp) before the fix
-/// column. Every column but fix is a [_FixedColumn]
+/// column. Every column but fix is a [CveFixedColumn]
 /// whose reserve set lives here, so the row and the header reserve
 /// identical widths: the widest row content **and** the column's header
 /// word (so `SEVERITY` never spills into a gap). A null cell still
@@ -773,7 +773,7 @@ class _CveTableLine extends StatelessWidget {
 
     return Row(
       children: [
-        _FixedColumn(
+        CveFixedColumn(
           key: col('id'),
           alignment: AlignmentDirectional.centerStart,
           reserve: [
@@ -783,14 +783,14 @@ class _CveTableLine extends StatelessWidget {
           child: id,
         ),
         const SizedBox(width: _wideGap),
-        _FixedColumn(
+        CveFixedColumn(
           key: col('severity'),
           fill: fillBadges,
           reserve: [...severityReserve(), word('SEVERITY')],
           child: severity,
         ),
         const SizedBox(width: _badgeGap),
-        _FixedColumn(
+        CveFixedColumn(
           key: col('cvss'),
           fill: fillBadges,
           reserve: [...cvssReserve(textPrimaryOf(context)), word('CVSS')],
@@ -799,7 +799,7 @@ class _CveTableLine extends StatelessWidget {
         const SizedBox(width: _wideGap),
         Expanded(child: title),
         const SizedBox(width: _dateGap),
-        _FixedColumn(
+        CveFixedColumn(
           key: col('date'),
           alignment: AlignmentDirectional.centerEnd,
           reserve: [
