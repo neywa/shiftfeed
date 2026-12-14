@@ -26,6 +26,18 @@ List<CveRecord> _page(int start, int n) => [
   for (var i = 0; i < n; i++) record('CVE-2026-${start + i}'),
 ];
 
+/// Scripts and counts the family facets request.
+class _FacetRepo extends FakeCveRepository {
+  Future<List<CveFacet>> Function() facets = () async => const [];
+  int facetCalls = 0;
+
+  @override
+  Future<List<CveFacet>> fetchFamilyFacets() {
+    facetCalls++;
+    return facets();
+  }
+}
+
 Future<void> _pump(WidgetTester tester, Widget screen) async {
   setSurface(tester, 384);
   await tester.pumpWidget(host(screen));
@@ -352,6 +364,57 @@ void main() {
       repo.failRecords = false;
       await revisit(tester, repo, const Duration(minutes: 1));
       expect(repo.calls, hasLength(3));
+    });
+  });
+
+  group('desktop family facets on revisit', () {
+    Future<_FacetRepo> visitTwice(
+      WidgetTester tester,
+      Future<List<CveFacet>> Function() first,
+    ) async {
+      setSurface(tester, 1280, heightDp: 900);
+      final repo = _FacetRepo()..facets = first;
+      Widget screen(bool active) =>
+          host(CveScreen(repository: repo, isActive: active));
+      await tester.pumpWidget(screen(true));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('cve-more-filters-toggle')));
+      await tester.pumpAndSettle();
+      expect(repo.facetCalls, 1);
+
+      repo.facets = () async => const [CveFacet('GitOps', 7)];
+      await tester.pumpWidget(screen(false));
+      await tester.pumpAndSettle();
+      expect(repo.facetCalls, 1, reason: 'no retry while hidden');
+      await tester.pumpWidget(screen(true));
+      await tester.pumpAndSettle();
+      // The list itself is fresh, so only the facets may reload.
+      expect(repo.calls, hasLength(1));
+      return repo;
+    }
+
+    testWidgets('failed ones are fetched again', (tester) async {
+      final repo = await visitTwice(
+        tester,
+        () async => throw Exception('offline'),
+      );
+      expect(repo.facetCalls, 2);
+      expect(_pill('GITOPS'), findsOneWidget);
+    });
+
+    testWidgets('empty ones are fetched again', (tester) async {
+      final repo = await visitTwice(tester, () async => const []);
+      expect(repo.facetCalls, 2);
+      expect(_pill('GITOPS'), findsOneWidget);
+    });
+
+    testWidgets('good ones are not', (tester) async {
+      final repo = await visitTwice(
+        tester,
+        () async => const [CveFacet('OpenShift', 9)],
+      );
+      expect(repo.facetCalls, 1);
+      expect(_pill('OPENSHIFT'), findsOneWidget);
     });
   });
 

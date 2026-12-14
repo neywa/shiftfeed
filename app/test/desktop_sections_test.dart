@@ -64,7 +64,7 @@ void main() {
       return DesktopSectionStack(
         current: current,
         builder: builder,
-        onBackToFeed: () {
+        onBack: () {
           backs++;
           setState(() => current = DesktopSection.feed);
         },
@@ -328,7 +328,7 @@ void main() {
     test('back returns to the feed, and every section learns isActive', () {
       expect(
         source,
-        contains('onBackToFeed: () => _showSection(DesktopSection.feed)'),
+        contains('onBack: _onDesktopBack'),
       );
       for (final screen in [
         'VersionsScreen',

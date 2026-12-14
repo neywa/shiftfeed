@@ -1,18 +1,15 @@
-// The desktop right sidebar's LATEST CVES block, and the CveScreen
-// `initialCveId` it navigates with.
+// The desktop right sidebar's LATEST CVES block.
 //
 // The block reads the phase9 catalogue (fetchLatestCveRecords), not the
-// retired cve_alerts table, and a row opens the CVE screen, which pushes
-// that CVE's detail route, rather than launching an article URL.
+// retired cve_alerts table. A row only reports its CVE id; opening the CVE
+// section with that detail is HomeScreen's job (home_cve_section_test.dart).
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shiftfeed/models/cve_fix_status.dart';
 import 'package:shiftfeed/models/cve_record.dart';
 import 'package:shiftfeed/models/cve_severity.dart';
-import 'package:shiftfeed/screens/cve_screen.dart';
 import 'package:shiftfeed/screens/home_screen.dart';
-import 'package:shiftfeed/widgets/cve_detail_view.dart';
 import 'package:shiftfeed/widgets/cve_record_row.dart';
 
 import 'cve_test_support.dart';
@@ -27,7 +24,7 @@ final _records = [
 Widget _sidebar(
   List<CveRecord> records, {
   VoidCallback? onViewAll,
-  FakeCveRepository? repo,
+  void Function(String cveId)? onOpen,
   double width = 280,
 }) => Scaffold(
   body: Align(
@@ -37,20 +34,11 @@ Widget _sidebar(
       child: LatestCvesSidebar(
         records: records,
         onViewAll: onViewAll ?? () {},
-        repository: repo,
+        onOpen: onOpen ?? (_) {},
       ),
     ),
   ),
 );
-
-FakeCveRepository _repo() =>
-    FakeCveRepository(pageFor: (_) => _records, detail: null);
-
-class _PushCounter extends NavigatorObserver {
-  int pushes = 0;
-  @override
-  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) => pushes++;
-}
 
 void main() {
   testWidgets('four records render four rows under the header', (tester) async {
@@ -151,102 +139,19 @@ void main() {
     expect(opened, 1);
   });
 
-  testWidgets('a row opens CveScreen, which pushes that CVE\'s detail', (
-    tester,
-  ) async {
+  testWidgets('a row calls onOpen once with its CVE id', (tester) async {
     setSurface(tester, 1280);
-    final repo = _repo();
-    await tester.pumpWidget(host(_sidebar(_records, repo: repo)));
+    final opened = <String>[];
+    var viewAll = 0;
+    await tester.pumpWidget(
+      host(
+        _sidebar(_records, onOpen: opened.add, onViewAll: () => viewAll++),
+      ),
+    );
     await tester.tap(find.text('CVE-2026-3'));
     await tester.pumpAndSettle();
-
-    // The CveScreen route is under the detail route, so look offstage too.
-    final screen = tester.widget<CveScreen>(
-      find.byType(CveScreen, skipOffstage: false),
-    );
-    expect(screen.initialCveId, 'CVE-2026-3');
-    expect(screen.isTab, isFalse);
-    // Desktop width: the detail opens with no second tap.
-    final detail = tester.widget<CveDetailView>(find.byType(CveDetailView));
-    expect(detail.cveId, 'CVE-2026-3');
-    expect(repo.detailCalls, ['CVE-2026-3']);
-    expect(find.text('Select a CVE'), findsNothing);
-  });
-
-  group('CveScreen.initialCveId', () {
-    testWidgets('without it, no detail is shown', (tester) async {
-      setSurface(tester, 1280);
-      await tester.pumpWidget(host(CveScreen(repository: _repo())));
-      await tester.pumpAndSettle();
-      expect(find.byType(CveDetailView), findsNothing);
-      expect(find.text('Select a CVE'), findsNothing);
-    });
-
-    testWidgets('at desktop width it pushes the detail route exactly once', (
-      tester,
-    ) async {
-      setSurface(tester, 1280);
-      final repo = _repo();
-      final pushes = _PushCounter();
-      await tester.pumpWidget(
-        host(
-          CveScreen(initialCveId: 'CVE-2026-2', repository: repo),
-          observers: [pushes],
-        ),
-      );
-      await tester.pump();
-      await tester.pumpAndSettle();
-      await tester.pump();
-      expect(pushes.pushes, 2, reason: 'home route + the detail route');
-      expect(find.byType(CveDetailView), findsOneWidget);
-      expect(repo.detailCalls, ['CVE-2026-2']);
-
-      // A resize rebuilds the LayoutBuilder; it must not push again.
-      setSurface(tester, 1400);
-      await tester.pumpAndSettle();
-      expect(pushes.pushes, 2);
-
-      // Back lands on the list.
-      await tester.pageBack();
-      await tester.pumpAndSettle();
-      expect(find.byType(CveDetailView), findsNothing);
-      expect(find.text('CVE-2026-1'), findsOneWidget);
-      expect(pushes.pushes, 2);
-    });
-
-    testWidgets('need not be on the first page', (tester) async {
-      setSurface(tester, 1280);
-      final repo = _repo();
-      await tester.pumpWidget(
-        host(CveScreen(initialCveId: 'CVE-2016-2183', repository: repo)),
-      );
-      await tester.pumpAndSettle();
-      expect(repo.detailCalls, ['CVE-2016-2183']);
-    });
-
-    testWidgets('below 900dp it pushes the detail route exactly once', (
-      tester,
-    ) async {
-      setSurface(tester, 384);
-      final repo = _repo();
-      final pushes = _PushCounter();
-      await tester.pumpWidget(
-        host(
-          CveScreen(initialCveId: 'CVE-2026-2', repository: repo),
-          observers: [pushes],
-        ),
-      );
-      await tester.pumpAndSettle();
-      final before = pushes.pushes;
-      expect(before, 2, reason: "home route + the detail route");
-      expect(find.byType(CveDetailView), findsOneWidget);
-      expect(repo.detailCalls, ['CVE-2026-2']);
-
-      // A rebuild (e.g. a resize) must not push it again.
-      setSurface(tester, 400);
-      await tester.pumpAndSettle();
-      expect(pushes.pushes, before);
-    });
+    expect(opened, ['CVE-2026-3']);
+    expect(viewAll, 0);
   });
 
   // The live right sidebar's content column is 240dp wide (280 minus 20dp

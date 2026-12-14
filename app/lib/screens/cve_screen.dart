@@ -18,6 +18,34 @@ import 'desktop_sections.dart';
 /// readable line length. Phones are far narrower, so mobile is unaffected.
 const double kCveDetailMaxWidth = 860;
 
+/// The route that shows one CVE's detail, with its own AppBar and back
+/// arrow. Pushed on whichever Navigator should hold it: the root one on
+/// mobile (a full-screen page), the CVE section's nested one on desktop, so
+/// the detail stays in the centre column (see `HomeScreen`). The CVE need
+/// not be on the list: the detail view fetches by id.
+Route<void> cveDetailRoute(String cveId, {CveRepository? repository}) {
+  // Created once here, not in the builder, which runs on every rebuild.
+  final repo = repository ?? CveRepository();
+  return MaterialPageRoute<void>(
+    builder: (context) => Scaffold(
+      backgroundColor: bgOf(context),
+      appBar: AppBar(
+        title: Text(cveId, style: AppTextStyles.screenTitle),
+        backgroundColor: bgOf(context),
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Container(height: 1, color: kRed),
+        ),
+      ),
+      body: CveDetailView(
+        cveId: cveId,
+        repository: repo,
+        maxContentWidth: kCveDetailMaxWidth,
+      ),
+    ),
+  );
+}
+
 /// The CVE catalogue: `cve_records` from the phase9 VEX tables, with
 /// server-side sorting and filtering through [CveRepository].
 ///
@@ -33,26 +61,16 @@ class CveScreen extends StatefulWidget {
   /// section (desktop). Both keep the State alive in an `IndexedStack`, so
   /// `initState` runs only once; the parent flips this when the screen is
   /// selected so an empty, failed or stale load is redone on revisit.
-  /// Defaults to true for the route a LATEST CVES row pushes, where the
-  /// screen is built fresh.
   final bool isActive;
 
   /// True when this screen is a bottom-nav tab: it then wears the shared
-  /// [MainAppBar]. False on desktop, as a section and as the route a
-  /// LATEST CVES row pushes: it then keeps its own descriptive title (with
-  /// a back arrow only on the route).
+  /// [MainAppBar]. False as a desktop section, which keeps its own
+  /// descriptive title.
   final bool isTab;
 
   /// Production passes nothing and gets a [CveRepository]. Tests inject a
-  /// fake; `LatestCvesSidebar` (home_screen.dart) forwards its own seam here, which is why this
-  /// one isn't `@visibleForTesting`.
+  /// fake.
   final CveRepository? repository;
-
-  /// A CVE to open on arrival: the desktop sidebar's LATEST CVES rows pass
-  /// their id. Its detail route is pushed once after the first frame, at
-  /// every width, so back lands on the list. It need not be on the first
-  /// page of the list: the detail view fetches by id.
-  final String? initialCveId;
 
   /// Clock for the stale check ([kSectionStaleAfter]); a test seam.
   final DateTime Function() now;
@@ -61,7 +79,6 @@ class CveScreen extends StatefulWidget {
     super.key,
     this.isActive = true,
     this.isTab = false,
-    this.initialCveId,
     this.repository,
     @visibleForTesting this.now = DateTime.now,
   });
@@ -107,14 +124,9 @@ class _CveScreenState extends State<CveScreen> {
   /// launch.
   bool _filtersExpanded = false;
 
-  /// True until [CveScreen.initialCveId]'s detail route has been pushed, so
-  /// it is pushed at most once (a resize rebuilds the LayoutBuilder).
-  bool _initialRoutePending = false;
-
   @override
   void initState() {
     super.initState();
-    _initialRoutePending = widget.initialCveId != null;
     _scrollController.addListener(_onScroll);
     _load();
   }
@@ -141,7 +153,9 @@ class _CveScreenState extends State<CveScreen> {
   /// load jumps the list to the top, which must not happen mid-build.
   void _reloadOnRevisit() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !widget.isActive || _isLoading || _isLoadingMore) return;
+      if (!mounted || !widget.isActive) return;
+      _retryFamilyFacets();
+      if (_isLoading || _isLoadingMore) return;
       if (_records.isEmpty ||
           _loadFailed ||
           isSectionStale(_loadedAt, widget.now())) {
@@ -262,6 +276,22 @@ class _CveScreenState extends State<CveScreen> {
     _loadFamilyFacets().catchError((_) => const <CveFacet>[]);
   }
 
+  /// On a revisit, fetches the desktop facets again if they failed or came
+  /// back empty. Back to null (loading) first: that shows the placeholder
+  /// and keeps a second revisit from doubling the request. Mobile never
+  /// sets [_familyFacetsRequested]; its sheet loads them on opening.
+  void _retryFamilyFacets() {
+    if (!_familyFacetsRequested) return;
+    final loaded = _familyFacets;
+    if (loaded == null || (loaded.isNotEmpty && !_familyFacetsFailed)) return;
+    setState(() {
+      _familyFacets = null;
+      _familyFacetsFailed = false;
+      _familyFacetsRequested = false;
+    });
+    _ensureFamilyFacets();
+  }
+
   void _setSort(CveSort sort) {
     if (sort == _sort) return;
     setState(() => _sort = sort);
@@ -306,27 +336,7 @@ class _CveScreenState extends State<CveScreen> {
   }
 
   void _pushDetail(String cveId) {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) => Scaffold(
-          backgroundColor: bgOf(context),
-          appBar: AppBar(
-            title: Text(cveId, style: AppTextStyles.screenTitle),
-            backgroundColor: bgOf(context),
-            bottom: PreferredSize(
-              preferredSize: const Size.fromHeight(1),
-              child: Container(height: 1, color: kRed),
-            ),
-          ),
-          body: CveDetailView(
-            cveId: cveId,
-            repository: _repository,
-            maxContentWidth: kCveDetailMaxWidth,
-          ),
-        ),
-      ),
-    );
+    Navigator.push(context, cveDetailRoute(cveId, repository: _repository));
   }
 
   @override
@@ -359,13 +369,6 @@ class _CveScreenState extends State<CveScreen> {
               builder: (context, constraints) {
                 final width = constraints.maxWidth;
                 final desktop = width >= kCveDesktopBreakpoint;
-                final initial = widget.initialCveId;
-                if (_initialRoutePending && initial != null) {
-                  _initialRoutePending = false;
-                  WidgetsBinding.instance.addPostFrameCallback((_) {
-                    if (mounted) _pushDetail(initial);
-                  });
-                }
                 if (desktop) _ensureFamilyFacets();
                 final hPad = _hPadFor(width);
                 return desktop

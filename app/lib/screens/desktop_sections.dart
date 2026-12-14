@@ -24,7 +24,7 @@ bool isSectionStale(DateTime? loadedAt, DateTime now) =>
 /// before: the screens fetch in `initState`.
 ///
 /// A system back (browser Back, Android back) on any section but the feed
-/// calls [onBackToFeed] instead of leaving the app. On the feed it is not
+/// calls [onBack] instead of leaving the app. On the feed it is not
 /// intercepted. Only the desktop layout builds this widget, so mobile's own
 /// back handling is untouched.
 ///
@@ -34,14 +34,17 @@ class DesktopSectionStack extends StatefulWidget {
   final DesktopSection current;
   final Widget Function(DesktopSection section) builder;
 
-  /// Must make [DesktopSection.feed] the [current] section.
-  final VoidCallback onBackToFeed;
+  /// The shell's one back handler: pops what the current section has open,
+  /// else returns to [DesktopSection.feed]. Don't add a second [PopScope]
+  /// inside a section. A blocked back runs every PopScope on the route, and
+  /// hidden sections are still mounted, so one press would act twice.
+  final VoidCallback onBack;
 
   const DesktopSectionStack({
     super.key,
     required this.current,
     required this.builder,
-    required this.onBackToFeed,
+    required this.onBack,
   });
 
   @override
@@ -63,7 +66,7 @@ class _DesktopSectionStackState extends State<DesktopSectionStack> {
     return PopScope(
       canPop: onFeed,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && !onFeed) widget.onBackToFeed();
+        if (!didPop && !onFeed) widget.onBack();
       },
       child: IndexedStack(
         index: widget.current.index,

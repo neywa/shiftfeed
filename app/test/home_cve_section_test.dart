@@ -1,0 +1,341 @@
+// The desktop CVE section inside the real HomeScreen: a detail opens in the
+// centre column's nested Navigator, and system back, the left nav and the
+// LATEST CVES rows all act on it.
+//
+// Supabase runs against a fake HTTP client, so this covers HomeScreen's
+// actual wiring rather than a stand-in host.
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shiftfeed/screens/cve_screen.dart';
+import 'package:shiftfeed/screens/home_screen.dart';
+import 'package:shiftfeed/theme/layout_notifier.dart';
+import 'package:shiftfeed/theme/theme_notifier.dart';
+import 'package:shiftfeed/widgets/cve_detail_view.dart';
+import 'package:shiftfeed/widgets/cve_record_row.dart';
+import 'package:shiftfeed/widgets/filter_pill.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import 'cve_test_support.dart';
+
+Map<String, dynamic> _row(String id) => {
+  'cve_id': id,
+  'cve_year': 2026,
+  'title': 'title of $id',
+  'severity': 'important',
+  'cvss_score': 7.5,
+  'public_date': '2026-12-01T00:00:00Z',
+  'vex_modified': '2026-12-01T00:00:00Z',
+  'fix_status': 'none',
+  'families': ['OpenShift'],
+  'products': <String>[],
+  'components': <String>[],
+  'node_os_only': false,
+};
+
+/// Serves `cve_records` and answers `[]` to everything else. The sidebar
+/// block asks for 4 rows, the list for 50, a detail for one id.
+class _FakeHttp extends http.BaseClient {
+  final List<Uri> requests = [];
+  bool failList = false;
+
+  Iterable<Uri> get _cves =>
+      requests.where((u) => u.pathSegments.last == 'cve_records');
+  List<Uri> get listRequests => [
+    for (final u in _cves)
+      if (u.queryParameters['limit'] == '50') u,
+  ];
+  List<String> get detailRequests => [
+    for (final u in _cves)
+      if (u.queryParameters['cve_id'] case final String id)
+        id.replaceFirst('eq.', ''),
+  ];
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    final url = request.url;
+    requests.add(url);
+    var status = 200;
+    var rows = <Map<String, dynamic>>[];
+    if (url.pathSegments.last == 'cve_records') {
+      final id = url.queryParameters['cve_id'];
+      if (id != null) {
+        rows = [_row(id.replaceFirst('eq.', ''))];
+      } else if (url.queryParameters['limit'] == '4') {
+        // The sidebar's ids are deliberately not on the list's first page.
+        rows = [for (var i = 1; i <= 4; i++) _row('CVE-2026-900$i')];
+      } else if (failList) {
+        status = 400;
+      } else {
+        // Keep this under 10 kB: past that, postgrest decodes in an isolate,
+        // which never finishes under the test clock.
+        rows = [for (var i = 1001; i <= 1025; i++) _row('CVE-2026-$i')];
+      }
+    }
+    return http.StreamedResponse(
+      Stream.value(utf8.encode(jsonEncode(status == 200 ? rows : {}))),
+      status,
+      headers: {'content-type': 'application/json; charset=utf-8'},
+      request: request,
+    );
+  }
+}
+
+void main() {
+  final fake = _FakeHttp();
+  late List<MethodCall> platformCalls;
+
+  setUpAll(() async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    SharedPreferences.setMockInitialValues({});
+    await Supabase.initialize(
+      url: 'http://localhost',
+      anonKey: 'anon-key',
+      httpClient: fake,
+      authOptions: FlutterAuthClientOptions(
+        localStorage: const EmptyLocalStorage(),
+        detectSessionInUri: false,
+        autoRefreshToken: false,
+      ),
+    );
+    await loadAppFonts();
+  });
+
+  setUp(() {
+    fake.requests.clear();
+    fake.failList = false;
+    platformCalls = [];
+  });
+
+  Future<void> pumpHome(WidgetTester tester) async {
+    setSurface(tester, 1280, heightDp: 800);
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      platformCalls.add(call);
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider(
+            create: (_) => LayoutNotifier(initial: ViewMode.grid),
+          ),
+          ChangeNotifierProvider(
+            create: (_) => ThemeNotifier(initial: ThemeMode.dark),
+          ),
+        ],
+        child: host(const HomeScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  int exits() =>
+      platformCalls.where((c) => c.method == 'SystemNavigator.pop').length;
+
+  final feed = find.text('Engineering Feed').hitTestable();
+  final list = find.widgetWithText(AppBar, 'CVE ALERTS').hitTestable();
+  final detail = find.byType(CveDetailView).hitTestable();
+  Finder detailOf(String id) => find.byWidgetPredicate(
+    (w) => w is CveDetailView && w.cveId == id,
+    skipOffstage: false,
+  );
+
+  Future<void> nav(WidgetTester tester, String label) async {
+    await tester.tap(find.text(label).hitTestable());
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> back(WidgetTester tester) async {
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> openRow(WidgetTester tester, {int index = 1}) async {
+    await tester.tap(find.byType(CveRecordRow).at(index));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('a row opens its detail in the centre, beside the left nav', (
+    tester,
+  ) async {
+    await pumpHome(tester);
+    await nav(tester, 'CVE Alerts');
+    expect(list, findsOneWidget);
+    expect(find.byType(BackButton), findsNothing);
+
+    await openRow(tester);
+    expect(detail, findsOneWidget);
+    expect(find.byType(BackButton).hitTestable(), findsOneWidget);
+    expect(tester.getRect(find.byType(CveDetailView)).left, 240);
+    // The left nav is on screen and works.
+    expect(find.text('All News').hitTestable(), findsOneWidget);
+    await nav(tester, 'Saved');
+    expect(find.widgetWithText(AppBar, 'SAVED').hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('the back arrow returns to the list as it was', (tester) async {
+    await pumpHome(tester);
+    await nav(tester, 'CVE Alerts');
+    await tester.tap(find.byKey(const ValueKey('cve-more-filters-toggle')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilterPill, 'CVE ID'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilterPill, 'HIGH'));
+    await tester.pumpAndSettle();
+    final requests = fake.listRequests.length;
+
+    await tester.drag(find.byType(CveRecordRow).at(2), const Offset(0, -250));
+    await tester.pumpAndSettle();
+    double top() => tester.getRect(find.text('CVE-2026-1008')).top;
+    final before = top();
+    await tester.tap(find.text('CVE-2026-1008'));
+    await tester.pumpAndSettle();
+    expect(detail, findsOneWidget);
+
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(detail, findsNothing);
+    expect(top(), before);
+    expect(fake.listRequests, hasLength(requests), reason: 'no reload');
+    for (final label in ['CVE ID', 'HIGH']) {
+      expect(
+        tester
+            .widget<FilterPill>(find.widgetWithText(FilterPill, label))
+            .selected,
+        isTrue,
+      );
+    }
+  });
+
+  testWidgets('one system back shows the list, a second the feed', (
+    tester,
+  ) async {
+    await pumpHome(tester);
+    await nav(tester, 'CVE Alerts');
+    await openRow(tester);
+
+    await back(tester);
+    expect(detail, findsNothing);
+    expect(list, findsOneWidget);
+    expect(feed, findsNothing);
+
+    await back(tester);
+    expect(feed, findsOneWidget);
+    expect(list, findsNothing);
+    expect(exits(), 0);
+  });
+
+  testWidgets('back from Releases leaves a hidden CVE detail open', (
+    tester,
+  ) async {
+    await pumpHome(tester);
+    await nav(tester, 'CVE Alerts');
+    await openRow(tester);
+    await nav(tester, 'Releases');
+
+    await back(tester);
+    expect(feed, findsOneWidget);
+    expect(detailOf('CVE-2026-1002'), findsOneWidget);
+
+    await nav(tester, 'CVE Alerts');
+    expect(detail, findsOneWidget);
+    expect(exits(), 0);
+  });
+
+  testWidgets('CVE Alerts clicked again returns to the list', (tester) async {
+    await pumpHome(tester);
+    await nav(tester, 'CVE Alerts');
+    await openRow(tester);
+    await nav(tester, 'CVE Alerts');
+    expect(detail, findsNothing);
+    expect(list, findsOneWidget);
+  });
+
+  testWidgets('a LATEST CVES row opens that detail over the list, once', (
+    tester,
+  ) async {
+    await pumpHome(tester);
+    // First visit: the section's Navigator doesn't exist yet.
+    expect(find.byType(CveScreen, skipOffstage: false), findsNothing);
+    await tester.tap(find.text('CVE-2026-9003'));
+    await tester.pumpAndSettle();
+    expect(detail, findsOneWidget);
+    expect(detailOf('CVE-2026-9003'), findsOneWidget);
+    expect(fake.detailRequests, ['CVE-2026-9003']);
+    expect(find.text('All News').hitTestable(), findsOneWidget);
+
+    // Leave it open and pick another: it replaces the first.
+    await nav(tester, 'All News');
+    await tester.tap(find.text('CVE-2026-9001').hitTestable());
+    await tester.pumpAndSettle();
+    expect(detailOf('CVE-2026-9001'), findsOneWidget);
+    expect(detailOf('CVE-2026-9003'), findsNothing);
+    expect(fake.detailRequests, ['CVE-2026-9003', 'CVE-2026-9001']);
+
+    await back(tester);
+    expect(list, findsOneWidget);
+    expect(detail, findsNothing);
+  });
+
+  testWidgets('VIEW ALL leaves the section\'s stack as it was', (
+    tester,
+  ) async {
+    await pumpHome(tester);
+    await nav(tester, 'CVE Alerts');
+    await openRow(tester);
+    await nav(tester, 'All News');
+    await nav(tester, 'LATEST CVES');
+    expect(detail, findsOneWidget);
+  });
+
+  // The nested Navigator's first route has to see isActive change, or the
+  // revisit reload never runs.
+  testWidgets('a revisit still reaches the list inside the Navigator', (
+    tester,
+  ) async {
+    fake.failList = true;
+    await pumpHome(tester);
+    await nav(tester, 'CVE Alerts');
+    expect(find.text("Couldn't load CVEs"), findsOneWidget);
+    expect(fake.listRequests, hasLength(1));
+
+    fake.failList = false;
+    await nav(tester, 'All News');
+    expect(fake.listRequests, hasLength(1));
+    await nav(tester, 'CVE Alerts');
+    expect(fake.listRequests, hasLength(2));
+    expect(find.byType(CveRecordRow), findsWidgets);
+  });
+
+  // Android drops a back press the app says it won't handle.
+  testWidgets('back stays the app\'s after a detail closes', (tester) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await pumpHome(tester);
+    bool handlesBack() =>
+        platformCalls
+                .lastWhere(
+                  (c) =>
+                      c.method == 'SystemNavigator.setFrameworkHandlesBack',
+                )
+                .arguments
+            as bool;
+
+    await nav(tester, 'CVE Alerts');
+    expect(handlesBack(), isTrue);
+    await openRow(tester);
+    await back(tester);
+    expect(list, findsOneWidget);
+    expect(handlesBack(), isTrue);
+    await back(tester);
+    expect(handlesBack(), isFalse);
+  });
+}

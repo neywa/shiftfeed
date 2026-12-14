@@ -102,6 +102,10 @@ class _HomeScreenState extends State<HomeScreen> {
   /// What the desktop shell's centre column shows. Not persisted.
   DesktopSection _desktopSection = DesktopSection.feed;
 
+  /// The CVE section's own Navigator: the list, with a detail on top.
+  final GlobalKey<NavigatorState> _cveNavigatorKey =
+      GlobalKey<NavigatorState>();
+
   /// Layout mode is owned by [LayoutNotifier] (persisted across launches).
   /// Reading via [context.watch] in build registers the home screen as a
   /// dependent so toggling the notifier triggers a rebuild without a
@@ -602,12 +606,47 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _openDigest() => openDigest(context);
 
   /// Switches the desktop shell's centre column. Leaving Saved re-reads the
-  /// bookmark states, because articles may have been removed there.
+  /// bookmark states, because articles may have been removed there. A CVE
+  /// detail left open is still open on return.
   void _showSection(DesktopSection section) {
     final previous = _desktopSection;
-    if (section == previous) return;
+    if (section == previous) {
+      // CVE Alerts clicked again: from a detail back to the list.
+      if (section == DesktopSection.cves) _popToCveList();
+      return;
+    }
     setState(() => _desktopSection = section);
     if (previous == DesktopSection.saved) _loadBookmarkStates();
+  }
+
+  void _popToCveList() =>
+      _cveNavigatorKey.currentState?.popUntil((route) => route.isFirst);
+
+  /// System back on any section but the feed: an open CVE detail (or
+  /// filter sheet) first, then the feed. Only the current section counts,
+  /// because a hidden CVE section keeps its detail open.
+  void _onDesktopBack() {
+    final cves = _cveNavigatorKey.currentState;
+    if (_desktopSection == DesktopSection.cves &&
+        cves != null &&
+        cves.canPop()) {
+      cves.maybePop();
+      return;
+    }
+    _showSection(DesktopSection.feed);
+  }
+
+  /// A LATEST CVES row: the CVE section with that CVE's detail on top, so
+  /// back lands on the list. After the frame, because on a first visit the
+  /// section's Navigator doesn't exist until then.
+  void _openCveDetail(String cveId) {
+    _showSection(DesktopSection.cves);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final cves = _cveNavigatorKey.currentState;
+      if (!mounted || cves == null) return;
+      _popToCveList();
+      cves.push(cveDetailRoute(cveId, repository: _cveRepository));
+    });
   }
 
   /// A left-nav feed entry (All News or a source): back to the feed, then
@@ -1030,7 +1069,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   child: DesktopSectionStack(
                     current: _desktopSection,
                     builder: _buildDesktopSection,
-                    onBackToFeed: () => _showSection(DesktopSection.feed),
+                    onBack: _onDesktopBack,
                   ),
                 ),
               ],
@@ -1060,7 +1099,20 @@ class _HomeScreenState extends State<HomeScreen> {
           ],
         ),
       DesktopSection.versions => VersionsScreen(isActive: isActive),
-      DesktopSection.cves => CveScreen(isActive: isActive),
+      // Its own Navigator, so a detail opens in the centre column. The list
+      // is a `pages:` entry because that updates on every rebuild; a route
+      // builder would keep the first `isActive` forever. The listener keeps
+      // this Navigator's "nothing left to pop" from reaching the app: it
+      // would tell Android that back is unhandled while the list is showing.
+      // DesktopSectionStack's PopScope alone reports that.
+      DesktopSection.cves => NotificationListener<NavigationNotification>(
+          onNotification: (_) => true,
+          child: Navigator(
+            key: _cveNavigatorKey,
+            pages: [MaterialPage<void>(child: CveScreen(isActive: isActive))],
+            onDidRemovePage: (_) {},
+          ),
+        ),
       DesktopSection.releases => ReleasesScreen(isActive: isActive),
       DesktopSection.saved => BookmarksScreen(isActive: isActive),
       DesktopSection.submit => SubmitScreen(isActive: isActive),
@@ -1680,6 +1732,7 @@ class _HomeScreenState extends State<HomeScreen> {
             LatestCvesSidebar(
               records: _latestCves,
               onViewAll: () => _showSection(DesktopSection.cves),
+              onOpen: _openCveDetail,
             ),
             LatestReleasesSidebar(
               articles: _latestReleases,
@@ -2032,9 +2085,8 @@ class _ToggleBtn extends StatelessWidget {
 /// [CveRepository.fetchLatestCveRecords].
 ///
 /// The header (and VIEW ALL) calls [onViewAll], which shows the CVE section.
-/// A row pushes its own [CveScreen] as a route, which in turn pushes that
-/// CVE's detail route once after the first frame ([CveScreen.initialCveId]),
-/// so back lands on the CVE list. Renders nothing when [records] is empty.
+/// A row calls [onOpen] with its CVE id, which shows that section with the
+/// CVE's detail on top. Renders nothing when [records] is empty.
 ///
 /// Its own widget, not a HomeScreen method, so it can be tested without
 /// HomeScreen's Supabase-backed state.
@@ -2042,24 +2094,14 @@ class LatestCvesSidebar extends StatelessWidget {
   final List<CveRecord> records;
   final VoidCallback onViewAll;
 
-  /// Test seam, handed to the pushed [CveScreen].
-  final CveRepository? repository;
+  final void Function(String cveId) onOpen;
 
   const LatestCvesSidebar({
     super.key,
     required this.records,
     required this.onViewAll,
-    @visibleForTesting this.repository,
+    required this.onOpen,
   });
-
-  void _open(BuildContext context, String cveId) {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => CveScreen(initialCveId: cveId, repository: repository),
-      ),
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -2106,7 +2148,7 @@ class LatestCvesSidebar extends StatelessWidget {
     return Material(
       color: Colors.transparent,
       child: InkWell(
-        onTap: () => _open(context, r.cveId),
+        onTap: () => onOpen(r.cveId),
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 2),
           child: Column(
