@@ -28,16 +28,18 @@ const double kCveDetailMaxWidth = 860;
 /// sheet. At or above it every sort and filter control sits behind one
 /// FILTERS toggle, collapsed by default, so the list comes first.
 class CveScreen extends StatefulWidget {
-  /// Whether this screen is the visible tab. Inside the mobile
-  /// `IndexedStack` the State is kept alive, so `initState` runs only once
-  /// at launch; the parent flips this when the CVE tab is selected so a
-  /// previously-empty/failed load can self-heal on revisit. Defaults to
-  /// true for the desktop push-route case where the screen is built fresh.
+  /// Whether this screen is the visible tab (mobile) or centre-column
+  /// section (desktop). Both keep the State alive in an `IndexedStack`, so
+  /// `initState` runs only once; the parent flips this when the screen is
+  /// selected so a previously-empty/failed load can self-heal on revisit.
+  /// Defaults to true for the route a LATEST CVES row pushes, where the
+  /// screen is built fresh.
   final bool isActive;
 
   /// True when this screen is a bottom-nav tab: it then wears the shared
-  /// [MainAppBar]. False on the desktop push-route, which keeps its own
-  /// descriptive title and back arrow.
+  /// [MainAppBar]. False on desktop, as a section and as the route a
+  /// LATEST CVES row pushes: it then keeps its own descriptive title (with
+  /// a back arrow only on the route).
   final bool isTab;
 
   /// Production passes nothing and gets a [CveRepository]. Tests inject a

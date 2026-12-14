@@ -11,16 +11,15 @@ import '../widgets/main_app_bar.dart';
 import '../widgets/offline_banner.dart';
 
 class VersionsScreen extends StatefulWidget {
-  /// Whether this screen is the visible tab. Inside the mobile
-  /// `IndexedStack` the State is kept alive, so `initState` runs only once
-  /// at launch; the parent flips this when the Versions tab is selected so a
-  /// previously-empty/failed load can self-heal on revisit. Defaults to true
-  /// for the desktop push-route case where the screen is built fresh.
+  /// Whether this screen is the visible tab (mobile) or centre-column
+  /// section (desktop). Both keep the State alive in an `IndexedStack`, so
+  /// `initState` runs only once; the parent flips this when the screen is
+  /// selected so a previously-empty/failed load can self-heal on revisit.
   final bool isActive;
 
   /// True when this screen is a bottom-nav tab: it then wears the shared
-  /// [MainAppBar] (wordmark + the four actions). False on the desktop
-  /// push-route, which keeps its own descriptive title and back arrow.
+  /// [MainAppBar] (wordmark + the four actions). False as a
+  /// desktop section, which keeps its own descriptive title.
   final bool isTab;
 
   const VersionsScreen({

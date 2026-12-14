@@ -26,8 +26,8 @@ typedef ReleaseArticleOpener =
     void Function(BuildContext context, Article article, {bool desktop});
 
 /// Every GitHub release and layered-operator GA, newest first, filterable
-/// by project ([kReleaseProjects]). Pushed from the desktop sidebar's
-/// LATEST RELEASES VIEW ALL. Reads [ArticleRepository.fetchReleases].
+/// by project ([kReleaseProjects]). A desktop centre-column section, opened
+/// from the left nav or the LATEST RELEASES VIEW ALL. Reads [ArticleRepository.fetchReleases].
 class ReleasesScreen extends StatefulWidget {
   /// Test seam, like `CveScreen(repository:)`.
   final ArticleRepository? repository;
