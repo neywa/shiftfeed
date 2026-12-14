@@ -10,10 +10,26 @@ import '../repositories/cve_repository.dart' show CveSort;
 import '../theme/app_theme.dart';
 import 'filter_pill.dart';
 
-/// Width at which the controls switch from the bottom-sheet layout to the
-/// inline desktop one. Mirrors `_desktopBreakpoint` in home_screen.dart.
-/// Navigation is the same on both sides: a tap pushes the detail route.
+/// Window width of the desktop shell. Mirrors `_desktopBreakpoint` in
+/// home_screen.dart. Only the window half of [useWideTable]: never compare
+/// a widget's own width to it.
 const double kCveDesktopBreakpoint = 900;
+
+/// The narrowest a list or detail may itself be and still use its table.
+/// Under 900 because the shell's two sidebars take 520dp: a 1280 window
+/// leaves the centre column 760.
+const double kWideTableMinWidth = 720;
+
+/// Whether a widget [ownWidth] wide (from its LayoutBuilder) uses its
+/// desktop table layout. Shared by the CVE list, the CVE detail and the
+/// releases list.
+///
+/// Both halves are needed. The window check keeps a phone in landscape
+/// (823dp, wider than [kWideTableMinWidth], but in the mobile shell) on the
+/// two-line rows.
+bool useWideTable(BuildContext context, double ownWidth) =>
+    MediaQuery.sizeOf(context).width >= kCveDesktopBreakpoint &&
+    ownWidth >= kWideTableMinWidth;
 
 /// `3 Dec 2026`. Formats the UTC calendar day, never a local conversion:
 /// `cve_records` dates are calendar dates (see `_parseCalendarDate` in
@@ -395,7 +411,7 @@ class CveFixedColumn extends StatelessWidget {
 
 /// One `cve_records` row in the CVE list.
 ///
-/// **[wide] (the CVE screen at >= 900dp): one line, a table.** Columns, in
+/// **[wide] (see [useWideTable]): one line, a table.** Columns, in
 /// order: id | severity | CVSS | title | date | [CveFixDot]. The id,
 /// severity, CVSS, date and fix columns have fixed widths, so they line up
 /// row to row; the title takes the rest, one line, ellipsised (the full

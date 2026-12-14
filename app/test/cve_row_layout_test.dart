@@ -281,6 +281,69 @@ void main() {
     }
   });
 
+  // The desktop shell's centre column: 760dp in a 1280 window, and 720dp,
+  // the narrowest the table is used at (kWideTableMinWidth). The title is
+  // what gives way, so its slot is measured. Under Fixed at text scale 1.3
+  // it is under 120dp at both widths: known and accepted.
+  group('wide row in a narrow centre column', () {
+    for (final width in [760.0, kWideTableMinWidth]) {
+      for (final scale in [1.0, 1.3]) {
+        for (final sort in [CveSort.published, CveSort.fixDate]) {
+          testWidgets('${width.toInt()}dp, ${sort.name}, text scale $scale', (
+            tester,
+          ) async {
+            await loadAppFonts();
+            setSurface(tester, 1280);
+            await tester.pumpWidget(
+              host(
+                Scaffold(
+                  body: Center(
+                    child: SizedBox(
+                      width: width,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        child: Column(
+                          children: [
+                            CveTableHeader(sort: sort),
+                            for (final r in _desktopRows)
+                              CveRecordRow(
+                                record: r,
+                                sort: sort,
+                                wide: true,
+                                onTap: () {},
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                textScale: scale,
+              ),
+            );
+            expect(tester.takeException(), isNull);
+            final card = tester.getRect(find.byType(CveRecordRow).first);
+            final dateCol = tester.getRect(
+              find.byKey(const ValueKey('cve-row-col-date')).first,
+            );
+            final cvss = tester.getRect(
+              find.byKey(const ValueKey('cve-row-col-cvss')).first,
+            );
+            expect(dateCol.right, lessThan(card.right));
+            final slot = dateCol.left - 12 - (cvss.right + 24);
+            final accepted = sort == CveSort.fixDate && scale == 1.3;
+            expect(slot, greaterThanOrEqualTo(accepted ? 60 : 120));
+            // ignore: avoid_print
+            print(
+              'CVE title slot @ ${width.toInt()}, ${sort.name}, text scale '
+              '$scale: ${slot.toStringAsFixed(1)}',
+            );
+          });
+        }
+      }
+    }
+  });
+
   testWidgets('an unrated, unscored record without fix status renders', (
     tester,
   ) async {

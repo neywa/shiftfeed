@@ -346,20 +346,14 @@ void main() {
       expect(source, isNot(matches(RegExp(r'_desktopSection\s*[=!]=\s*\d'))));
     });
 
-    test('the right sidebar is built only on the feed, its width kept', () {
+    // Beside the stack, not inside a section: home_cve_section_test.dart
+    // checks that it shows on every section.
+    test('the right sidebar is built once, outside the section stack', () {
       expect('_buildRightSidebar()'.allMatches(source), hasLength(2),
           reason: 'one declaration, one call');
-      expect(
-        source,
-        matches(
-          RegExp(
-            r'if \(_desktopSection == DesktopSection\.feed\)\s*'
-            r'_buildRightSidebar\(\)\s*else\s*'
-            r'const SizedBox\(width: _kRightSidebarWidth\)',
-          ),
-        ),
-        reason: 'a wider hidden feed reflows its grid and loses its scroll',
-      );
+      final start = source.indexOf('Widget _buildDesktop(');
+      final end = source.indexOf('Widget _buildDesktopSection(');
+      expect(source.substring(start, end), contains('_buildRightSidebar(),'));
     });
 
     test('the left nav lists its items in order', () {

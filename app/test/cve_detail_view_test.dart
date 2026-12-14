@@ -563,6 +563,33 @@ void main() {
         expect(tester.takeException(), isNull);
       });
 
+      // The desktop shell's centre column at a 1280 window, and the
+      // narrowest the table is used at. _pumpLoaded fails on an overflow.
+      for (final width in [760.0, 720.0]) {
+        testWidgets('table in a ${width.toInt()}dp column @ $scale', (
+          tester,
+        ) async {
+          await _pumpLoaded(
+            tester,
+            width: width,
+            window: 1280,
+            textScale: scale,
+          );
+          expect(find.byKey(const ValueKey('cve-detail-line1')), findsNothing);
+          final header = find.byKey(
+            const ValueKey('cve-detail-header-advisory'),
+          );
+          expect(header, findsNWidgets(2));
+          // Under the 860 cap, so the content fills the column.
+          final view = tester.getRect(find.byType(CveDetailView));
+          expect(view.width, width);
+          expect(
+            tester.getRect(header.first).right,
+            closeTo(view.right - 16, 0.01),
+          );
+        });
+      }
+
       testWidgets('mobile: version and status share line 1 @ $scale', (
         tester,
       ) async {
@@ -1032,8 +1059,10 @@ Future<void> _pumpLoaded(
   ThemeData? theme,
   CveRecord? record,
   List<CveStreamStatus>? streams,
+  // The window, when the view is only a column of it (the desktop shell).
+  double? window,
 }) async {
-  setSurface(tester, width, heightDp: 3000);
+  setSurface(tester, window ?? width, heightDp: 3000);
   final repo = FakeCveRepository(
     detail: CveDetail(
       record: record ?? _stress,
@@ -1044,10 +1073,15 @@ Future<void> _pumpLoaded(
   await tester.pumpWidget(
     host(
       Scaffold(
-        body: CveDetailView(
-          cveId: (record ?? _stress).cveId,
-          repository: repo,
-          maxContentWidth: width > 900 ? 860 : null,
+        body: Center(
+          child: SizedBox(
+            width: width,
+            child: CveDetailView(
+              cveId: (record ?? _stress).cveId,
+              repository: repo,
+              maxContentWidth: width > 900 || window != null ? 860 : null,
+            ),
+          ),
         ),
       ),
       theme: theme,

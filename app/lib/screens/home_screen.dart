@@ -43,8 +43,7 @@ import 'versions_screen.dart';
 
 const double _desktopBreakpoint = 900;
 
-/// Width of the desktop right sidebar, and of the gap the hidden feed keeps
-/// in its place (see `_buildDesktopSection`).
+/// Width of the desktop right sidebar, shown beside every section.
 const double _kRightSidebarWidth = 280;
 
 /// Font size of the desktop sidebar's wordmark. Its vertical [ProBadge] is
@@ -649,8 +648,8 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
-  /// A left-nav feed entry (All News or a source): back to the feed, then
-  /// the filter. Two steps because [_onSourceSelected] returns early when
+  /// A left-nav feed entry (All News or a source) or a TOP SOURCES row:
+  /// back to the feed, then the filter. Two steps because [_onSourceSelected] returns early when
   /// the source is already the selected one.
   void _showFeedFor(String? source) {
     _showSection(DesktopSection.feed);
@@ -1072,6 +1071,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     onBack: _onDesktopBack,
                   ),
                 ),
+                _buildRightSidebar(),
               ],
             ),
           ),
@@ -1086,18 +1086,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _buildDesktopSection(DesktopSection section) {
     final isActive = _desktopSection == section;
     return switch (section) {
-      // The right sidebar belongs to the feed. While the feed is hidden an
-      // empty box keeps its width: hidden sections are still laid out, and
-      // a wider feed would reflow its grid and lose the scroll position.
-      DesktopSection.feed => Row(
-          children: [
-            Expanded(child: _buildDesktopMain()),
-            if (_desktopSection == DesktopSection.feed)
-              _buildRightSidebar()
-            else
-              const SizedBox(width: _kRightSidebarWidth),
-          ],
-        ),
+      DesktopSection.feed => _buildDesktopMain(),
       DesktopSection.versions => VersionsScreen(isActive: isActive),
       // Its own Navigator, so a detail opens in the centre column. The list
       // is a `pages:` entry because that updates on every rebuild; a route
@@ -1712,6 +1701,7 @@ class _HomeScreenState extends State<HomeScreen> {
         .fold(0, (a, b) => a > b ? a : b);
 
     return Container(
+      key: const ValueKey('desktop-right-sidebar'),
       width: _kRightSidebarWidth,
       decoration: BoxDecoration(
         color: _surface,
@@ -1780,6 +1770,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   final isSelected = _searchQuery == '#$tag';
                   return GestureDetector(
                     onTap: () {
+                      _showSection(DesktopSection.feed);
                       final tagQuery = '#$tag';
                       _searchController.text = tagQuery;
                       _onSearchChanged(tagQuery);
@@ -1877,7 +1868,7 @@ class _HomeScreenState extends State<HomeScreen> {
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
-        onTap: () => _onSourceSelected(source),
+        onTap: () => _showFeedFor(source),
         behavior: HitTestBehavior.opaque,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
