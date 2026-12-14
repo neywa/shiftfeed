@@ -8,7 +8,6 @@ import '../models/cve_fix_status.dart';
 import '../models/cve_record.dart';
 import '../repositories/article_repository.dart' show RepoException;
 import '../repositories/cve_repository.dart';
-import '../screens/cve_screen.dart' show kCveDesktopBreakpoint;
 import '../theme/app_theme.dart';
 import 'cve_filter_panel.dart' show CveRowAnchor;
 import 'cve_record_row.dart';
@@ -117,12 +116,15 @@ extension CveStreamStateDisplay on CveStreamState {
   };
 
   /// Reuses the fix-light palette (each ≥3:1 on the surface in its theme),
-  /// so "Fixed" here and "Fixed" on the row are the same green.
+  /// so "Fixed" here and "Fixed" on the row are the same green. "Won't fix"
+  /// is a neutral grey, [textSecondaryOf]: muted measured 2.61:1 on the
+  /// dark page, under the 3:1 a non-text mark needs.
+  /// `cve_detail_view_test.dart` measures all four against [bgOf].
   Color colorOf(BuildContext context) => switch (this) {
     CveStreamState.fixed => CveFixStatus.full.colorOf(context),
     CveStreamState.affected => CveFixStatus.none.colorOf(context),
     CveStreamState.investigating => CveFixStatus.partial.colorOf(context),
-    CveStreamState.willNotFix => textMutedOf(context),
+    CveStreamState.willNotFix => textSecondaryOf(context),
   };
 }
 

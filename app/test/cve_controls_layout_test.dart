@@ -11,6 +11,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shiftfeed/models/cve_severity.dart';
 import 'package:shiftfeed/screens/cve_screen.dart';
+import 'package:shiftfeed/widgets/cve_record_row.dart'
+    show kCveDesktopBreakpoint;
 import 'package:shiftfeed/theme/app_theme.dart';
 import 'package:shiftfeed/widgets/filter_pill.dart';
 import 'package:shiftfeed/widgets/toggle_button.dart';

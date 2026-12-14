@@ -10,6 +10,11 @@ import '../repositories/cve_repository.dart' show CveSort;
 import '../theme/app_theme.dart';
 import 'filter_pill.dart';
 
+/// Width at which the controls switch from the bottom-sheet layout to the
+/// inline desktop one. Mirrors `_desktopBreakpoint` in home_screen.dart.
+/// Navigation is the same on both sides: a tap pushes the detail route.
+const double kCveDesktopBreakpoint = 900;
+
 /// `3 Dec 2026`. Formats the UTC calendar day, never a local conversion:
 /// `cve_records` dates are calendar dates (see `_parseCalendarDate` in
 /// cve_record.dart), and `public_date` is a timestamptz whose day is the

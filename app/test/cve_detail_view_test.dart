@@ -674,6 +674,36 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   });
+
+  group('stream-state dots', () {
+    for (final (name, theme) in [
+      ('dark', appTheme()),
+      ('light', lightTheme()),
+    ]) {
+      testWidgets('every state clears 3:1 against the page ($name)', (
+        tester,
+      ) async {
+        late BuildContext ctx;
+        await tester.pumpWidget(
+          host(
+            Builder(
+              builder: (context) {
+                ctx = context;
+                return const SizedBox();
+              },
+            ),
+            theme: theme,
+          ),
+        );
+        for (final state in CveStreamState.values) {
+          final ratio = contrast(state.colorOf(ctx), bgOf(ctx));
+          // ignore: avoid_print
+          print('$name ${state.label}: ${ratio.toStringAsFixed(2)}:1');
+          expect(ratio, greaterThanOrEqualTo(3.0), reason: state.label);
+        }
+      });
+    }
+  });
 }
 
 CveDetail _detail({
