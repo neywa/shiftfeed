@@ -1030,6 +1030,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   child: DesktopSectionStack(
                     current: _desktopSection,
                     builder: _buildDesktopSection,
+                    onBackToFeed: () => _showSection(DesktopSection.feed),
                   ),
                 ),
               ],
@@ -1060,9 +1061,9 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       DesktopSection.versions => VersionsScreen(isActive: isActive),
       DesktopSection.cves => CveScreen(isActive: isActive),
-      DesktopSection.releases => const ReleasesScreen(),
+      DesktopSection.releases => ReleasesScreen(isActive: isActive),
       DesktopSection.saved => BookmarksScreen(isActive: isActive),
-      DesktopSection.submit => const SubmitScreen(),
+      DesktopSection.submit => SubmitScreen(isActive: isActive),
     };
   }
 

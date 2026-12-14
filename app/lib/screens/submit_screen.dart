@@ -4,7 +4,13 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../theme/app_theme.dart';
 
 class SubmitScreen extends StatefulWidget {
-  const SubmitScreen({super.key});
+  /// Whether this is the visible desktop section. The section's State is
+  /// kept alive, so the parent flips this when it is selected and a form
+  /// that was already submitted comes back empty. Defaults to true for the
+  /// route Settings pushes, where the screen is built fresh.
+  final bool isActive;
+
+  const SubmitScreen({super.key, this.isActive = true});
 
   @override
   State<SubmitScreen> createState() => _SubmitScreenState();
@@ -16,6 +22,21 @@ class _SubmitScreenState extends State<SubmitScreen> {
   bool _isSubmitting = false;
   String? _errorMessage;
   bool _submitted = false;
+
+  @override
+  void didUpdateWidget(SubmitScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Only after a success: text typed but not yet submitted is kept.
+    if (!oldWidget.isActive && widget.isActive && _submitted) _resetForm();
+  }
+
+  void _resetForm() {
+    setState(() {
+      _submitted = false;
+      _urlController.clear();
+      _titleController.clear();
+    });
+  }
 
   @override
   void dispose() {
@@ -163,13 +184,7 @@ class _SubmitScreenState extends State<SubmitScreen> {
           ),
           const SizedBox(height: 32),
           OutlinedButton(
-            onPressed: () {
-              setState(() {
-                _submitted = false;
-                _urlController.clear();
-                _titleController.clear();
-              });
-            },
+            onPressed: _resetForm,
             child: const Text('Submit another'),
           ),
         ],

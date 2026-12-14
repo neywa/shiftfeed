@@ -9,12 +9,13 @@ import '../theme/app_theme.dart';
 import '../widgets/error_state.dart';
 import '../widgets/main_app_bar.dart';
 import '../widgets/offline_banner.dart';
+import 'desktop_sections.dart';
 
 class VersionsScreen extends StatefulWidget {
   /// Whether this screen is the visible tab (mobile) or centre-column
   /// section (desktop). Both keep the State alive in an `IndexedStack`, so
   /// `initState` runs only once; the parent flips this when the screen is
-  /// selected so a previously-empty/failed load can self-heal on revisit.
+  /// selected so an empty, failed or stale load is redone on revisit.
   final bool isActive;
 
   /// True when this screen is a bottom-nav tab: it then wears the shared
@@ -22,10 +23,14 @@ class VersionsScreen extends StatefulWidget {
   /// desktop section, which keeps its own descriptive title.
   final bool isTab;
 
+  /// Clock for the stale check ([kSectionStaleAfter]); a test seam.
+  final DateTime Function() now;
+
   const VersionsScreen({
     super.key,
     this.isActive = true,
     this.isTab = false,
+    @visibleForTesting this.now = DateTime.now,
   });
 
   @override
@@ -40,6 +45,9 @@ class _VersionsScreenState extends State<VersionsScreen> {
   bool _isLoading = true;
   bool _loadFailed = false;
 
+  /// When the list last loaded successfully, for the stale check.
+  DateTime? _loadedAt;
+
   @override
   void initState() {
     super.initState();
@@ -49,17 +57,25 @@ class _VersionsScreenState extends State<VersionsScreen> {
   @override
   void didUpdateWidget(VersionsScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    // Self-heal: the IndexedStack keeps this State alive, so initState only
-    // ran once at launch. When the tab becomes visible again, re-attempt a
-    // load that previously came up empty or failed. Skip the refetch when
-    // data is already valid or a load is in flight (avoids hammering on
-    // every tab tap).
-    if (!oldWidget.isActive &&
-        widget.isActive &&
-        !_isLoading &&
-        (_versions.isEmpty || _loadFailed)) {
-      _loadVersions();
-    }
+    if (!oldWidget.isActive && widget.isActive) _reloadOnRevisit();
+  }
+
+  /// The `IndexedStack` keeps this State alive, so `initState` ran only
+  /// once. On a revisit, reload if the last load failed or came up empty,
+  /// or if the data is older than [kSectionStaleAfter]. Skipped when the
+  /// data is fresh or a load is in flight.
+  ///
+  /// After the frame, like the CVE and releases screens' reloads: this is
+  /// called from didUpdateWidget.
+  void _reloadOnRevisit() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !widget.isActive || _isLoading) return;
+      if (_versions.isEmpty ||
+          _loadFailed ||
+          isSectionStale(_loadedAt, widget.now())) {
+        _loadVersions();
+      }
+    });
   }
 
   Future<void> _loadVersions() async {
@@ -79,7 +95,7 @@ class _VersionsScreenState extends State<VersionsScreen> {
       // then drop the ones that have reached End of Life. `unknown` (a row
       // not yet lifecycle-synced) is deliberately kept — it renders an
       // honest 'UNKNOWN' badge rather than being hidden or mislabelled.
-      final now = DateTime.now();
+      final now = widget.now();
       final shown = <OcpVersion>[];
       final phases = <OcpSupportPhase>[];
       for (final v in active) {
@@ -93,6 +109,7 @@ class _VersionsScreenState extends State<VersionsScreen> {
       setState(() {
         _versions = shown;
         _phases = phases;
+        _loadedAt = now;
         _isLoading = false;
       });
     } on RepoException {

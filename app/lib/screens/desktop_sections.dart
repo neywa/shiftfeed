@@ -7,10 +7,26 @@ import 'package:flutter/material.dart';
 /// (the same rule as `NavTab` in nav_tabs.dart, for the same reason).
 enum DesktopSection { feed, versions, cves, releases, saved, submit }
 
+/// How old a section's last successful load may be before a revisit reloads
+/// it. Sections are kept alive, so without this a tab left open would show
+/// its first load forever. The scraper runs hourly.
+const Duration kSectionStaleAfter = Duration(minutes: 10);
+
+/// Whether data loaded at [loadedAt] is too old to show again at [now].
+/// Null (never loaded) is not stale: that is the screens' empty / failed
+/// self-heal.
+bool isSectionStale(DateTime? loadedAt, DateTime now) =>
+    loadedAt != null && now.difference(loadedAt) > kSectionStaleAfter;
+
 /// Shows [current] and keeps every section visited so far alive behind it,
 /// so a section's scroll position, filters and loaded rows survive a trip
 /// elsewhere. A section is built the first time it becomes [current], never
 /// before: the screens fetch in `initState`.
+///
+/// A system back (browser Back, Android back) on any section but the feed
+/// calls [onBackToFeed] instead of leaving the app. On the feed it is not
+/// intercepted. Only the desktop layout builds this widget, so mobile's own
+/// back handling is untouched.
 ///
 /// Its own widget, not a HomeScreen method, so it can be tested without
 /// HomeScreen's Supabase-backed state.
@@ -18,10 +34,14 @@ class DesktopSectionStack extends StatefulWidget {
   final DesktopSection current;
   final Widget Function(DesktopSection section) builder;
 
+  /// Must make [DesktopSection.feed] the [current] section.
+  final VoidCallback onBackToFeed;
+
   const DesktopSectionStack({
     super.key,
     required this.current,
     required this.builder,
+    required this.onBackToFeed,
   });
 
   @override
@@ -39,20 +59,27 @@ class _DesktopSectionStackState extends State<DesktopSectionStack> {
 
   @override
   Widget build(BuildContext context) {
-    return IndexedStack(
-      index: widget.current.index,
-      sizing: StackFit.expand,
-      children: [
-        for (final section in DesktopSection.values)
-          // IndexedStack hides the others from paint, taps and semantics,
-          // but leaves them reachable with the Tab key.
-          ExcludeFocus(
-            excluding: section != widget.current,
-            child: _visited.contains(section)
-                ? widget.builder(section)
-                : const SizedBox.shrink(),
-          ),
-      ],
+    final onFeed = widget.current == DesktopSection.feed;
+    return PopScope(
+      canPop: onFeed,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && !onFeed) widget.onBackToFeed();
+      },
+      child: IndexedStack(
+        index: widget.current.index,
+        sizing: StackFit.expand,
+        children: [
+          for (final section in DesktopSection.values)
+            // IndexedStack hides the others from paint, taps and semantics,
+            // but leaves them reachable with the Tab key.
+            ExcludeFocus(
+              excluding: section != widget.current,
+              child: _visited.contains(section)
+                  ? widget.builder(section)
+                  : const SizedBox.shrink(),
+            ),
+        ],
+      ),
     );
   }
 }

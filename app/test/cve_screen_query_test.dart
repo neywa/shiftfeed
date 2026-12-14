@@ -255,6 +255,106 @@ void main() {
     });
   });
 
+  group('stale reload on revisit', () {
+    late DateTime clock;
+    setUp(() => clock = DateTime.utc(2026, 12, 14, 12));
+
+    /// Leaves the screen, lets [away] pass and comes back.
+    Future<void> revisit(
+      WidgetTester tester,
+      FakeCveRepository repo,
+      Duration away,
+    ) async {
+      Widget screen(bool active) => host(
+        CveScreen(repository: repo, isActive: active, now: () => clock),
+      );
+      await tester.pumpWidget(screen(false));
+      await tester.pumpAndSettle();
+      clock = clock.add(away);
+      await tester.pumpWidget(screen(true));
+      await tester.pumpAndSettle();
+    }
+
+    for (final width in [384.0, 1280.0]) {
+      testWidgets('11 min reloads page one, sort and filters kept ($width)', (
+        tester,
+      ) async {
+        final repo = FakeCveRepository(pageFor: (_) => _page(1, 50));
+        setSurface(tester, width);
+        await tester.pumpWidget(
+          host(CveScreen(repository: repo, now: () => clock)),
+        );
+        await tester.pumpAndSettle();
+        if (width >= 900) {
+          await tester.tap(
+            find.byKey(const ValueKey('cve-more-filters-toggle')),
+          );
+          await tester.pumpAndSettle();
+        }
+        await tester.tap(_pill('CVE ID'));
+        await tester.pumpAndSettle();
+        await tester.tap(_pill('HIGH'));
+        await tester.pumpAndSettle();
+        // Scrolled, so the reload's jump to the top has something to do.
+        double offset() => tester
+            .widget<CustomScrollView>(find.byType(CustomScrollView))
+            .controller!
+            .offset;
+        await tester.drag(find.byType(CveRecordRow).at(1), const Offset(0, -300));
+        await tester.pumpAndSettle();
+        expect(offset(), greaterThan(0));
+        final before = repo.calls.length;
+
+        await revisit(tester, repo, const Duration(minutes: 11));
+        expect(tester.takeException(), isNull);
+        expect(repo.calls, hasLength(before + 1));
+        expect(repo.calls.last.offset, 0);
+        expect(repo.calls.last.sort, CveSort.number);
+        expect(repo.calls.last.filters.severities, {CveSeverity.high});
+        expect(offset(), 0);
+      });
+    }
+
+    testWidgets('5 min does not reload', (tester) async {
+      final repo = FakeCveRepository();
+      await _pump(tester, CveScreen(repository: repo, now: () => clock));
+      await revisit(tester, repo, const Duration(minutes: 5));
+      expect(repo.calls, hasLength(1));
+    });
+
+    testWidgets('not while a load is in flight', (tester) async {
+      final repo = FakeCveRepository(manual: true);
+      setSurface(tester, 384);
+      Widget screen(bool active) => host(
+        CveScreen(repository: repo, isActive: active, now: () => clock),
+      );
+      await tester.pumpWidget(screen(true));
+      await tester.pump();
+      await tester.pumpWidget(screen(false));
+      clock = clock.add(const Duration(minutes: 11));
+      await tester.pumpWidget(screen(true));
+      await tester.pump();
+      expect(repo.calls, hasLength(1));
+      repo.pending.single.complete([]);
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('a failed stale reload keeps the rows, next visit retries', (
+      tester,
+    ) async {
+      final repo = FakeCveRepository();
+      await _pump(tester, CveScreen(repository: repo, now: () => clock));
+      repo.failRecords = true;
+      await revisit(tester, repo, const Duration(minutes: 11));
+      expect(repo.calls, hasLength(2));
+      expect(find.byType(CveRecordRow), findsOneWidget);
+
+      repo.failRecords = false;
+      await revisit(tester, repo, const Duration(minutes: 1));
+      expect(repo.calls, hasLength(3));
+    });
+  });
+
   testWidgets('an empty filtered result offers Clear filters', (tester) async {
     final repo = FakeCveRepository(
       pageFor: (c) => c.filters.severities.isEmpty ? _page(1, 3) : [],

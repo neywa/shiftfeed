@@ -7,6 +7,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shiftfeed/models/article.dart';
 import 'package:shiftfeed/repositories/article_repository.dart';
@@ -55,11 +56,19 @@ Finder _counter(DesktopSection section) => find.byWidgetPredicate(
 void main() {
   late DesktopSection current;
   late StateSetter setOuter;
+  var backs = 0;
 
   Widget stack(Widget Function(DesktopSection) builder) => StatefulBuilder(
     builder: (context, setState) {
       setOuter = setState;
-      return DesktopSectionStack(current: current, builder: builder);
+      return DesktopSectionStack(
+        current: current,
+        builder: builder,
+        onBackToFeed: () {
+          backs++;
+          setState(() => current = DesktopSection.feed);
+        },
+      );
     },
   );
 
@@ -68,7 +77,85 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  setUp(() => current = DesktopSection.feed);
+  setUp(() {
+    current = DesktopSection.feed;
+    backs = 0;
+  });
+
+  group('system back', () {
+    /// Counts `SystemNavigator.pop`, i.e. the app being left.
+    int Function() countExits(WidgetTester tester) {
+      var exits = 0;
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'SystemNavigator.pop') exits++;
+        return null;
+      });
+      addTearDown(
+        () =>
+            messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      return () => exits;
+    }
+
+    testWidgets('from any other section it selects the feed, repeatedly', (
+      tester,
+    ) async {
+      final exits = countExits(tester);
+      await tester.pumpWidget(host(stack(_Counter.new)));
+      final feed = tester.state(_counter(DesktopSection.feed));
+      for (final s in DesktopSection.values) {
+        if (s == DesktopSection.feed) continue;
+        await show(tester, s);
+        expect(await tester.binding.handlePopRoute(), isTrue);
+        await tester.pumpAndSettle();
+        expect(current, DesktopSection.feed, reason: 'back from ${s.name}');
+        expect(find.text('feed 0').hitTestable(), findsOneWidget);
+      }
+      expect(backs, DesktopSection.values.length - 1);
+      expect(exits(), 0);
+      // The home route was never popped: the feed is the same State.
+      expect(tester.state(_counter(DesktopSection.feed)), same(feed));
+    });
+
+    testWidgets('on the feed it is not intercepted', (tester) async {
+      final exits = countExits(tester);
+      await tester.pumpWidget(host(stack(_Counter.new)));
+      expect(await tester.binding.handlePopRoute(), isFalse);
+      expect(exits(), 1);
+      expect(backs, 0);
+    });
+
+    testWidgets('a route on top pops before the section changes', (
+      tester,
+    ) async {
+      await tester.pumpWidget(host(stack(_Counter.new)));
+      await show(tester, DesktopSection.cves);
+      tester
+          .state<NavigatorState>(find.byType(Navigator))
+          .push(MaterialPageRoute<void>(builder: (_) => const Text('detail')));
+      await tester.pumpAndSettle();
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('detail'), findsNothing);
+      expect(current, DesktopSection.cves);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(current, DesktopSection.feed);
+    });
+  });
+
+  test('isSectionStale: older than 10 minutes, and never for null', () {
+    final t = DateTime.utc(2026, 12, 14, 12);
+    expect(isSectionStale(null, t), isFalse);
+    expect(isSectionStale(t, t.add(kSectionStaleAfter)), isFalse);
+    expect(
+      isSectionStale(t, t.add(kSectionStaleAfter + const Duration(seconds: 1))),
+      isTrue,
+    );
+  });
 
   group('DesktopSectionStack', () {
     testWidgets('builds a section on its first visit, never before', (
@@ -235,6 +322,22 @@ void main() {
           ),
           reason: '$screen is a desktop section; use _showSection',
         );
+      }
+    });
+
+    test('back returns to the feed, and every section learns isActive', () {
+      expect(
+        source,
+        contains('onBackToFeed: () => _showSection(DesktopSection.feed)'),
+      );
+      for (final screen in [
+        'VersionsScreen',
+        'CveScreen',
+        'ReleasesScreen',
+        'BookmarksScreen',
+        'SubmitScreen',
+      ]) {
+        expect(source, contains('$screen(isActive: isActive)'));
       }
     });
 

@@ -11,6 +11,7 @@ import '../widgets/error_state.dart';
 import '../widgets/filter_pill.dart';
 import '../widgets/main_app_bar.dart';
 import '../widgets/offline_banner.dart';
+import 'desktop_sections.dart';
 
 /// The widest the pushed detail page's content is drawn, in dp. Advisory
 /// and description text stretched across a 1920 window runs far past a
@@ -31,7 +32,7 @@ class CveScreen extends StatefulWidget {
   /// Whether this screen is the visible tab (mobile) or centre-column
   /// section (desktop). Both keep the State alive in an `IndexedStack`, so
   /// `initState` runs only once; the parent flips this when the screen is
-  /// selected so a previously-empty/failed load can self-heal on revisit.
+  /// selected so an empty, failed or stale load is redone on revisit.
   /// Defaults to true for the route a LATEST CVES row pushes, where the
   /// screen is built fresh.
   final bool isActive;
@@ -53,12 +54,16 @@ class CveScreen extends StatefulWidget {
   /// page of the list: the detail view fetches by id.
   final String? initialCveId;
 
+  /// Clock for the stale check ([kSectionStaleAfter]); a test seam.
+  final DateTime Function() now;
+
   const CveScreen({
     super.key,
     this.isActive = true,
     this.isTab = false,
     this.initialCveId,
     this.repository,
+    @visibleForTesting this.now = DateTime.now,
   });
 
   @override
@@ -80,6 +85,9 @@ class _CveScreenState extends State<CveScreen> {
   bool _loadFailed = false;
   bool _isLoadingMore = false;
   bool _hasMore = true;
+
+  /// When page one last loaded successfully, for the stale check.
+  DateTime? _loadedAt;
 
   /// Bumped by every [_load]. A response from an older generation (the user
   /// changed a filter while it was in flight) is dropped, so a slow page
@@ -121,16 +129,25 @@ class _CveScreenState extends State<CveScreen> {
   @override
   void didUpdateWidget(CveScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    // Self-heal on tab revisit, same pattern as VersionsScreen. The
-    // IndexedStack keeps this State alive, so initState only ran once at
-    // launch; re-attempt a load that came up empty or failed, but skip
-    // when data is already good or a load is in flight.
-    if (!oldWidget.isActive &&
-        widget.isActive &&
-        !_isLoading &&
-        (_records.isEmpty || _loadFailed)) {
-      _load();
-    }
+    if (!oldWidget.isActive && widget.isActive) _reloadOnRevisit();
+  }
+
+  /// The `IndexedStack` keeps this State alive, so `initState` ran only
+  /// once. On a revisit, reload if the last load failed or came up empty,
+  /// or if the data is older than [kSectionStaleAfter]. Skipped when the
+  /// data is fresh or a load is in flight. The sort and filters are State fields, so a reload keeps them.
+  ///
+  /// After the frame, because this is called from didUpdateWidget and a
+  /// load jumps the list to the top, which must not happen mid-build.
+  void _reloadOnRevisit() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !widget.isActive || _isLoading || _isLoadingMore) return;
+      if (_records.isEmpty ||
+          _loadFailed ||
+          isSectionStale(_loadedAt, widget.now())) {
+        _load();
+      }
+    });
   }
 
   CveFilters get _filters => CveFilters(
@@ -170,6 +187,7 @@ class _CveScreenState extends State<CveScreen> {
       if (!mounted || gen != _loadGen) return;
       setState(() {
         _records = rows;
+        _loadedAt = widget.now();
         _hasMore = rows.length == _pageSize;
         _isLoading = false;
       });

@@ -9,6 +9,7 @@ import '../widgets/cve_record_row.dart' show cveHeaderStyle, formatCveDate;
 import '../widgets/error_state.dart';
 import '../widgets/filter_pill.dart';
 import '../widgets/offline_banner.dart';
+import 'desktop_sections.dart';
 
 /// Below this width (the screen's own, from its LayoutBuilder) the releases
 /// list is the mobile layout: two-line rows, the PROJECT row scrolling away
@@ -35,10 +36,21 @@ class ReleasesScreen extends StatefulWidget {
   /// Test seam: [openArticle] would launch a URL or push a WebView.
   final ReleaseArticleOpener? onOpenArticle;
 
+  /// Whether this is the visible centre-column section. The State is kept
+  /// alive in an `IndexedStack`, so `initState` runs only once; the parent
+  /// flips this when the section is selected so an empty, failed or stale
+  /// load is redone on revisit.
+  final bool isActive;
+
+  /// Clock for the stale check ([kSectionStaleAfter]); a test seam.
+  final DateTime Function() now;
+
   const ReleasesScreen({
     super.key,
+    this.isActive = true,
     this.repository,
     @visibleForTesting this.onOpenArticle,
+    @visibleForTesting this.now = DateTime.now,
   });
 
   @override
@@ -65,6 +77,9 @@ class _ReleasesScreenState extends State<ReleasesScreen> {
   bool _isLoadingMore = false;
   bool _hasMore = true;
 
+  /// When page one last loaded successfully, for the stale check.
+  DateTime? _loadedAt;
+
   /// Bumped by every [_load]. A response from an older generation (the
   /// project changed while it was in flight) is dropped.
   int _loadGen = 0;
@@ -74,6 +89,30 @@ class _ReleasesScreenState extends State<ReleasesScreen> {
     super.initState();
     _scrollController.addListener(_onScroll);
     _load();
+  }
+
+  @override
+  void didUpdateWidget(ReleasesScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!oldWidget.isActive && widget.isActive) _reloadOnRevisit();
+  }
+
+  /// The `IndexedStack` keeps this State alive, so `initState` ran only
+  /// once. On a revisit, reload if the last load failed or came up empty,
+  /// or if the data is older than [kSectionStaleAfter]. Skipped when the
+  /// data is fresh or a load is in flight. The project filter is a State field, so a reload keeps it.
+  ///
+  /// After the frame, because this is called from didUpdateWidget and a
+  /// load jumps the list to the top, which must not happen mid-build.
+  void _reloadOnRevisit() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !widget.isActive || _isLoading || _isLoadingMore) return;
+      if (_articles.isEmpty ||
+          _loadFailed ||
+          isSectionStale(_loadedAt, widget.now())) {
+        _load();
+      }
+    });
   }
 
   @override
@@ -106,6 +145,7 @@ class _ReleasesScreenState extends State<ReleasesScreen> {
       if (!mounted || gen != _loadGen) return;
       setState(() {
         _articles = rows;
+        _loadedAt = widget.now();
         _hasMore = rows.length == _pageSize;
         _isLoading = false;
       });
