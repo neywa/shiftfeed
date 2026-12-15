@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -49,6 +50,51 @@ const double _kRightSidebarWidth = 280;
 /// Font size of the desktop sidebar's wordmark. Its vertical [ProBadge] is
 /// sized off this so the two stay in step.
 const double _kSidebarWordmarkSize = 24;
+
+/// Padding above and below the sidebar wordmark, inside the header band.
+const double _kDesktopHeaderPadding = 24;
+
+/// Height of the centre header band's search field.
+const double _kDesktopSearchHeight = 40;
+
+/// The least room the band leaves above and below the search field.
+const double _kDesktopSearchMinGap = 8;
+
+/// Height of the desktop header band: the sidebar's title block and the
+/// centre column's top bar, which must match so their dividers share a
+/// pixel row. 24 + the taller of the wordmark's line box and its PRO badge
+/// + 24, or the search field plus 8 above and below if that is more.
+///
+/// Measured, not computed: the wordmark's line box depends on the font's
+/// metrics, the ambient [DefaultTextStyle] and the text scale, the way
+/// [FilterPill.heightOf] measures a pill. Call it from a context under the
+/// Scaffold, where the wordmark itself resolves its style.
+double desktopHeaderHeightOf(BuildContext context) {
+  // Mirrors WordmarkText: "Shift" upright, "FEED" italic, Plex Sans Bold.
+  final painter = TextPainter(
+    text: TextSpan(
+      style: DefaultTextStyle.of(context).style.merge(
+            const TextStyle(
+              fontFamily: kFontSans,
+              fontSize: _kSidebarWordmarkSize,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+      children: const [
+        TextSpan(text: 'Shift'),
+        TextSpan(text: 'FEED', style: TextStyle(fontStyle: FontStyle.italic)),
+      ],
+    ),
+    textDirection: TextDirection.ltr,
+    textScaler: MediaQuery.textScalerOf(context),
+  )..layout();
+  final content = math.max(painter.height, kFontBox * _kSidebarWordmarkSize);
+  painter.dispose();
+  return math.max(
+    _kDesktopHeaderPadding * 2 + content,
+    _kDesktopSearchHeight + _kDesktopSearchMinGap * 2,
+  );
+}
 const Color _kReleaseGreen = Color(0xFF00AA44);
 const Color _kSecurityOrange = Color(0xFFFF6600);
 const String _kOcpVersionsSource = 'OCP Versions';
@@ -109,6 +155,20 @@ class _HomeScreenState extends State<HomeScreen> {
   /// notifications on top.
   final GlobalKey<NavigatorState> _settingsNavigatorKey =
       GlobalKey<NavigatorState>();
+
+  /// Per section, bumped by the header band's refresh button; the section's
+  /// screen reloads when its token changes. Versions, CVEs and Releases.
+  final Map<DesktopSection, int> _refreshTokens = {};
+
+  /// Rebuild the header band when a nested Navigator's stack changes, so
+  /// refresh greys out and the Back arrow shows while a CVE detail, About
+  /// or CVE notifications is open. One observer per Navigator: an observer attaches to only one.
+  late final _CanPopObserver _cveObserver = _CanPopObserver(
+    _onNestedStackChanged,
+  );
+  late final _CanPopObserver _settingsObserver = _CanPopObserver(
+    _onNestedStackChanged,
+  );
 
   /// Layout mode is owned by [LayoutNotifier] (persisted across launches).
   /// Reading via [context.watch] in build registers the home screen as a
@@ -633,6 +693,24 @@ class _HomeScreenState extends State<HomeScreen> {
         _ => null,
       };
 
+  /// The observer on [section]'s nested Navigator, if it has one.
+  _CanPopObserver? _nestedObserver(DesktopSection section) =>
+      switch (section) {
+        DesktopSection.cves => _cveObserver,
+        DesktopSection.settings => _settingsObserver,
+        _ => null,
+      };
+
+  /// The current section's nested Navigator when it has a page (a CVE
+  /// detail, About, CVE notifications) open over its first route; null
+  /// otherwise. A bottom sheet on top doesn't count: the header shows no
+  /// Back arrow over a sheet.
+  NavigatorState? _desktopBackTarget() {
+    final nested = _nestedNavigatorKey(_desktopSection)?.currentState;
+    if (nested == null || !nested.canPop()) return null;
+    return _nestedObserver(_desktopSection)?.top is PageRoute ? nested : null;
+  }
+
   void _popToFirst(DesktopSection section) => _nestedNavigatorKey(
     section,
   )?.currentState?.popUntil((route) => route.isFirst);
@@ -1079,11 +1157,20 @@ class _HomeScreenState extends State<HomeScreen> {
             child: Row(
               children: [
                 _buildLeftSidebar(),
+                // The header band spans the centre column on every section,
+                // level with the sidebar's title block.
                 Expanded(
-                  child: DesktopSectionStack(
-                    current: _desktopSection,
-                    builder: _buildDesktopSection,
-                    onBack: _onDesktopBack,
+                  child: Column(
+                    children: [
+                      _buildDesktopTopBar(),
+                      Expanded(
+                        child: DesktopSectionStack(
+                          current: _desktopSection,
+                          builder: _buildDesktopSection,
+                          onBack: _onDesktopBack,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 _buildRightSidebar(),
@@ -1095,15 +1182,18 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  /// One centre-column section. The screens keep `isTab: false`, so they
-  /// wear their own titled AppBar; it shows no back arrow because
-  /// HomeScreen is the bottom route (or, in a nested Navigator, because the
-  /// screen is that Navigator's first route).
+  /// One centre-column section. The screens keep `isTab: false`, and inside
+  /// [DesktopSectionStack]'s [DesktopSectionScope] they show no AppBar: the
+  /// header band above is the only bar, with the Back arrow for a page on a
+  /// nested Navigator.
   Widget _buildDesktopSection(DesktopSection section) {
     final isActive = _desktopSection == section;
     return switch (section) {
       DesktopSection.feed => _buildDesktopMain(),
-      DesktopSection.versions => VersionsScreen(isActive: isActive),
+      DesktopSection.versions => VersionsScreen(
+          isActive: isActive,
+          refreshToken: _refreshTokens[section] ?? 0,
+        ),
       // Its own Navigator, so a detail opens in the centre column. The list
       // is a `pages:` entry because that updates on every rebuild; a route
       // builder would keep the first `isActive` forever. The listener keeps
@@ -1114,22 +1204,34 @@ class _HomeScreenState extends State<HomeScreen> {
           onNotification: (_) => true,
           child: Navigator(
             key: _cveNavigatorKey,
-            pages: [MaterialPage<void>(child: CveScreen(isActive: isActive))],
+            observers: [_cveObserver],
+            pages: [
+              MaterialPage<void>(
+                child: CveScreen(
+                  isActive: isActive,
+                  refreshToken: _refreshTokens[section] ?? 0,
+                ),
+              ),
+            ],
             onDidRemovePage: (_) {},
           ),
         ),
-      DesktopSection.releases => ReleasesScreen(isActive: isActive),
+      DesktopSection.releases => ReleasesScreen(
+          isActive: isActive,
+          refreshToken: _refreshTokens[section] ?? 0,
+        ),
       DesktopSection.saved => BookmarksScreen(isActive: isActive),
       DesktopSection.submit => SubmitScreen(isActive: isActive),
       // Its own Navigator, as the CVE section's above and for the same
       // reasons, so About and CVE notifications (pushed by Settings on the
-      // nearest Navigator) open in the centre column with a back arrow to
-      // Settings. The listener is the same one, for the same "nothing left
+      // nearest Navigator) open in the centre column, with the header band's
+      // Back arrow leading back to Settings. The listener is the same one, for the same "nothing left
       // to pop".
       DesktopSection.settings => NotificationListener<NavigationNotification>(
           onNotification: (_) => true,
           child: Navigator(
             key: _settingsNavigatorKey,
+            observers: [_settingsObserver],
             pages: [
               MaterialPage<void>(
                 child: SettingsScreen(
@@ -1140,6 +1242,39 @@ class _HomeScreenState extends State<HomeScreen> {
             onDidRemovePage: (_) {},
           ),
         ),
+    };
+  }
+
+  /// A nested Navigator pushed, popped, removed or replaced a route.
+  /// After the frame, because that can happen during a build.
+  void _onNestedStackChanged() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  /// The header band's refresh: the feed reloads itself, Versions, CVEs and
+  /// Releases reload through their refresh token. Null (disabled) on Saved,
+  /// Submit and Settings, and while a CVE detail, About or CVE
+  /// notifications is open over its section.
+  VoidCallback? _desktopRefreshHandler() {
+    final section = _desktopSection;
+    if (_nestedNavigatorKey(section)?.currentState?.canPop() ?? false) {
+      return null;
+    }
+    return switch (section) {
+      DesktopSection.feed => () => _loadArticles(reset: true),
+      DesktopSection.versions ||
+      DesktopSection.cves ||
+      DesktopSection.releases =>
+        () => setState(
+              () => _refreshTokens[section] =
+                  (_refreshTokens[section] ?? 0) + 1,
+            ),
+      DesktopSection.saved ||
+      DesktopSection.submit ||
+      DesktopSection.settings =>
+        null,
     };
   }
 
@@ -1269,31 +1404,36 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       child: Column(
         children: [
-          Padding(
-            padding: const EdgeInsets.all(24),
-            child: GestureDetector(
-              onLongPress: kDebugMode ? _toggleDevPro : null,
-              behavior: HitTestBehavior.opaque,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Flexible(
-                    child: WordmarkText(
-                      fontSize: _kSidebarWordmarkSize,
-                      color: _textPrimary,
+          // As tall as the centre's header band, with the same divider.
+          _DesktopHeaderBox(
+            key: const ValueKey('desktop-sidebar-header'),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: _kDesktopHeaderPadding,
+              ),
+              child: GestureDetector(
+                onLongPress: kDebugMode ? _toggleDevPro : null,
+                behavior: HitTestBehavior.opaque,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: WordmarkText(
+                        fontSize: _kSidebarWordmarkSize,
+                        color: _textPrimary,
+                      ),
                     ),
-                  ),
-                  if (_isPro) ...[
-                    const SizedBox(width: 6),
-                    const ProBadge.vertical(
-                      height: kFontBox * _kSidebarWordmarkSize,
-                    ),
+                    if (_isPro) ...[
+                      const SizedBox(width: 6),
+                      const ProBadge.vertical(
+                        height: kFontBox * _kSidebarWordmarkSize,
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
           ),
-          Divider(color: _border, height: 1),
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 16),
             child: Column(
@@ -1471,104 +1611,132 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  /// The feed section. The header band above it belongs to the shell
+  /// ([_buildDesktop]), shared by every section.
   Widget _buildDesktopMain() {
     return Column(
       children: [
-        _buildDesktopTopBar(),
         _buildDesktopFeedHeader(),
         Expanded(child: _buildDesktopGrid()),
       ],
     );
   }
 
+  /// The centre column's header band, on every section, and the only bar on
+  /// desktop: the sections drop their AppBars inside [DesktopSectionScope].
+  /// Search and the view toggle act on the feed only, so elsewhere they are
+  /// disabled, not dropped. A Back arrow leads the row while the current
+  /// section's nested Navigator has a page open.
   Widget _buildDesktopTopBar() {
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: _border)),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Container(
-              height: 40,
-              decoration: BoxDecoration(
-                color: _surface,
-                border: Border.all(color: _border),
-                borderRadius: BorderRadius.circular(6),
+    final onFeed = _desktopSection == DesktopSection.feed;
+    final backTarget = _desktopBackTarget();
+    return _DesktopHeaderBox(
+      key: const ValueKey('desktop-header-band'),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        child: Row(
+          children: [
+            // The sections have no AppBars on desktop, so a sub-page's
+            // Back is here. No arrow, and no gap, without one.
+            if (backTarget != null) ...[
+              IconButton(
+                key: const ValueKey('desktop-header-back'),
+                icon: Icon(Icons.arrow_back, color: _textSecondary),
+                tooltip: 'Back',
+                onPressed: () => backTarget.maybePop(),
               ),
-              child: TextField(
-                controller: _searchController,
-                onChanged: _onSearchChanged,
-                style: TextStyle(fontSize: 13, color: _textPrimary),
-                cursorColor: kRed,
-                textAlignVertical: TextAlignVertical.center,
-                decoration: InputDecoration(
-                  hintText: 'Search articles or #tag...',
-                  hintStyle: TextStyle(color: _textMuted, fontSize: 13),
-                  prefixIcon: Icon(
-                    Icons.search,
-                    color: _textMuted,
-                    size: 18,
+              const SizedBox(width: 8),
+            ],
+            Expanded(
+              child: Container(
+                height: _kDesktopSearchHeight,
+                decoration: BoxDecoration(
+                  color: _surface,
+                  border: Border.all(color: _border),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: TextField(
+                  controller: _searchController,
+                  enabled: onFeed,
+                  onChanged: _onSearchChanged,
+                  // The explicit colour would hide the disabled greying.
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: onFeed
+                        ? _textPrimary
+                        : Theme.of(context).disabledColor,
                   ),
-                  suffixIcon: _searchQuery.isEmpty
-                      ? null
-                      : IconButton(
-                          icon: Icon(
-                            Icons.clear,
-                            size: 16,
-                            color: _textMuted,
+                  cursorColor: kRed,
+                  textAlignVertical: TextAlignVertical.center,
+                  decoration: InputDecoration(
+                    hintText: 'Search articles or #tag...',
+                    hintStyle: TextStyle(color: _textMuted, fontSize: 13),
+                    prefixIcon: Icon(
+                      Icons.search,
+                      color: _textMuted,
+                      size: 18,
+                    ),
+                    suffixIcon: !onFeed || _searchQuery.isEmpty
+                        ? null
+                        : IconButton(
+                            icon: Icon(
+                              Icons.clear,
+                              size: 16,
+                              color: _textMuted,
+                            ),
+                            onPressed: _clearSearch,
+                            tooltip: 'Clear search',
                           ),
-                          onPressed: _clearSearch,
-                          tooltip: 'Clear search',
-                        ),
-                  border: InputBorder.none,
-                  isCollapsed: true,
-                  contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                    border: InputBorder.none,
+                    isCollapsed: true,
+                    contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                  ),
                 ),
               ),
             ),
-          ),
-          const SizedBox(width: 16),
-          IconButton(
-            icon: Icon(Icons.refresh, color: _textSecondary),
-            tooltip: 'Refresh',
-            onPressed: () => _loadArticles(reset: true),
-          ),
-          IconButton(
-            icon: const Icon(Icons.auto_awesome, size: 18, color: kRed),
-            onPressed: _openDigest,
-            tooltip: 'AI Daily Briefing',
-          ),
-          const SizedBox(width: 8),
-          _ViewToggle(
-            viewMode: _viewMode,
-            onChanged: (mode) => context.read<LayoutNotifier>().setMode(mode),
-          ),
-          const SizedBox(width: 4),
-          IconButton(
-            icon: Icon(Icons.notifications_none, color: _textSecondary),
-            onPressed: null,
-          ),
-          const SizedBox(width: 4),
-          IconButton(
-            icon: Icon(Icons.settings, color: _textSecondary),
-            tooltip: 'Settings',
-            onPressed: () => _showSection(DesktopSection.settings),
-          ),
-          const SizedBox(width: 8),
-          Consumer<ThemeNotifier>(
-            builder: (context, notifier, _) => IconButton(
-              icon: Icon(
-                notifier.isDark ? Icons.light_mode : Icons.dark_mode,
-                size: 18,
-                color: _textSecondary,
-              ),
-              onPressed: notifier.toggle,
-              tooltip: notifier.isDark ? 'Light mode' : 'Dark mode',
+            const SizedBox(width: 16),
+            IconButton(
+              icon: Icon(Icons.refresh, color: _textSecondary),
+              tooltip: 'Refresh',
+              onPressed: _desktopRefreshHandler(),
             ),
-          ),
-        ],
+            IconButton(
+              icon: const Icon(Icons.auto_awesome, size: 18, color: kRed),
+              onPressed: _openDigest,
+              tooltip: 'AI Daily Briefing',
+            ),
+            const SizedBox(width: 8),
+            _ViewToggle(
+              viewMode: _viewMode,
+              onChanged: onFeed
+                  ? (mode) => context.read<LayoutNotifier>().setMode(mode)
+                  : null,
+            ),
+            const SizedBox(width: 4),
+            IconButton(
+              icon: Icon(Icons.notifications_none, color: _textSecondary),
+              onPressed: null,
+            ),
+            const SizedBox(width: 4),
+            IconButton(
+              icon: Icon(Icons.settings, color: _textSecondary),
+              tooltip: 'Settings',
+              onPressed: () => _showSection(DesktopSection.settings),
+            ),
+            const SizedBox(width: 8),
+            Consumer<ThemeNotifier>(
+              builder: (context, notifier, _) => IconButton(
+                icon: Icon(
+                  notifier.isDark ? Icons.light_mode : Icons.dark_mode,
+                  size: 18,
+                  color: _textSecondary,
+                ),
+                onPressed: notifier.toggle,
+                tooltip: notifier.isDark ? 'Light mode' : 'Dark mode',
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1672,7 +1840,6 @@ class _HomeScreenState extends State<HomeScreen> {
       final grid = GridView.builder(
         controller: _scrollController,
         padding: const EdgeInsets.all(20),
-        clipBehavior: Clip.none,
         gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
           maxCrossAxisExtent: 500,
           mainAxisExtent: 236,
@@ -2045,9 +2212,71 @@ class _PollingIndicator extends StatelessWidget {
   }
 }
 
+/// Tells HomeScreen that a nested Navigator's stack changed, and tracks
+/// that Navigator's top route, so the header band can tell a page (a CVE
+/// detail, About) from a bottom sheet, which also makes `canPop()` true.
+class _CanPopObserver extends NavigatorObserver {
+  final VoidCallback onChange;
+
+  /// The Navigator's top route. The first `pages:` route arrives as a push.
+  Route<dynamic>? top;
+
+  _CanPopObserver(this.onChange);
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    top = route;
+    onChange();
+  }
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (identical(route, top)) top = previousRoute;
+    onChange();
+  }
+
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (identical(route, top)) top = previousRoute;
+    onChange();
+  }
+
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
+    if (identical(oldRoute, top)) top = newRoute;
+    onChange();
+  }
+}
+
+/// The desktop header band's box: [desktopHeaderHeightOf] tall, its child
+/// centred vertically, then a 1px divider. The sidebar's title block and
+/// the centre column's top bar both use it, so their dividers sit on one
+/// pixel row by construction.
+class _DesktopHeaderBox extends StatelessWidget {
+  final Widget child;
+
+  const _DesktopHeaderBox({super.key, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SizedBox(
+          height: desktopHeaderHeightOf(context),
+          child: Align(alignment: Alignment.centerLeft, child: child),
+        ),
+        Divider(height: 1, color: borderOf(context)),
+      ],
+    );
+  }
+}
+
 class _ViewToggle extends StatelessWidget {
   final ViewMode viewMode;
-  final ValueChanged<ViewMode> onChanged;
+
+  /// Null disables both segments; the current mode still shows, greyed.
+  final ValueChanged<ViewMode>? onChanged;
 
   const _ViewToggle({required this.viewMode, required this.onChanged});
 
@@ -2067,13 +2296,13 @@ class _ViewToggle extends StatelessWidget {
           _ToggleBtn(
             icon: Icons.grid_view_rounded,
             selected: viewMode == ViewMode.grid,
-            onTap: () => onChanged(ViewMode.grid),
+            onTap: onChanged == null ? null : () => onChanged!(ViewMode.grid),
           ),
           Container(width: 1, height: 28, color: border),
           _ToggleBtn(
             icon: Icons.view_list_rounded,
             selected: viewMode == ViewMode.list,
-            onTap: () => onChanged(ViewMode.list),
+            onTap: onChanged == null ? null : () => onChanged!(ViewMode.list),
           ),
         ],
       ),
@@ -2084,7 +2313,9 @@ class _ViewToggle extends StatelessWidget {
 class _ToggleBtn extends StatelessWidget {
   final IconData icon;
   final bool selected;
-  final VoidCallback onTap;
+
+  /// Null when the toggle is disabled.
+  final VoidCallback? onTap;
 
   const _ToggleBtn({
     required this.icon,
@@ -2095,8 +2326,19 @@ class _ToggleBtn extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final secondary = textSecondaryOf(context);
+    final Color iconColor;
+    final Color fill;
+    if (onTap == null) {
+      // Disabled: both icons greyed, the current mode still marked.
+      final muted = textMutedOf(context);
+      iconColor = muted;
+      fill = selected ? muted.withValues(alpha: 0.15) : Colors.transparent;
+    } else {
+      iconColor = selected ? kRed : secondary;
+      fill = selected ? kRed.withValues(alpha: 0.15) : Colors.transparent;
+    }
     return Material(
-      color: selected ? kRed.withValues(alpha: 0.15) : Colors.transparent,
+      color: fill,
       child: InkWell(
         onTap: onTap,
         child: SizedBox(
@@ -2106,7 +2348,7 @@ class _ToggleBtn extends StatelessWidget {
             child: Icon(
               icon,
               size: 16,
-              color: selected ? kRed : secondary,
+              color: iconColor,
             ),
           ),
         ),

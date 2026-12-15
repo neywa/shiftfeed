@@ -19,6 +19,7 @@ import '../services/entitlement_service.dart';
 import '../services/notification_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/paywall_sheet.dart';
+import 'desktop_sections.dart';
 
 class CveNotificationsScreen extends StatefulWidget {
   const CveNotificationsScreen({super.key});
@@ -68,7 +69,11 @@ class _CveNotificationsScreenState extends State<CveNotificationsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('CVE notifications')),
+      // In the desktop Settings section the shell's header band is the only
+      // bar, and it carries the Back arrow.
+      appBar: DesktopSectionScope.maybeOf(context) != null
+          ? null
+          : AppBar(title: const Text('CVE notifications')),
       body: !_loaded
           ? const Center(
               child: SizedBox(

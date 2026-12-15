@@ -16,6 +16,7 @@ import '../widgets/error_state.dart';
 import '../widgets/main_app_bar.dart';
 import '../widgets/offline_banner.dart';
 import '../widgets/paywall_sheet.dart';
+import 'desktop_sections.dart';
 
 class BookmarksScreen extends StatefulWidget {
   /// True when this screen is a bottom-nav tab: it then wears the shared
@@ -273,6 +274,9 @@ class _BookmarksScreenState extends State<BookmarksScreen>
               // The cards here honour the view mode, so that toggle stays
               // live; there is no search on this screen, so it greys out.
               ? const MainAppBar(viewToggleEnabled: true)
+              : DesktopSectionScope.maybeOf(context) != null
+              // In a desktop section the shell's header band is the only bar.
+              ? null
               : AppBar(
                   backgroundColor: bgOf(context),
                   title: const Text(

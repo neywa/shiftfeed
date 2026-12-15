@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../theme/app_theme.dart';
+import 'desktop_sections.dart';
 
 class SubmitScreen extends StatefulWidget {
   /// Whether this is the visible desktop section. The section's State is
@@ -132,17 +133,20 @@ class _SubmitScreenState extends State<SubmitScreen> {
 
     return Scaffold(
       backgroundColor: bgOf(context),
-      appBar: AppBar(
-        backgroundColor: bgOf(context),
-        title: const Text(
-          'SUBMIT A LINK',
-          style: TextStyle(fontSize: 11, letterSpacing: 2),
-        ),
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1),
-          child: Container(height: 1, color: kRed),
-        ),
-      ),
+      // In a desktop section the shell's header band is the only bar.
+      appBar: DesktopSectionScope.maybeOf(context) != null
+          ? null
+          : AppBar(
+              backgroundColor: bgOf(context),
+              title: const Text(
+                'SUBMIT A LINK',
+                style: TextStyle(fontSize: 11, letterSpacing: 2),
+              ),
+              bottom: PreferredSize(
+                preferredSize: const Size.fromHeight(1),
+                child: Container(height: 1, color: kRed),
+              ),
+            ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(20),
         child: _submitted

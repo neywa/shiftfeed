@@ -16,6 +16,7 @@ import '../widgets/main_app_bar.dart';
 import '../widgets/paywall_sheet.dart';
 import 'about_screen.dart';
 import 'cve_notifications_screen.dart';
+import 'desktop_sections.dart';
 import 'submit_screen.dart';
 
 // One spacing rule for the screen, in *visible* space: 16 above a section
@@ -152,6 +153,9 @@ class SettingsScreen extends StatelessWidget {
       // greyed out.
       appBar: isTab
           ? const MainAppBar()
+          : DesktopSectionScope.maybeOf(context) != null
+          // In a desktop section the shell's header band is the only bar.
+          ? null
           : AppBar(title: const Text('Settings')),
       body: ListView(
         // No top padding: the first section title carries the 16dp itself, so
