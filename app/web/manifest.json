@@ -5,7 +5,7 @@
     "display": "standalone",
     "background_color": "#1a1a1a",
     "theme_color": "#EE0000",
-    "description": "OpenShift community news and intelligence",
+    "description": "OpenShift community intelligence — news, CVE alerts, release tracking and AI-powered daily briefings for SREs and DevOps engineers.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

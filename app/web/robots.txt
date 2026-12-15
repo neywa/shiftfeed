@@ -1,0 +1,13 @@
+# Crawlers only read robots.txt at a host root (/robots.txt). On GitHub Pages
+# this file is served at /shiftfeed/robots.txt, so it has no effect today. It
+# takes effect after the move to shiftfeed.tech, where the app sits at the root.
+# Both Disallow lines are kept on purpose: /testing/ is the path after the move,
+# /shiftfeed/testing/ the path on GitHub Pages. The beta test plans also carry
+# <meta name="robots" content="noindex, nofollow">, which works today.
+
+User-agent: *
+Allow: /
+Disallow: /testing/
+Disallow: /shiftfeed/testing/
+
+Sitemap: https://neywa.github.io/shiftfeed/sitemap.xml
