@@ -28,8 +28,10 @@ import 'package:shiftfeed/screens/releases_screen.dart';
 import 'package:shiftfeed/screens/settings_screen.dart';
 import 'package:shiftfeed/screens/submit_screen.dart';
 import 'package:shiftfeed/screens/versions_screen.dart';
+import 'package:shiftfeed/services/entitlement_service.dart';
 import 'package:shiftfeed/theme/layout_notifier.dart';
 import 'package:shiftfeed/theme/theme_notifier.dart';
+import 'package:shiftfeed/widgets/brand_title.dart';
 import 'package:shiftfeed/widgets/cve_detail_view.dart';
 import 'package:shiftfeed/widgets/cve_record_row.dart';
 import 'package:shiftfeed/widgets/filter_pill.dart';
@@ -285,6 +287,61 @@ void main() {
           '${tester.getRect(dividerOf(band)).top}',
         );
       });
+    }
+  });
+
+  // The sidebar's title block centres the wordmark (plus the PRO badge)
+  // in the 240dp sidebar; the centre band stays left-aligned.
+  group('sidebar wordmark', () {
+    for (final scale in [1.0, 1.3]) {
+      for (final pro in [false, true]) {
+        testWidgets('is centred at $scale, ${pro ? 'Pro' : 'signed out'}', (
+          tester,
+        ) async {
+          await pumpHome(tester, textScale: scale);
+          final row = find
+              .descendant(of: sidebarHeader, matching: find.byType(Row))
+              .first;
+          final badge = find.descendant(
+            of: sidebarHeader,
+            matching: find.byType(ProBadge),
+          );
+          expect(badge, findsNothing);
+          if (pro) {
+            // The debug long-press seam (kDebugMode is true in tests): the
+            // dev PRO override, flipped back after the test because
+            // EntitlementService is a singleton.
+            await tester.longPress(row);
+            await tester.pumpAndSettle();
+            addTearDown(EntitlementService.instance.toggleDevProOverride);
+            expect(badge, findsOneWidget);
+          }
+          final box = tester.getRect(
+            find
+                .ancestor(of: row, matching: find.byType(SizedBox))
+                .first,
+          );
+          // The sidebar's 1px right border takes the last of its 240dp.
+          expect(box.left, 0);
+          final wordmark = tester.getRect(row);
+          expect(
+            wordmark.center.dx,
+            moreOrLessEquals(box.center.dx, epsilon: 0.5),
+          );
+          expect(
+            wordmark.center.dy,
+            moreOrLessEquals(box.center.dy, epsilon: 0.5),
+          );
+          // ignore: avoid_print
+          print(
+            'sidebar wordmark at $scale${pro ? ' Pro' : ''}: '
+            '${wordmark.left.toStringAsFixed(1)}..'
+            '${wordmark.right.toStringAsFixed(1)} '
+            '(centre ${wordmark.center.dx.toStringAsFixed(1)}), '
+            'box ${box.left}..${box.right} x ${box.height}',
+          );
+        });
+      }
     }
   });
 
