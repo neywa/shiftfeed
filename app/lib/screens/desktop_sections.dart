@@ -7,11 +7,6 @@ import 'package:flutter/material.dart';
 /// (the same rule as `NavTab` in nav_tabs.dart, for the same reason).
 enum DesktopSection { feed, versions, cves, releases, saved, submit, settings }
 
-/// The widest the Settings section and the About screen it opens lay out
-/// their content on desktop, centred in the centre column. Mobile passes
-/// nothing and keeps the full width.
-const double kDesktopFormMaxWidth = 720;
-
 /// How old a section's last successful load may be before a revisit reloads
 /// it. Sections are kept alive, so without this a tab left open would show
 /// its first load forever. The scraper runs hourly.

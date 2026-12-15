@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:package_info_plus/package_info_plus.dart';
@@ -28,11 +26,7 @@ Future<bool> _launchMail(Uri uri) =>
 /// RevenueCat support affordance. Pushed from the About row at the bottom of
 /// [SettingsScreen], which keeps only the things you can change.
 class AboutScreen extends StatelessWidget {
-  /// Desktop only (forwarded by [SettingsScreen]): the widest the content
-  /// lays out, centred. Null keeps the full width.
-  final double? maxContentWidth;
-
-  const AboutScreen({super.key, this.maxContentWidth});
+  const AboutScreen({super.key});
 
   static const _dataItems = <_DataItem>[
     _DataItem(Icons.schedule, 'Updated every hour automatically'),
@@ -85,112 +79,99 @@ class AboutScreen extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(title: const Text('About')),
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          final hPad = _hPadFor(constraints.maxWidth);
-          return ListView(
-            padding: EdgeInsets.fromLTRB(hPad, 16, hPad, 16),
-            children: [
-              Card(
-                elevation: 0,
-                shape: cardShape,
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(
-                    children: [
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(16),
-                        child: Image.asset(
-                          'assets/icon.png',
-                          width: 80,
-                          height: 80,
-                          fit: BoxFit.cover,
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      Text(
-                        'ShiftFeed',
-                        style: theme.textTheme.headlineSmall?.copyWith(
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      _AppVersionText(
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: onSurface.withValues(alpha: 0.6),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Text(
-                        'OpenShift Community Intelligence',
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: onSurface.withValues(alpha: 0.8),
-                        ),
-                        textAlign: TextAlign.center,
-                      ),
-                    ],
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Card(
+            elevation: 0,
+            shape: cardShape,
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(16),
+                    child: Image.asset(
+                      'assets/icon.png',
+                      width: 80,
+                      height: 80,
+                      fit: BoxFit.cover,
+                    ),
                   ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              sectionTitle('Data'),
-              Card(
-                elevation: 0,
-                shape: cardShape,
-                clipBehavior: Clip.antiAlias,
-                child: Column(
-                  children: [
-                    for (final item in _dataItems)
-                      ListTile(
-                        leading: Icon(item.icon),
-                        title: Text(item.label),
-                      ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-              sectionTitle('Links'),
-              Card(
-                elevation: 0,
-                shape: cardShape,
-                clipBehavior: Clip.antiAlias,
-                child: Column(
-                  children: [
-                    for (final link in _links)
-                      ListTile(
-                        leading: Icon(link.icon),
-                        title: Text(link.label),
-                        onTap: () => _open(link.url),
-                      ),
-                    const ContactTile(),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-              _RevenueCatIdCard(cardShape: cardShape),
-              const SizedBox(height: 32),
-              Center(
-                child: Text(
-                  'Made with ♥ by Neywa',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: onSurface.withValues(alpha: 0.5),
+                  const SizedBox(height: 16),
+                  Text(
+                    'ShiftFeed',
+                    style: theme.textTheme.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
-                ),
+                  const SizedBox(height: 4),
+                  _AppVersionText(
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: onSurface.withValues(alpha: 0.6),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'OpenShift Community Intelligence',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: onSurface.withValues(alpha: 0.8),
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                ],
               ),
-              const SizedBox(height: 20),
-            ],
-          );
-        },
+            ),
+          ),
+          const SizedBox(height: 16),
+          sectionTitle('Data'),
+          Card(
+            elevation: 0,
+            shape: cardShape,
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                for (final item in _dataItems)
+                  ListTile(
+                    leading: Icon(item.icon),
+                    title: Text(item.label),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          sectionTitle('Links'),
+          Card(
+            elevation: 0,
+            shape: cardShape,
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                for (final link in _links)
+                  ListTile(
+                    leading: Icon(link.icon),
+                    title: Text(link.label),
+                    onTap: () => _open(link.url),
+                  ),
+                const ContactTile(),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          _RevenueCatIdCard(cardShape: cardShape),
+          const SizedBox(height: 32),
+          Center(
+            child: Text(
+              'Made with ♥ by Neywa',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: onSurface.withValues(alpha: 0.5),
+              ),
+            ),
+          ),
+          const SizedBox(height: 20),
+        ],
       ),
     );
-  }
-
-  /// The side inset that keeps the content within [maxContentWidth],
-  /// centred, and never under the usual 16.
-  double _hPadFor(double width) {
-    final cap = maxContentWidth;
-    if (cap == null || !width.isFinite) return 16;
-    return math.max(16.0, (width - cap) / 2);
   }
 }
 

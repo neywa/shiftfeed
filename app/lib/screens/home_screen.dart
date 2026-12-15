@@ -1134,7 +1134,6 @@ class _HomeScreenState extends State<HomeScreen> {
               MaterialPage<void>(
                 child: SettingsScreen(
                   onSubmitLink: () => _showSection(DesktopSection.submit),
-                  maxContentWidth: kDesktopFormMaxWidth,
                 ),
               ),
             ],

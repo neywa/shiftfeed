@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -54,17 +52,7 @@ class SettingsScreen extends StatelessWidget {
   /// its Submit section) instead of pushing [SubmitScreen]. Null pushes.
   final VoidCallback? onSubmitLink;
 
-  /// Desktop only: the widest the list's content lays out, centred. Also
-  /// handed to the [AboutScreen] this screen pushes. Null keeps the full
-  /// width.
-  final double? maxContentWidth;
-
-  const SettingsScreen({
-    super.key,
-    this.isTab = false,
-    this.onSubmitLink,
-    this.maxContentWidth,
-  });
+  const SettingsScreen({super.key, this.isTab = false, this.onSubmitLink});
 
   static const _sources = <_SourceItem>[
     _SourceItem('Red Hat Blog', Icons.rss_feed),
@@ -165,96 +153,80 @@ class SettingsScreen extends StatelessWidget {
       appBar: isTab
           ? const MainAppBar()
           : AppBar(title: const Text('Settings')),
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          final hPad = _hPadFor(constraints.maxWidth);
-          return ListView(
-            // No top padding: the first section title carries the 16dp
-            // itself, so the strip above its glyphs can be subtracted from it.
-            padding: EdgeInsets.fromLTRB(hPad, 0, hPad, _kSectionGap),
-            children: [
-              if (!kIsWeb) ...[
-                sectionTitle('Account'),
-                card(const _AccountSection()),
-                const SizedBox(height: _kCardGap),
-              ] else
-                // On web the list opens on a card, which has no strip to trim.
-                const SizedBox(height: _kSectionGap),
-              card(
-                ListTile(
-                  leading: const Icon(Icons.add_link_outlined),
-                  title: const Text('Submit a Link'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: onSubmitLink ??
-                      () => Navigator.push(
-                        context,
-                        MaterialPageRoute(builder: (_) => const SubmitScreen()),
-                      ),
-                ),
-              ),
-              if (!kIsWeb) ...[
-                sectionTitle('Notifications', pro: true),
-                card(const _NotificationsSection()),
-                sectionTitle('Alert Rules', pro: true),
-                card(const _AlertRulesSection()),
-                sectionTitle('Daily Briefing', pro: true),
-                card(const _DigestScheduleSection()),
-                sectionTitle('Custom Feeds', pro: true),
-                card(const _CustomFeedsSection()),
-              ],
-              sectionTitle('Sources'),
-              card(
-                Column(
-                  children: [
-                    for (final item in _sources)
-                      ListTile(
-                        leading: Icon(item.icon),
-                        title: Text(item.label),
-                      ),
-                  ],
-                ),
-              ),
-              sectionTitle('Links'),
-              card(
-                Column(
-                  children: [
-                    for (final link in _links)
-                      ListTile(
-                        leading: const Icon(Icons.open_in_browser),
-                        title: Text(link.label),
-                        onTap: () => _open(link.url),
-                      ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: _kCardGap),
-              card(
-                ListTile(
-                  leading: const Icon(Icons.info_outline),
-                  title: const Text('About'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => Navigator.push(
+      body: ListView(
+        // No top padding: the first section title carries the 16dp itself, so
+        // the strip above its glyphs can be subtracted from it.
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, _kSectionGap),
+        children: [
+          if (!kIsWeb) ...[
+            sectionTitle('Account'),
+            card(const _AccountSection()),
+            const SizedBox(height: _kCardGap),
+          ] else
+            // On web the list opens on a card, which has no strip to trim.
+            const SizedBox(height: _kSectionGap),
+          card(
+            ListTile(
+              leading: const Icon(Icons.add_link_outlined),
+              title: const Text('Submit a Link'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: onSubmitLink ??
+                  () => Navigator.push(
                     context,
-                    MaterialPageRoute(
-                      builder: (_) =>
-                          AboutScreen(maxContentWidth: maxContentWidth),
-                    ),
+                    MaterialPageRoute(builder: (_) => const SubmitScreen()),
                   ),
-                ),
+            ),
+          ),
+          if (!kIsWeb) ...[
+            sectionTitle('Notifications', pro: true),
+            card(const _NotificationsSection()),
+            sectionTitle('Alert Rules', pro: true),
+            card(const _AlertRulesSection()),
+            sectionTitle('Daily Briefing', pro: true),
+            card(const _DigestScheduleSection()),
+            sectionTitle('Custom Feeds', pro: true),
+            card(const _CustomFeedsSection()),
+          ],
+          sectionTitle('Sources'),
+          card(
+            Column(
+              children: [
+                for (final item in _sources)
+                  ListTile(
+                    leading: Icon(item.icon),
+                    title: Text(item.label),
+                  ),
+              ],
+            ),
+          ),
+          sectionTitle('Links'),
+          card(
+            Column(
+              children: [
+                for (final link in _links)
+                  ListTile(
+                    leading: const Icon(Icons.open_in_browser),
+                    title: Text(link.label),
+                    onTap: () => _open(link.url),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: _kCardGap),
+          card(
+            ListTile(
+              leading: const Icon(Icons.info_outline),
+              title: const Text('About'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const AboutScreen()),
               ),
-            ],
-          );
-        },
+            ),
+          ),
+        ],
       ),
     );
-  }
-
-  /// The side inset that keeps the content within [maxContentWidth],
-  /// centred, and never under the usual 16.
-  double _hPadFor(double width) {
-    final cap = maxContentWidth;
-    if (cap == null || !width.isFinite) return 16;
-    return math.max(16.0, (width - cap) / 2);
   }
 }
 
