@@ -105,6 +105,11 @@ class _HomeScreenState extends State<HomeScreen> {
   final GlobalKey<NavigatorState> _cveNavigatorKey =
       GlobalKey<NavigatorState>();
 
+  /// The Settings section's own Navigator: Settings, with About or CVE
+  /// notifications on top.
+  final GlobalKey<NavigatorState> _settingsNavigatorKey =
+      GlobalKey<NavigatorState>();
+
   /// Layout mode is owned by [LayoutNotifier] (persisted across launches).
   /// Reading via [context.watch] in build registers the home screen as a
   /// dependent so toggling the notifier triggers a rebuild without a
@@ -601,41 +606,45 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  void _openSettings() {
-    Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => const SettingsScreen()),
-    );
-  }
-
   Future<void> _openDigest() => openDigest(context);
 
   /// Switches the desktop shell's centre column. Leaving Saved re-reads the
-  /// bookmark states, because articles may have been removed there. A CVE
-  /// detail left open is still open on return.
+  /// bookmark states, because articles may have been removed there. What a
+  /// nested Navigator has open (a CVE detail, About) is still open on
+  /// return.
   void _showSection(DesktopSection section) {
     final previous = _desktopSection;
     if (section == previous) {
-      // CVE Alerts clicked again: from a detail back to the list.
-      if (section == DesktopSection.cves) _popToCveList();
+      // Clicked again: from a CVE detail back to the list, from About back
+      // to Settings.
+      _popToFirst(section);
       return;
     }
     setState(() => _desktopSection = section);
     if (previous == DesktopSection.saved) _loadBookmarkStates();
   }
 
-  void _popToCveList() =>
-      _cveNavigatorKey.currentState?.popUntil((route) => route.isFirst);
+  /// The sections with their own Navigator, so a screen they push opens in
+  /// the centre column. Null for the rest.
+  GlobalKey<NavigatorState>? _nestedNavigatorKey(DesktopSection section) =>
+      switch (section) {
+        DesktopSection.cves => _cveNavigatorKey,
+        DesktopSection.settings => _settingsNavigatorKey,
+        _ => null,
+      };
 
-  /// System back on any section but the feed: an open CVE detail (or
-  /// filter sheet) first, then the feed. Only the current section counts,
-  /// because a hidden CVE section keeps its detail open.
+  void _popToFirst(DesktopSection section) => _nestedNavigatorKey(
+    section,
+  )?.currentState?.popUntil((route) => route.isFirst);
+
+  /// System back on any section but the feed: what the section's nested
+  /// Navigator has open (a CVE detail, About, a sheet) first, then the feed.
+  /// Only the current section counts, because a hidden section keeps its
+  /// stack as it was.
   void _onDesktopBack() {
-    final cves = _cveNavigatorKey.currentState;
-    if (_desktopSection == DesktopSection.cves &&
-        cves != null &&
-        cves.canPop()) {
-      cves.maybePop();
+    final nested = _nestedNavigatorKey(_desktopSection)?.currentState;
+    if (nested != null && nested.canPop()) {
+      nested.maybePop();
       return;
     }
     _showSection(DesktopSection.feed);
@@ -649,7 +658,7 @@ class _HomeScreenState extends State<HomeScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final cves = _cveNavigatorKey.currentState;
       if (!mounted || cves == null) return;
-      _popToCveList();
+      _popToFirst(DesktopSection.cves);
       cves.push(cveDetailRoute(cveId, repository: _cveRepository));
     });
   }
@@ -1088,7 +1097,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// One centre-column section. The screens keep `isTab: false`, so they
   /// wear their own titled AppBar; it shows no back arrow because
-  /// HomeScreen is the bottom route.
+  /// HomeScreen is the bottom route (or, in a nested Navigator, because the
+  /// screen is that Navigator's first route).
   Widget _buildDesktopSection(DesktopSection section) {
     final isActive = _desktopSection == section;
     return switch (section) {
@@ -1111,6 +1121,26 @@ class _HomeScreenState extends State<HomeScreen> {
       DesktopSection.releases => ReleasesScreen(isActive: isActive),
       DesktopSection.saved => BookmarksScreen(isActive: isActive),
       DesktopSection.submit => SubmitScreen(isActive: isActive),
+      // Its own Navigator, as the CVE section's above and for the same
+      // reasons, so About and CVE notifications (pushed by Settings on the
+      // nearest Navigator) open in the centre column with a back arrow to
+      // Settings. The listener is the same one, for the same "nothing left
+      // to pop".
+      DesktopSection.settings => NotificationListener<NavigationNotification>(
+          onNotification: (_) => true,
+          child: Navigator(
+            key: _settingsNavigatorKey,
+            pages: [
+              MaterialPage<void>(
+                child: SettingsScreen(
+                  onSubmitLink: () => _showSection(DesktopSection.submit),
+                  maxContentWidth: kDesktopFormMaxWidth,
+                ),
+              ),
+            ],
+            onDidRemovePage: (_) {},
+          ),
+        ),
     };
   }
 
@@ -1323,6 +1353,16 @@ class _HomeScreenState extends State<HomeScreen> {
               ],
             ),
           ),
+          // Pinned below the sources, however many there are.
+          Divider(color: _border, height: 1),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: _sectionNavItem(
+              icon: Icons.settings_outlined,
+              label: 'Settings',
+              section: DesktopSection.settings,
+            ),
+          ),
         ],
       ),
     );
@@ -1514,8 +1554,8 @@ class _HomeScreenState extends State<HomeScreen> {
           const SizedBox(width: 4),
           IconButton(
             icon: Icon(Icons.settings, color: _textSecondary),
-            tooltip: 'About',
-            onPressed: _openSettings,
+            tooltip: 'Settings',
+            onPressed: () => _showSection(DesktopSection.settings),
           ),
           const SizedBox(width: 8),
           Consumer<ThemeNotifier>(
