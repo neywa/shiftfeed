@@ -1,0 +1,11 @@
+// Assets-only Cloudflare Worker serving the Flutter web build at https://shiftfeed.tech/.
+// No "main" script: https://developers.cloudflare.com/workers/static-assets/routing/single-page-application/
+// account_id comes from CLOUDFLARE_ACCOUNT_ID in CI; custom domains are set in the dashboard.
+{
+  "name": "shiftfeed",
+  "compatibility_date": "2026-12-15",
+  "assets": {
+    "directory": "./app/build/web",
+    "not_found_handling": "single-page-application"
+  }
+}

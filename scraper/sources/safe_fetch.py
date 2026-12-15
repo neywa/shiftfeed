@@ -33,7 +33,7 @@ _ALLOWED_SCHEMES = frozenset({"http", "https"})
 _MAX_BYTES = 5 * 1024 * 1024  # 5 MB — reject larger bodies before parsing
 _MAX_REDIRECTS = 2
 _TIMEOUT = httpx.Timeout(10.0)  # connect + read, applied to every hop
-_USER_AGENT = "ShiftFeed/1.0 (+https://neywa.github.io/shiftfeed/)"
+_USER_AGENT = "ShiftFeed/1.0 (+https://shiftfeed.tech/)"
 
 
 class FeedFetchError(Exception):
