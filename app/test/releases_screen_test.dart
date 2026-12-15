@@ -31,7 +31,10 @@ class FakeReleasesRepository extends ArticleRepository {
     int limit = 30,
     int offset = 0,
     String? projectTag,
+    bool excludeOcp = false,
   }) {
+    // Only the desktop sidebar excludes OpenShift; the screen never does.
+    if (excludeOcp) throw StateError('ReleasesScreen passed excludeOcp');
     final call = (limit: limit, offset: offset, projectTag: projectTag);
     calls.add(call);
     return handler(call);
@@ -123,6 +126,65 @@ void main() {
       expect(
         tester.widget<Text>(inRow(0, 'release-row-title')).data,
         'istio-only',
+      );
+    });
+  });
+
+  group('OpenShift promotions', () {
+    final ocp = release(
+      'OpenShift 4.20.49 is now stable',
+      tags: ['release', 'openshift', 'ocp-4.20', 'stable-channel', 'update'],
+      source: 'OCP Versions',
+    );
+
+    for (final width in [1280.0, 384.0]) {
+      testWidgets('an OCP Versions row is listed under ALL as OPENSHIFT '
+          '(${width.toInt()}dp)', (tester) async {
+        setSurface(tester, width);
+        final repo = FakeReleasesRepository(
+          (_) async => [ocp, release('Istio 1.30.0 released')],
+        );
+        await tester.pumpWidget(screen(repo));
+        await tester.pumpAndSettle();
+        expect(repo.calls.single.projectTag, isNull);
+        expect(
+          tester.widget<ReleaseRow>(find.byType(ReleaseRow).first).wide,
+          width == 1280,
+        );
+        expect(
+          tester.widget<Text>(inRow(0, 'release-row-project')).data,
+          'OPENSHIFT',
+        );
+        expect(
+          tester.widget<Text>(inRow(0, 'release-row-title')).data,
+          'OpenShift 4.20.49 is now stable',
+        );
+      });
+    }
+
+    testWidgets('the OPENSHIFT pill follows ALL and sends stable-channel', (
+      tester,
+    ) async {
+      setSurface(tester, 1280);
+      final repo = FakeReleasesRepository((_) async => [ocp]);
+      await tester.pumpWidget(screen(repo));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('releases-project-stable-channel')),
+          matching: find.text('OPENSHIFT'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        tester.getTopLeft(pill('stable-channel')).dx,
+        greaterThan(tester.getTopLeft(pill(null)).dx),
+      );
+      await tester.tap(pill('stable-channel'));
+      await tester.pumpAndSettle();
+      expect(
+        repo.calls.last,
+        (limit: 30, offset: 0, projectTag: 'stable-channel'),
       );
     });
   });
@@ -288,6 +350,11 @@ void main() {
     release('ARGO-CD v3.4.0 released', tags: ['release', 'argocd']),
     // No project tag: the row falls back to the source.
     release('Something else released', tags: ['release']),
+    release(
+      'OpenShift 4.21 stable channel now available — latest: 4.21.0',
+      tags: ['release', 'openshift', 'ocp-4.21', 'stable-channel'],
+      source: 'OCP Versions',
+    ),
   ];
 
   // Up to text scale 2.0 in the shell's centre column: the table to 1.3,

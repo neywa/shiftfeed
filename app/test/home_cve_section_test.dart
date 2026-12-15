@@ -378,6 +378,23 @@ void main() {
     expect(handlesBack(), isFalse);
   });
 
+  testWidgets('LATEST RELEASES asks for 3 rows without OpenShift', (
+    tester,
+  ) async {
+    fake.requests.clear();
+    await pumpHome(tester);
+    // The sidebar's query: the releases overlap and a limit of 3. The
+    // Releases section isn't built yet, so it is the only releases query.
+    final sidebar = [
+      for (final u in fake.articleRequests)
+        if (u.queryParameters['tags'] == 'ov.{"release","layered-release"}')
+          u,
+    ];
+    expect(sidebar, hasLength(1));
+    expect(sidebar.single.queryParameters['limit'], '3');
+    expect(sidebar.single.queryParameters['source'], 'neq.OCP Versions');
+  });
+
   group('right panel', () {
     const panel = ValueKey('desktop-right-sidebar');
 
