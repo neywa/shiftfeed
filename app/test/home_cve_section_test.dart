@@ -547,7 +547,7 @@ void main() {
       expect(navSelected(tester, 'Settings'), isFalse);
     });
 
-    testWidgets('Settings and About content is at most 720dp at 1920', (
+    testWidgets('Settings and About cards span the centre column at 1920', (
       tester,
     ) async {
       await pumpHome(tester, width: 1920, height: 1080);
@@ -560,19 +560,25 @@ void main() {
             )
             .first,
       );
-      // The centre is 1920 - 520 = 1400 wide, from 240.
-      final settingsCard = cardOf(find.byType(SettingsScreen), 'Submit a Link');
-      expect(settingsCard.width, lessThanOrEqualTo(720));
-      expect(settingsCard.center.dx, closeTo(240 + 1400 / 2, 0.5));
+      // Each card spans its screen (the centre column) minus the list's
+      // 16dp padding on each side, like the other sections.
+      void expectSpans(Rect card, Rect column) {
+        expect(card.left, closeTo(column.left + 16, 0.5));
+        expect(card.right, closeTo(column.right - 16, 0.5));
+      }
+
+      final settingsColumn = tester.getRect(find.byType(SettingsScreen));
+      // The centre is 1920 - 240 - 280 = 1400 wide.
+      expect(settingsColumn.width, 1920 - 240 - 280);
+      expectSpans(
+        cardOf(find.byType(SettingsScreen), 'Submit a Link'),
+        settingsColumn,
+      );
 
       await openAbout(tester);
-      final aboutCard = cardOf(find.byType(AboutScreen), 'ShiftFeed');
-      expect(aboutCard.width, lessThanOrEqualTo(720));
-      expect(aboutCard.center.dx, closeTo(240 + 1400 / 2, 0.5));
-      expect(
-        tester.widget<AboutScreen>(find.byType(AboutScreen)).maxContentWidth,
-        720,
-      );
+      final aboutColumn = tester.getRect(find.byType(AboutScreen));
+      expect(aboutColumn, settingsColumn);
+      expectSpans(cardOf(find.byType(AboutScreen), 'ShiftFeed'), aboutColumn);
     });
 
     // Settings' sheets keep showModalBottomSheet's default (the nearest
@@ -621,7 +627,7 @@ void main() {
       expect(bar.right, 1280);
     });
 
-    testWidgets('mobile: About is still a root route, uncapped', (
+    testWidgets('mobile: About is still a root route', (
       tester,
     ) async {
       await pumpHome(tester, width: 400);
@@ -631,7 +637,6 @@ void main() {
         tester.widget<SettingsScreen>(find.byType(SettingsScreen)),
         isA<SettingsScreen>()
             .having((s) => s.isTab, 'isTab', isTrue)
-            .having((s) => s.maxContentWidth, 'maxContentWidth', isNull)
             .having((s) => s.onSubmitLink, 'onSubmitLink', isNull),
       );
       await openAbout(tester);
@@ -640,10 +645,6 @@ void main() {
       // Over the whole window: the bottom nav is covered.
       expect(find.byType(BottomNavigationBar).hitTestable(), findsNothing);
       expect(tester.getRect(find.byType(AboutScreen)).width, 400);
-      expect(
-        tester.widget<AboutScreen>(find.byType(AboutScreen)).maxContentWidth,
-        isNull,
-      );
 
       await back(tester);
       expect(find.byType(BottomNavigationBar).hitTestable(), findsOneWidget);
