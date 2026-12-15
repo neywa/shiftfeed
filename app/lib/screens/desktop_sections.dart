@@ -68,21 +68,48 @@ class _DesktopSectionStackState extends State<DesktopSectionStack> {
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop && !onFeed) widget.onBack();
       },
-      child: IndexedStack(
-        index: widget.current.index,
-        sizing: StackFit.expand,
-        children: [
-          for (final section in DesktopSection.values)
-            // IndexedStack hides the others from paint, taps and semantics,
-            // but leaves them reachable with the Tab key.
-            ExcludeFocus(
-              excluding: section != widget.current,
-              child: _visited.contains(section)
-                  ? widget.builder(section)
-                  : const SizedBox.shrink(),
-            ),
-        ],
+      child: DesktopSectionScope(
+        // The shell's header band sits above the sections and owns the top
+        // edge. Until the sections dropped their AppBars, each AppBar ate
+        // the top inset; without one, a ListView would pad by it again.
+        child: MediaQuery.removePadding(
+          context: context,
+          removeTop: true,
+          child: IndexedStack(
+            index: widget.current.index,
+            sizing: StackFit.expand,
+            children: [
+              for (final section in DesktopSection.values)
+                // IndexedStack hides the others from paint, taps and
+                // semantics, but leaves them reachable with the Tab key.
+                ExcludeFocus(
+                  excluding: section != widget.current,
+                  child: _visited.contains(section)
+                      ? widget.builder(section)
+                      : const SizedBox.shrink(),
+                ),
+            ],
+          ),
+        ),
       ),
     );
   }
+}
+
+/// Marks a subtree as a desktop centre-column section: everything
+/// [DesktopSectionStack] builds, including every route on the CVE and
+/// Settings sections' nested Navigators (they sit inside the section).
+/// Root routes (the AI briefing, dialogs) and all of mobile are outside it.
+///
+/// A screen that finds it drops its own AppBar: on desktop the shell's
+/// header band is the only bar, and it carries the Back arrow when a
+/// nested Navigator has a page open.
+class DesktopSectionScope extends InheritedWidget {
+  const DesktopSectionScope({super.key, required super.child});
+
+  static DesktopSectionScope? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<DesktopSectionScope>();
+
+  @override
+  bool updateShouldNotify(DesktopSectionScope oldWidget) => false;
 }

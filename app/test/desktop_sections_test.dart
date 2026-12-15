@@ -1,6 +1,6 @@
 // The desktop shell's centre column: DesktopSectionStack (lazy build, kept
-// alive, only the current section reachable), the absence of a back arrow,
-// and home_screen.dart's wiring.
+// alive, only the current section reachable), DesktopSectionScope (no
+// section AppBar on desktop), and home_screen.dart's wiring.
 //
 // HomeScreen itself needs a live Supabase singleton, so its wiring is
 // asserted against the source text, like nav_tabs_test.dart.
@@ -258,12 +258,10 @@ void main() {
     });
   });
 
-  // AppBar implies a back button from the ROUTE: HomeScreen is the bottom
-  // one, so a section needs no opt-out flag. If HomeScreen ever gets a route
-  // below it, every section grows an arrow that pops HomeScreen itself.
-  testWidgets('a section shows its titled AppBar without a back arrow', (
-    tester,
-  ) async {
+  // On desktop the shell's header band is the only bar: a screen inside the
+  // stack finds DesktopSectionScope and drops its AppBar (and with it any
+  // implied back arrow).
+  testWidgets('a section inside the stack shows no AppBar', (tester) async {
     setSurface(tester, 1040, heightDp: 800);
     await tester.pumpWidget(
       host(
@@ -283,10 +281,86 @@ void main() {
       (DesktopSection.releases, 'RELEASES'),
     ]) {
       await show(tester, section);
-      expect(find.widgetWithText(AppBar, title), findsOneWidget);
+      expect(find.byType(AppBar), findsNothing, reason: title);
+      expect(find.text(title), findsNothing, reason: title);
       expect(find.byType(BackButton), findsNothing);
       expect(find.byType(CloseButton), findsNothing);
     }
+  });
+
+  // The same screen outside a section (mobile, or pumped alone) keeps it.
+  testWidgets('outside the stack a section screen keeps its AppBar', (
+    tester,
+  ) async {
+    setSurface(tester, 1040, heightDp: 800);
+    await tester.pumpWidget(host(CveScreen(repository: FakeCveRepository())));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(AppBar, 'CVE ALERTS'), findsOneWidget);
+  });
+
+  group('DesktopSectionScope', () {
+    final nestedKey = GlobalKey<NavigatorState>();
+    final rootKey = GlobalKey<NavigatorState>();
+
+    Widget probe(String label) => Builder(
+      builder: (context) => Text(
+        '$label ${DesktopSectionScope.maybeOf(context) != null}',
+      ),
+    );
+
+    testWidgets('reaches nested routes in a section, not root routes', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          navigatorKey: rootKey,
+          home: stack(
+            (s) => s == DesktopSection.cves
+                ? Navigator(
+                    key: nestedKey,
+                    pages: [MaterialPage<void>(child: probe('first'))],
+                    onDidRemovePage: (_) {},
+                  )
+                : const SizedBox.shrink(),
+          ),
+        ),
+      );
+      await show(tester, DesktopSection.cves);
+      expect(find.text('first true'), findsOneWidget);
+
+      nestedKey.currentState!.push(
+        MaterialPageRoute<void>(builder: (_) => probe('nested')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('nested true'), findsOneWidget);
+
+      rootKey.currentState!.push(
+        MaterialPageRoute<void>(builder: (_) => probe('root')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('root false'), findsOneWidget);
+    });
+
+    testWidgets('removes the top inset from the sections', (tester) async {
+      late EdgeInsets padding;
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(padding: EdgeInsets.only(top: 24)),
+          child: Directionality(
+            textDirection: TextDirection.ltr,
+            child: stack(
+              (s) => Builder(
+                builder: (context) {
+                  padding = MediaQuery.paddingOf(context);
+                  return const SizedBox.shrink();
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(padding.top, 0);
+    });
   });
 
   test('HomeScreen is the app\'s home route', () {
@@ -348,7 +422,12 @@ void main() {
         'BookmarksScreen',
         'SubmitScreen',
       ]) {
-        expect(source, contains('$screen(isActive: isActive)'));
+        // Versions, CVEs and Releases also take the header band's
+        // refreshToken after it.
+        expect(
+          source,
+          matches(RegExp('$screen\\(\\s*isActive: isActive[,)]')),
+        );
       }
     });
 

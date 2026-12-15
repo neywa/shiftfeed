@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../release_info.dart';
 import '../services/entitlement_service.dart';
 import '../theme/app_theme.dart';
+import 'desktop_sections.dart';
 
 /// The developer's contact address, shown on the About screen's Links card.
 /// The only copy of this literal in the app.
@@ -78,7 +79,11 @@ class AboutScreen extends StatelessWidget {
     );
 
     return Scaffold(
-      appBar: AppBar(title: const Text('About')),
+      // In the desktop Settings section the shell's header band is the only
+      // bar, and it carries the Back arrow.
+      appBar: DesktopSectionScope.maybeOf(context) != null
+          ? null
+          : AppBar(title: const Text('About')),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [

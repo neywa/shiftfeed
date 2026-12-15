@@ -18,10 +18,11 @@ import 'desktop_sections.dart';
 /// readable line length. Phones are far narrower, so mobile is unaffected.
 const double kCveDetailMaxWidth = 860;
 
-/// The route that shows one CVE's detail, with its own AppBar and back
-/// arrow. Pushed on whichever Navigator should hold it: the root one on
-/// mobile (a full-screen page), the CVE section's nested one on desktop, so
-/// the detail stays in the centre column (see `HomeScreen`). The CVE need
+/// The route that shows one CVE's detail. Pushed on whichever Navigator
+/// should hold it: the root one on mobile (a full-screen page with its own
+/// AppBar and back arrow), the CVE section's nested one on desktop, so the
+/// detail stays in the centre column with no AppBar of its own: the shell's
+/// header band carries its Back arrow (see `HomeScreen`). The CVE need
 /// not be on the list: the detail view fetches by id.
 Route<void> cveDetailRoute(String cveId, {CveRepository? repository}) {
   // Created once here, not in the builder, which runs on every rebuild.
@@ -29,14 +30,18 @@ Route<void> cveDetailRoute(String cveId, {CveRepository? repository}) {
   return MaterialPageRoute<void>(
     builder: (context) => Scaffold(
       backgroundColor: bgOf(context),
-      appBar: AppBar(
-        title: Text(cveId, style: AppTextStyles.screenTitle),
-        backgroundColor: bgOf(context),
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1),
-          child: Container(height: 1, color: kRed),
-        ),
-      ),
+      // In the desktop CVE section the shell's header band is the only bar,
+      // and it carries the Back arrow.
+      appBar: DesktopSectionScope.maybeOf(context) != null
+          ? null
+          : AppBar(
+              title: Text(cveId, style: AppTextStyles.screenTitle),
+              backgroundColor: bgOf(context),
+              bottom: PreferredSize(
+                preferredSize: const Size.fromHeight(1),
+                child: Container(height: 1, color: kRed),
+              ),
+            ),
       body: CveDetailView(
         cveId: cveId,
         repository: repo,
@@ -72,12 +77,18 @@ class CveScreen extends StatefulWidget {
   /// fake.
   final CveRepository? repository;
 
+  /// Bumped by the desktop shell's refresh button. A change reloads page
+  /// one after the frame, unless a load is in flight. Sort and filters are
+  /// kept; paging and scroll restart at the top, like a stale reload.
+  final int refreshToken;
+
   /// Clock for the stale check ([kSectionStaleAfter]); a test seam.
   final DateTime Function() now;
 
   const CveScreen({
     super.key,
     this.isActive = true,
+    this.refreshToken = 0,
     this.isTab = false,
     this.repository,
     @visibleForTesting this.now = DateTime.now,
@@ -142,6 +153,16 @@ class _CveScreenState extends State<CveScreen> {
   void didUpdateWidget(CveScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!oldWidget.isActive && widget.isActive) _reloadOnRevisit();
+    if (oldWidget.refreshToken != widget.refreshToken) _refreshNow();
+  }
+
+  /// The shell's refresh button: reload page one now. After the frame, as
+  /// in [_reloadOnRevisit]. Skipped while a load is in flight.
+  void _refreshNow() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _isLoading || _isLoadingMore) return;
+      _load();
+    });
   }
 
   /// The `IndexedStack` keeps this State alive, so `initState` ran only
@@ -352,6 +373,9 @@ class _CveScreenState extends State<CveScreen> {
           // into the app bar would need a measured bottomHeight (see
           // FilterPill.heightOf); cve_controls_layout_test pins this.
           ? MainAppBar(leadingActions: _buildAppBarActions())
+          : DesktopSectionScope.maybeOf(context) != null
+          // In a desktop section the shell's header band is the only bar.
+          ? null
           : AppBar(
               title: Text('CVE ALERTS', style: AppTextStyles.screenTitle),
               backgroundColor: bg,
@@ -391,6 +415,9 @@ class _CveScreenState extends State<CveScreen> {
     // `EntitlementService.instance.isPro()` with a PaywallSheet fallback
     // (PaywallReason.notifications). Nothing is gated today; viewing this
     // screen stays free regardless of what gets added here.
+    // These actions reach the mobile MainAppBar only: on desktop the section
+    // has no AppBar (DesktopSectionScope), so a future action here would
+    // need a home in HomeScreen's shared header band too.
     return const [];
   }
 
@@ -501,6 +528,10 @@ class _CveScreenState extends State<CveScreen> {
     // RefreshIndicator and the Scrollbars sit below, so they still get them,
     // and paging reads _scrollController, not notifications. Mobile lets
     // them through: its controls do scroll under the app bar.
+    // Inside the desktop shell there is no app bar (DesktopSectionScope), so
+    // this is inert there. It stays because a CveScreen outside a section
+    // at a desktop width (standalone, as cve_screen_layout_test pumps it)
+    // still wears its AppBar.
     return NotificationListener<ScrollMetricsNotification>(
       onNotification: (_) => true,
       child: NotificationListener<ScrollNotification>(

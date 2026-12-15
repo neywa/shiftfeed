@@ -17,6 +17,7 @@ import 'package:http/http.dart' as http;
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shiftfeed/screens/about_screen.dart';
+import 'package:shiftfeed/screens/bookmarks_screen.dart';
 import 'package:shiftfeed/screens/cve_screen.dart';
 import 'package:shiftfeed/screens/home_screen.dart';
 import 'package:shiftfeed/screens/releases_screen.dart';
@@ -28,6 +29,7 @@ import 'package:shiftfeed/theme/theme_notifier.dart';
 import 'package:shiftfeed/widgets/cve_detail_view.dart';
 import 'package:shiftfeed/widgets/cve_record_row.dart';
 import 'package:shiftfeed/widgets/filter_pill.dart';
+import 'package:shiftfeed/widgets/main_app_bar.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'cve_test_support.dart';
@@ -191,7 +193,10 @@ void main() {
       platformCalls.where((c) => c.method == 'SystemNavigator.pop').length;
 
   final feed = find.text('Engineering Feed').hitTestable();
-  final list = find.widgetWithText(AppBar, 'CVE ALERTS').hitTestable();
+  // On desktop the sections have no AppBars: find them by type, and a
+  // sub-page's Back by the shared header band's arrow.
+  final list = find.byType(CveScreen).hitTestable();
+  final headerBack = find.byKey(const ValueKey('desktop-header-back'));
   final detail = find.byType(CveDetailView).hitTestable();
   Finder detailOf(String id) => find.byWidgetPredicate(
     (w) => w is CveDetailView && w.cveId == id,
@@ -219,19 +224,23 @@ void main() {
     await pumpHome(tester);
     await nav(tester, 'CVE Alerts');
     expect(list, findsOneWidget);
+    expect(headerBack, findsNothing);
     expect(find.byType(BackButton), findsNothing);
 
     await openRow(tester);
     expect(detail, findsOneWidget);
-    expect(find.byType(BackButton).hitTestable(), findsOneWidget);
+    expect(headerBack.hitTestable(), findsOneWidget);
+    expect(find.byType(AppBar), findsNothing);
+    expect(find.byType(BackButton), findsNothing);
     expect(tester.getRect(find.byType(CveDetailView)).left, 240);
     // The left nav is on screen and works.
     expect(find.text('All News').hitTestable(), findsOneWidget);
     await nav(tester, 'Saved');
-    expect(find.widgetWithText(AppBar, 'SAVED').hitTestable(), findsOneWidget);
+    expect(find.byType(BookmarksScreen).hitTestable(), findsOneWidget);
+    expect(headerBack, findsNothing, reason: 'Saved has no sub-page');
   });
 
-  testWidgets('the back arrow returns to the list as it was', (tester) async {
+  testWidgets('the header Back returns to the list as it was', (tester) async {
     await pumpHome(tester);
     await nav(tester, 'CVE Alerts');
     await tester.tap(find.byKey(const ValueKey('cve-more-filters-toggle')));
@@ -250,9 +259,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(detail, findsOneWidget);
 
-    await tester.tap(find.byType(BackButton));
+    await tester.tap(headerBack);
     await tester.pumpAndSettle();
     expect(detail, findsNothing);
+    expect(headerBack, findsNothing);
     expect(top(), before);
     expect(fake.listRequests, hasLength(requests), reason: 'no reload');
     for (final label in ['CVE ID', 'HIGH']) {
@@ -271,11 +281,13 @@ void main() {
     await pumpHome(tester);
     await nav(tester, 'CVE Alerts');
     await openRow(tester);
+    expect(headerBack, findsOneWidget);
 
     await back(tester);
     expect(detail, findsNothing);
     expect(list, findsOneWidget);
     expect(feed, findsNothing);
+    expect(headerBack, findsNothing, reason: 'the arrow follows the stack');
 
     await back(tester);
     expect(feed, findsOneWidget);
@@ -407,8 +419,8 @@ void main() {
 
   group('settings section', () {
     const panel = ValueKey('desktop-right-sidebar');
-    final settings = find.widgetWithText(AppBar, 'Settings').hitTestable();
-    final about = find.widgetWithText(AppBar, 'About').hitTestable();
+    final settings = find.byType(SettingsScreen).hitTestable();
+    final about = find.byType(AboutScreen).hitTestable();
 
     /// The About row sits at the bottom of the Settings list.
     Future<void> openAbout(WidgetTester tester) async {
@@ -426,6 +438,10 @@ void main() {
             )
             .first,
       );
+      // scrollUntilVisible stops once the row is built, which can be in the
+      // cache extent just past the window's bottom edge.
+      await tester.ensureVisible(row);
+      await tester.pumpAndSettle();
       await tester.tap(row);
       await tester.pumpAndSettle();
     }
@@ -451,6 +467,7 @@ void main() {
       await pumpHome(tester);
       await nav(tester, 'Settings');
       expect(settings, findsOneWidget);
+      expect(headerBack, findsNothing);
       expect(find.byType(BackButton), findsNothing);
       expect(tester.getRect(find.byType(SettingsScreen)).left, 240);
       expect(find.text('All News').hitTestable(), findsOneWidget);
@@ -466,7 +483,8 @@ void main() {
       await nav(tester, 'Settings');
       await openAbout(tester);
       expect(about, findsOneWidget);
-      expect(find.byType(BackButton).hitTestable(), findsOneWidget);
+      expect(headerBack.hitTestable(), findsOneWidget);
+      expect(find.byType(BackButton), findsNothing);
       expect(tester.getRect(find.byType(AboutScreen)).left, 240);
       expect(find.text('All News').hitTestable(), findsOneWidget);
       expect(find.byKey(panel), findsOneWidget);
@@ -475,6 +493,7 @@ void main() {
       expect(about, findsNothing);
       expect(settings, findsOneWidget);
       expect(feed, findsNothing);
+      expect(headerBack, findsNothing);
 
       await back(tester);
       expect(feed, findsOneWidget);
@@ -482,14 +501,15 @@ void main() {
       expect(exits(), 0);
     });
 
-    testWidgets('the back arrow returns to Settings', (tester) async {
+    testWidgets('the header Back returns to Settings', (tester) async {
       await pumpHome(tester);
       await nav(tester, 'Settings');
       await openAbout(tester);
-      await tester.tap(find.byType(BackButton));
+      await tester.tap(headerBack);
       await tester.pumpAndSettle();
       expect(settings, findsOneWidget);
       expect(about, findsNothing);
+      expect(headerBack, findsNothing);
     });
 
     testWidgets('Settings clicked again returns from About to Settings', (
@@ -524,6 +544,7 @@ void main() {
       await tester.tap(find.byTooltip('Settings').hitTestable());
       await tester.pumpAndSettle();
       expect(settings, findsOneWidget);
+      expect(headerBack, findsNothing);
       expect(find.byType(BackButton), findsNothing);
       expect(navSelected(tester, 'Settings'), isTrue);
     });
@@ -542,6 +563,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(SubmitScreen).hitTestable(), findsOneWidget);
       expect(settings, findsNothing);
+      expect(headerBack, findsNothing, reason: 'not pushed');
       expect(find.byType(BackButton), findsNothing, reason: 'not pushed');
       expect(navSelected(tester, 'Submit a Link'), isTrue);
       expect(navSelected(tester, 'Settings'), isFalse);
@@ -596,6 +618,8 @@ void main() {
       await tester.pumpAndSettle();
       final sheet = find.text('a sheet').hitTestable();
       expect(sheet, findsOneWidget);
+      // canPop() is true under a sheet, but a sheet is no page.
+      expect(headerBack, findsNothing, reason: 'no Back over a sheet');
       final rect = tester.getRect(find.byType(BottomSheet));
       expect(rect.left, greaterThanOrEqualTo(240));
       expect(rect.right, lessThanOrEqualTo(1280 - 280));
@@ -649,6 +673,36 @@ void main() {
       await back(tester);
       expect(find.byType(BottomNavigationBar).hitTestable(), findsOneWidget);
       expect(about, findsNothing);
+    });
+
+    // Mobile has no DesktopSectionScope: the tabs keep MainAppBar and a
+    // pushed screen keeps its own titled AppBar with the back arrow.
+    testWidgets('mobile: tabs wear MainAppBar; a CVE detail its own AppBar', (
+      tester,
+    ) async {
+      await pumpHome(tester, width: 384);
+      for (final tab in ['Versions', 'CVEs', 'Saved', 'Settings']) {
+        await tester.tap(find.text(tab).hitTestable().last);
+        await tester.pumpAndSettle();
+        expect(find.byType(MainAppBar).hitTestable(), findsOneWidget,
+            reason: tab);
+      }
+      expect(headerBack, findsNothing);
+
+      await tester.tap(find.text('CVEs').hitTestable().last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(CveRecordRow).first);
+      await tester.pumpAndSettle();
+      expect(detail, findsOneWidget);
+      final id = tester.widget<CveDetailView>(find.byType(CveDetailView)).cveId;
+      expect(find.widgetWithText(AppBar, id).hitTestable(), findsOneWidget);
+      expect(find.byType(BackButton).hitTestable(), findsOneWidget);
+      expect(tester.getRect(find.byType(CveDetailView)).width, 384);
+
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      expect(detail, findsNothing);
+      expect(find.byType(MainAppBar).hitTestable(), findsOneWidget);
     });
   });
 

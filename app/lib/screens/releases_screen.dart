@@ -38,12 +38,18 @@ class ReleasesScreen extends StatefulWidget {
   /// load is redone on revisit.
   final bool isActive;
 
+  /// Bumped by the desktop shell's refresh button. A change reloads page
+  /// one after the frame, unless a load is in flight. Sort and filters are
+  /// kept; paging and scroll restart at the top, like a stale reload.
+  final int refreshToken;
+
   /// Clock for the stale check ([kSectionStaleAfter]); a test seam.
   final DateTime Function() now;
 
   const ReleasesScreen({
     super.key,
     this.isActive = true,
+    this.refreshToken = 0,
     this.repository,
     @visibleForTesting this.onOpenArticle,
     @visibleForTesting this.now = DateTime.now,
@@ -91,6 +97,16 @@ class _ReleasesScreenState extends State<ReleasesScreen> {
   void didUpdateWidget(ReleasesScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!oldWidget.isActive && widget.isActive) _reloadOnRevisit();
+    if (oldWidget.refreshToken != widget.refreshToken) _refreshNow();
+  }
+
+  /// The shell's refresh button: reload page one now. After the frame, as
+  /// in [_reloadOnRevisit]. Skipped while a load is in flight.
+  void _refreshNow() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _isLoading || _isLoadingMore) return;
+      _load();
+    });
   }
 
   /// The `IndexedStack` keeps this State alive, so `initState` ran only
@@ -195,14 +211,17 @@ class _ReleasesScreenState extends State<ReleasesScreen> {
     final bg = bgOf(context);
     return Scaffold(
       backgroundColor: bg,
-      appBar: AppBar(
-        title: Text('RELEASES', style: AppTextStyles.screenTitle),
-        backgroundColor: bg,
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1),
-          child: Container(height: 1, color: kRed),
-        ),
-      ),
+      // In a desktop section the shell's header band is the only bar.
+      appBar: DesktopSectionScope.maybeOf(context) != null
+          ? null
+          : AppBar(
+              title: Text('RELEASES', style: AppTextStyles.screenTitle),
+              backgroundColor: bg,
+              bottom: PreferredSize(
+                preferredSize: const Size.fromHeight(1),
+                child: Container(height: 1, color: kRed),
+              ),
+            ),
       body: Column(
         children: [
           const OfflineBanner(),

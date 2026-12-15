@@ -23,12 +23,18 @@ class VersionsScreen extends StatefulWidget {
   /// desktop section, which keeps its own descriptive title.
   final bool isTab;
 
+  /// Bumped by the desktop shell's refresh button. A change reloads page
+  /// one after the frame, unless a load is in flight. Sort and filters are
+  /// kept; paging and scroll restart at the top, like a stale reload.
+  final int refreshToken;
+
   /// Clock for the stale check ([kSectionStaleAfter]); a test seam.
   final DateTime Function() now;
 
   const VersionsScreen({
     super.key,
     this.isActive = true,
+    this.refreshToken = 0,
     this.isTab = false,
     @visibleForTesting this.now = DateTime.now,
   });
@@ -58,6 +64,16 @@ class _VersionsScreenState extends State<VersionsScreen> {
   void didUpdateWidget(VersionsScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!oldWidget.isActive && widget.isActive) _reloadOnRevisit();
+    if (oldWidget.refreshToken != widget.refreshToken) _refreshNow();
+  }
+
+  /// The shell's refresh button: reload page one now. After the frame, as
+  /// in [_reloadOnRevisit]. Skipped while a load is in flight.
+  void _refreshNow() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _isLoading) return;
+      _loadVersions();
+    });
   }
 
   /// The `IndexedStack` keeps this State alive, so `initState` ran only
@@ -140,6 +156,9 @@ class _VersionsScreenState extends State<VersionsScreen> {
           // Nothing here responds to search or the card view mode, so both
           // stay greyed out.
           ? const MainAppBar()
+          : DesktopSectionScope.maybeOf(context) != null
+          // In a desktop section the shell's header band is the only bar.
+          ? null
           : AppBar(
               title: Text(
                 'OCP VERSIONS',
