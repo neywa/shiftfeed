@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
   <!--
     If you are serving your web app in a path other than the root, change the
@@ -18,37 +18,67 @@
 
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="color-scheme" content="light dark">
 
   <!-- Primary meta -->
   <meta name="description" content="OpenShift community intelligence — news, CVE alerts, release tracking and AI-powered daily briefings for SREs and DevOps engineers." />
+  <link rel="canonical" href="https://neywa.github.io/shiftfeed/">
 
   <!-- Open Graph (Slack, LinkedIn, Facebook previews) -->
   <meta property="og:title" content="ShiftFeed" />
   <meta property="og:description" content="OpenShift community intelligence — news, CVE alerts, release tracking and AI-powered daily briefings for SREs and DevOps engineers." />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://neywa.github.io/shiftfeed/" />
-  <meta property="og:image" content="https://neywa.github.io/shiftfeed/icons/Icon-512.png" />
+  <meta property="og:image" content="https://neywa.github.io/shiftfeed/icons/og-image.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="ShiftFeed: OpenShift news, CVE alerts and release tracking" />
   <meta property="og:site_name" content="ShiftFeed" />
 
   <!-- Twitter/X card -->
-  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="ShiftFeed" />
   <meta name="twitter:description" content="OpenShift community intelligence — news, CVE alerts, release tracking and AI-powered daily briefings for SREs and DevOps engineers." />
-  <meta name="twitter:image" content="https://neywa.github.io/shiftfeed/icons/Icon-512.png" />
+  <meta name="twitter:image" content="https://neywa.github.io/shiftfeed/icons/og-image.png" />
+  <meta name="twitter:image:alt" content="ShiftFeed: OpenShift news, CVE alerts and release tracking" />
+
+  <!-- Structured data -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    "name": "ShiftFeed",
+    "url": "https://neywa.github.io/shiftfeed/",
+    "description": "OpenShift community intelligence — news, CVE alerts, release tracking and AI-powered daily briefings for SREs and DevOps engineers.",
+    "applicationCategory": "NewsApplication",
+    "operatingSystem": "Web, Android",
+    "sameAs": ["https://play.google.com/store/apps/details?id=com.neywablake.shiftfeed"]
+  }
+  </script>
 
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <meta name="apple-mobile-web-app-title" content="ona">
+  <meta name="apple-mobile-web-app-title" content="ShiftFeed">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
 
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png"/>
 
-  <title>ShiftFeed</title>
+  <title>ShiftFeed: OpenShift news, CVE alerts and release tracker</title>
   <link rel="manifest" href="manifest.json">
 </head>
 <body>
+  <noscript>
+    <div style="max-width: 40em; margin: 0 auto; padding: 2em 1em; font-family: sans-serif; line-height: 1.5;">
+      <h1>ShiftFeed</h1>
+      <p>ShiftFeed is a news feed for OpenShift and Kubernetes. It gathers blog posts, release notes and security news from the community and Red Hat into one place for SREs and DevOps engineers.</p>
+      <p>It tracks CVEs from Red Hat's VEX security data, so you can browse them by severity, product and fix status and get alerts for the severities you care about. It also follows OpenShift and operator releases, including Red Hat lifecycle dates for each OpenShift version.</p>
+      <p>Every day an AI-written briefing sums up what changed.</p>
+      <p><a href="https://play.google.com/store/apps/details?id=com.neywablake.shiftfeed">Get ShiftFeed on Google Play</a></p>
+      <p>The ShiftFeed web app needs JavaScript. Turn it on in your browser to use it.</p>
+    </div>
+  </noscript>
   <!--
     You can customize the "flutter_bootstrap.js" script.
     This is useful to provide a custom configuration to the Flutter loader
