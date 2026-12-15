@@ -179,16 +179,23 @@ class ArticleRepository {
     }
   }
 
-  /// One page of the releases screen: every GitHub release and layered
-  /// operator GA, newest first.
+  /// One page of the releases screen: every GitHub release, layered
+  /// operator GA and OpenShift stable promotion, newest first.
   ///
   /// - Tags overlap `{release, layered-release}`. `.overlaps`, not
   ///   `.or()`: `_visibleToCurrentUser` already sends an `or` param when
   ///   signed in, and a second one would collide with it.
-  /// - `source != 'OCP Versions'`: OCP promotions are `release`-tagged, but
-  ///   they belong to the Versions screen.
-  /// - [projectTag] narrows to one project (`istio`, `layered-release`, ...;
-  ///   see `kReleaseProjects` in models/release_project.dart).
+  /// - OCP promotions (`source = 'OCP Versions'`, tagged `release` +
+  ///   `stable-channel`) are included by default since 2026-12-15, so the
+  ///   screen is the one complete release stream; they get the OPENSHIFT
+  ///   pill (`kReleaseProjects`).
+  /// - [excludeOcp] re-adds `source != 'OCP Versions'`. Only the desktop
+  ///   sidebar's LATEST RELEASES block sets it: LATEST OCP RELEASES sits
+  ///   right above it, and Red Hat promotes in batches (8 versions on
+  ///   2026-12-08), which would fill all three of its rows.
+  /// - [projectTag] narrows to one project (`istio`, `stable-channel`,
+  ///   `layered-release`, ...; see `kReleaseProjects` in
+  ///   models/release_project.dart).
   /// - Ordered by `published_at` desc, then `url` asc as a stable
   ///   pagination tiebreak.
   ///
@@ -196,20 +203,22 @@ class ArticleRepository {
   /// `_excludeRedHatCvePages`). Deliberately not [fetchArticles], which
   /// resets `_hasReachedFreeLimit`; this screen has no free-tier limit.
   ///
-  /// The desktop sidebar's LATEST RELEASES block reads its first 3 rows
-  /// (`limit: 3`, no [projectTag]), so it always matches the screen's ALL
-  /// list.
+  /// The sidebar block reads `limit: 3, excludeOcp: true` with no
+  /// [projectTag], so its rows are a subset of the screen's ALL list, not
+  /// necessarily its top 3.
   Future<List<Article>> fetchReleases({
     int limit = 30,
     int offset = 0,
     String? projectTag,
+    bool excludeOcp = false,
   }) async {
     try {
       var query = _excludeRedHatCvePages(
         _visibleToCurrentUser(_client.from('articles').select()),
-      )
-          .overlaps('tags', ['release', 'layered-release'])
-          .neq('source', 'OCP Versions');
+      ).overlaps('tags', ['release', 'layered-release']);
+      if (excludeOcp) {
+        query = query.neq('source', 'OCP Versions');
+      }
       if (projectTag != null) {
         query = query.contains('tags', [projectTag]);
       }

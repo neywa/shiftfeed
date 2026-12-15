@@ -44,6 +44,7 @@ class _FakeReleases extends ArticleRepository {
     int limit = 30,
     int offset = 0,
     String? projectTag,
+    bool excludeOcp = false,
   }) async => [];
 }
 

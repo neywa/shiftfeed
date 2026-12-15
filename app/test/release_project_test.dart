@@ -18,6 +18,7 @@ void main() {
       [for (final p in kReleaseProjects) (p.label, p.tag)],
       [
         ('ALL', null),
+        ('OPENSHIFT', 'stable-channel'),
         ('ARGO CD', 'argocd'),
         ('TEKTON', 'tekton'),
         ('ISTIO', 'istio'),
@@ -57,6 +58,17 @@ void main() {
       );
       expect(p?.label, 'OPERATORS');
     });
+
+    // The tags ocp_versions.py puts on a stable promotion and on a new
+    // stable channel. `openshift` alone (above) is not OPENSHIFT.
+    for (final tags in [
+      ['release', 'openshift', 'ocp-4.20', 'stable-channel', 'update'],
+      ['release', 'openshift', 'ocp-4.21', 'stable-channel'],
+    ]) {
+      test('an OCP promotion is OPENSHIFT (${tags.last})', () {
+        expect(releaseProjectOf(_article(tags))?.label, 'OPENSHIFT');
+      });
+    }
 
     test('neither: null, never a guess', () {
       expect(releaseProjectOf(_article(['release', 'blog'])), isNull);

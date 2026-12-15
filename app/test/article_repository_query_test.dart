@@ -141,7 +141,8 @@ void main() {
       print('fetchReleases request: ${fake.articlesRequest()}');
       expectFeedFilters();
       expect(fake.articlesParam('tags'), ['ov.{"release","layered-release"}']);
-      expect(fake.articlesParam('source'), ['neq.OCP Versions']);
+      // OCP promotions are in by default: no source filter at all.
+      expect(fake.articlesParam('source'), isEmpty);
       expect(fake.articlesParam('order'), [
         'published_at.desc.nullslast,url.asc.nullslast',
       ]);
@@ -161,6 +162,26 @@ void main() {
         'cs.{"istio"}',
       ]);
       expect(fake.articlesParam('offset'), ['0']);
+      expect(fake.articlesParam('or'), isEmpty);
+    });
+
+    test('fetchReleases with excludeOcp (the sidebar block)', () async {
+      await repo.fetchReleases(limit: 3, excludeOcp: true);
+      expectFeedFilters();
+      expect(fake.articlesParam('tags'), ['ov.{"release","layered-release"}']);
+      expect(fake.articlesParam('source'), ['neq.OCP Versions']);
+      expect(fake.articlesParam('limit'), ['3']);
+      expect(fake.articlesParam('or'), isEmpty);
+    });
+
+    test('fetchReleases with the OPENSHIFT project', () async {
+      await repo.fetchReleases(projectTag: 'stable-channel');
+      expectFeedFilters();
+      expect(fake.articlesParam('tags'), [
+        'ov.{"release","layered-release"}',
+        'cs.{"stable-channel"}',
+      ]);
+      expect(fake.articlesParam('source'), isEmpty);
       expect(fake.articlesParam('or'), isEmpty);
     });
   });
