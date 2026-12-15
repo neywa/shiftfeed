@@ -88,8 +88,9 @@ void main() {
     /// Just the mobile nav region — the IndexedStack plus the
     /// BottomNavigationBar's onTap. Scoped because the rest of the file
     /// legitimately contains both `BookmarksScreen(` / `SettingsScreen(`
-    /// (the desktop push-routes, which are separate route-pushing code,
-    /// not the IndexedStack) and unrelated `i > 0` loop guards.
+    /// (the desktop centre-column sections: `SettingsScreen` is
+    /// `DesktopSection.settings`, inside its own Navigator; neither is part
+    /// of this IndexedStack) and unrelated `i > 0` loop guards.
     late final String navSource;
 
     setUpAll(() {

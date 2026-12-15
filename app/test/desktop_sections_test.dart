@@ -309,6 +309,7 @@ void main() {
         'ReleasesScreen',
         'BookmarksScreen',
         'SubmitScreen',
+        'SettingsScreen',
       ]) {
         expect(
           source,
@@ -324,6 +325,15 @@ void main() {
           reason: '$screen is a desktop section; use _showSection',
         );
       }
+    });
+
+    test('Settings is never pushed: it is the Settings section', () {
+      // Looser than the test above: any route whose builder makes one.
+      expect(
+        source,
+        isNot(matches(RegExp(r'MaterialPageRoute[^;]*SettingsScreen\('))),
+      );
+      expect(source, isNot(contains('_openSettings')));
     });
 
     test('back returns to the feed, and every section learns isActive', () {
@@ -370,6 +380,20 @@ void main() {
           'Saved',
           'Submit a Link',
         ],
+      );
+    });
+
+    test('Settings is the only nav item after SOURCES', () {
+      final start = source.indexOf(
+        "'SOURCES'",
+        source.indexOf('Widget _buildLeftSidebar()'),
+      );
+      final end = source.indexOf('Widget _sectionNavItem(', start);
+      expect(
+        RegExp(r"label: '([^']+)'")
+            .allMatches(source.substring(start, end))
+            .map((m) => m[1]),
+        ['Settings'],
       );
     });
   });

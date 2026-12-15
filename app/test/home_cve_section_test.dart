@@ -1,6 +1,8 @@
 // The desktop shell inside the real HomeScreen.
 // - The CVE section: a detail opens in the centre column's nested Navigator,
 //   and system back, the left nav and the LATEST CVES rows all act on it.
+// - The Settings section: Settings and the screens it pushes (About) open
+//   in the centre column's own Navigator, the same way.
 // - The right panel: on every section, its filters lead to the feed, and the
 //   760dp centre it leaves at 1280 still gets the table layouts.
 //
@@ -14,9 +16,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shiftfeed/screens/about_screen.dart';
 import 'package:shiftfeed/screens/cve_screen.dart';
 import 'package:shiftfeed/screens/home_screen.dart';
 import 'package:shiftfeed/screens/releases_screen.dart';
+import 'package:shiftfeed/screens/settings_screen.dart';
+import 'package:shiftfeed/screens/submit_screen.dart';
+import 'package:shiftfeed/theme/app_theme.dart';
 import 'package:shiftfeed/theme/layout_notifier.dart';
 import 'package:shiftfeed/theme/theme_notifier.dart';
 import 'package:shiftfeed/widgets/cve_detail_view.dart';
@@ -151,8 +157,12 @@ void main() {
     platformCalls = [];
   });
 
-  Future<void> pumpHome(WidgetTester tester, {double width = 1280}) async {
-    setSurface(tester, width, heightDp: 800);
+  Future<void> pumpHome(
+    WidgetTester tester, {
+    double width = 1280,
+    double height = 800,
+  }) async {
+    setSurface(tester, width, heightDp: height);
     final messenger = tester.binding.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
       platformCalls.add(call);
@@ -395,6 +405,252 @@ void main() {
     expect(sidebar.single.queryParameters['source'], 'neq.OCP Versions');
   });
 
+  group('settings section', () {
+    const panel = ValueKey('desktop-right-sidebar');
+    final settings = find.widgetWithText(AppBar, 'Settings').hitTestable();
+    final about = find.widgetWithText(AppBar, 'About').hitTestable();
+
+    /// The About row sits at the bottom of the Settings list.
+    Future<void> openAbout(WidgetTester tester) async {
+      final row = find.descendant(
+        of: find.byType(SettingsScreen),
+        matching: find.text('About'),
+      );
+      await tester.scrollUntilVisible(
+        row,
+        200,
+        scrollable: find
+            .descendant(
+              of: find.byType(SettingsScreen),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+    }
+
+    /// Whether the left nav marks [label] as the current item (its red
+    /// left border).
+    bool navSelected(WidgetTester tester, String label) {
+      final box = tester.widget<Container>(
+        find
+            .ancestor(
+              of: find.text(label).hitTestable(),
+              matching: find.byType(Container),
+            )
+            .first,
+      );
+      final border = (box.decoration! as BoxDecoration).border! as Border;
+      return border.left.color == kRed;
+    }
+
+    testWidgets('opens in the centre, beside both sidebars, without an arrow', (
+      tester,
+    ) async {
+      await pumpHome(tester);
+      await nav(tester, 'Settings');
+      expect(settings, findsOneWidget);
+      expect(find.byType(BackButton), findsNothing);
+      expect(tester.getRect(find.byType(SettingsScreen)).left, 240);
+      expect(find.text('All News').hitTestable(), findsOneWidget);
+      expect(find.byKey(panel), findsOneWidget);
+      expect(navSelected(tester, 'Settings'), isTrue);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('About opens inside it; back twice reaches the feed', (
+      tester,
+    ) async {
+      await pumpHome(tester);
+      await nav(tester, 'Settings');
+      await openAbout(tester);
+      expect(about, findsOneWidget);
+      expect(find.byType(BackButton).hitTestable(), findsOneWidget);
+      expect(tester.getRect(find.byType(AboutScreen)).left, 240);
+      expect(find.text('All News').hitTestable(), findsOneWidget);
+      expect(find.byKey(panel), findsOneWidget);
+
+      await back(tester);
+      expect(about, findsNothing);
+      expect(settings, findsOneWidget);
+      expect(feed, findsNothing);
+
+      await back(tester);
+      expect(feed, findsOneWidget);
+      expect(settings, findsNothing);
+      expect(exits(), 0);
+    });
+
+    testWidgets('the back arrow returns to Settings', (tester) async {
+      await pumpHome(tester);
+      await nav(tester, 'Settings');
+      await openAbout(tester);
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      expect(settings, findsOneWidget);
+      expect(about, findsNothing);
+    });
+
+    testWidgets('Settings clicked again returns from About to Settings', (
+      tester,
+    ) async {
+      await pumpHome(tester);
+      await nav(tester, 'Settings');
+      await openAbout(tester);
+      await nav(tester, 'Settings');
+      expect(about, findsNothing);
+      expect(settings, findsOneWidget);
+    });
+
+    testWidgets('back from another section leaves a hidden About open', (
+      tester,
+    ) async {
+      await pumpHome(tester);
+      await nav(tester, 'Settings');
+      await openAbout(tester);
+      await nav(tester, 'Releases');
+      await back(tester);
+      expect(feed, findsOneWidget);
+      await nav(tester, 'Settings');
+      expect(about, findsOneWidget);
+    });
+
+    testWidgets('the top bar gear switches to it from the feed', (
+      tester,
+    ) async {
+      await pumpHome(tester);
+      expect(feed, findsOneWidget);
+      await tester.tap(find.byTooltip('Settings').hitTestable());
+      await tester.pumpAndSettle();
+      expect(settings, findsOneWidget);
+      expect(find.byType(BackButton), findsNothing);
+      expect(navSelected(tester, 'Settings'), isTrue);
+    });
+
+    testWidgets('its Submit a Link row switches to the Submit section', (
+      tester,
+    ) async {
+      await pumpHome(tester);
+      await nav(tester, 'Settings');
+      await tester.tap(
+        find.descendant(
+          of: find.byType(SettingsScreen),
+          matching: find.text('Submit a Link'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(SubmitScreen).hitTestable(), findsOneWidget);
+      expect(settings, findsNothing);
+      expect(find.byType(BackButton), findsNothing, reason: 'not pushed');
+      expect(navSelected(tester, 'Submit a Link'), isTrue);
+      expect(navSelected(tester, 'Settings'), isFalse);
+    });
+
+    testWidgets('Settings and About content is at most 720dp at 1920', (
+      tester,
+    ) async {
+      await pumpHome(tester, width: 1920, height: 1080);
+      await nav(tester, 'Settings');
+      Rect cardOf(Finder screen, String text) => tester.getRect(
+        find
+            .ancestor(
+              of: find.descendant(of: screen, matching: find.text(text)),
+              matching: find.byType(Card),
+            )
+            .first,
+      );
+      // The centre is 1920 - 520 = 1400 wide, from 240.
+      final settingsCard = cardOf(find.byType(SettingsScreen), 'Submit a Link');
+      expect(settingsCard.width, lessThanOrEqualTo(720));
+      expect(settingsCard.center.dx, closeTo(240 + 1400 / 2, 0.5));
+
+      await openAbout(tester);
+      final aboutCard = cardOf(find.byType(AboutScreen), 'ShiftFeed');
+      expect(aboutCard.width, lessThanOrEqualTo(720));
+      expect(aboutCard.center.dx, closeTo(240 + 1400 / 2, 0.5));
+      expect(
+        tester.widget<AboutScreen>(find.byType(AboutScreen)).maxContentWidth,
+        720,
+      );
+    });
+
+    // Settings' sheets keep showModalBottomSheet's default (the nearest
+    // Navigator), so they open over the centre column only, and back closes
+    // one before it leaves the section.
+    testWidgets('a sheet from Settings stays in the centre; back closes it', (
+      tester,
+    ) async {
+      await pumpHome(tester);
+      await nav(tester, 'Settings');
+      showModalBottomSheet<void>(
+        context: tester.element(find.byType(SettingsScreen)),
+        builder: (_) => const SizedBox(height: 100, child: Text('a sheet')),
+      );
+      await tester.pumpAndSettle();
+      final sheet = find.text('a sheet').hitTestable();
+      expect(sheet, findsOneWidget);
+      final rect = tester.getRect(find.byType(BottomSheet));
+      expect(rect.left, greaterThanOrEqualTo(240));
+      expect(rect.right, lessThanOrEqualTo(1280 - 280));
+      expect(find.text('All News').hitTestable(), findsOneWidget);
+
+      await back(tester);
+      expect(sheet, findsNothing);
+      expect(settings, findsOneWidget);
+      await back(tester);
+      expect(feed, findsOneWidget);
+    });
+
+    // Where the About contact row's copy fallback lands: the app's one
+    // ScaffoldMessenger presents in root scaffolds only, so the snackbar
+    // spans the whole window under the shell, not the centre column.
+    testWidgets('a snackbar from About shows across the window', (
+      tester,
+    ) async {
+      await pumpHome(tester);
+      await nav(tester, 'Settings');
+      await openAbout(tester);
+      ScaffoldMessenger.of(
+        tester.element(find.byType(AboutScreen)),
+      ).showSnackBar(const SnackBar(content: Text('copied')));
+      await tester.pumpAndSettle();
+      expect(find.text('copied').hitTestable(), findsOneWidget);
+      final bar = tester.getRect(find.byType(SnackBar));
+      expect(bar.left, 0);
+      expect(bar.right, 1280);
+    });
+
+    testWidgets('mobile: About is still a root route, uncapped', (
+      tester,
+    ) async {
+      await pumpHome(tester, width: 400);
+      await tester.tap(find.text('Settings').hitTestable());
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<SettingsScreen>(find.byType(SettingsScreen)),
+        isA<SettingsScreen>()
+            .having((s) => s.isTab, 'isTab', isTrue)
+            .having((s) => s.maxContentWidth, 'maxContentWidth', isNull)
+            .having((s) => s.onSubmitLink, 'onSubmitLink', isNull),
+      );
+      await openAbout(tester);
+      expect(about, findsOneWidget);
+      expect(find.byType(BackButton).hitTestable(), findsOneWidget);
+      // Over the whole window: the bottom nav is covered.
+      expect(find.byType(BottomNavigationBar).hitTestable(), findsNothing);
+      expect(tester.getRect(find.byType(AboutScreen)).width, 400);
+      expect(
+        tester.widget<AboutScreen>(find.byType(AboutScreen)).maxContentWidth,
+        isNull,
+      );
+
+      await back(tester);
+      expect(find.byType(BottomNavigationBar).hitTestable(), findsOneWidget);
+      expect(about, findsNothing);
+    });
+  });
+
   group('right panel', () {
     const panel = ValueKey('desktop-right-sidebar');
 
@@ -405,6 +661,7 @@ void main() {
       'Releases',
       'Saved',
       'Submit a Link',
+      'Settings',
     ];
 
     for (final width in [1280.0, 1500.0]) {
