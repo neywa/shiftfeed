@@ -35,6 +35,22 @@ Loads `.env` from CWD (root `.env`). Required: `SUPABASE_URL`, `SUPABASE_SECRET_
 python -m scraper.backfill_cve_scores            # dry run (default, writes nothing)
 python -m scraper.backfill_cve_scores --commit   # apply
 
+# One-off backfill of historical OCP promotion articles (one per own-minor
+# stable version), from the git history of openshift/cincinnati-graph-data.
+# NOT part of the hourly job. Dry run by default (counts + sample rows).
+python -m scraper.backfill_ocp_releases                    # dry run
+python -m scraper.backfill_ocp_releases --commit           # write
+python -m scraper.backfill_ocp_releases --since 2025-06-01 --repo-dir /path
+```
+
+`backfill_ocp_releases` notes:
+- **The clone:** it is cached at `~/.cache/shiftfeed/cincinnati-graph-data`. A full clone takes ~3 s; `git log -p` over all active channels takes ~1 s.
+- **The date:** it is when the version landed on master, which is what Cincinnati serves. That is the committer date of the first **first-parent** commit on master (a PR merge, or a direct commit) whose diff against its first parent adds `- X.Y.Z` for the channel's own minor (`git log --first-parent --diff-merges=first-parent`). It is never the PR-branch commit, which is 0.5–2.3 h earlier. `test_load_channels_dates_by_merge_onto_master` pins this against a real git repo.
+- **What it writes:** rows are built by `ocp_versions._promotion_article`, the live builder, with two extra columns. `created_at = published_at` keeps them out of the digest, and `notified = true` stops pushes. Writes are insert-only (`ignore_duplicates`).
+- **What it skips:** a url that already exists, an `OCP Versions` title naming the exact version (word boundary), and a version no longer in the file at HEAD (pulled).
+- **The first run (2026-12-15, dry run):** 172 to write since 2025-12-15. The all-time total is 457 promotions.
+
+```bash
 # Measure Red Hat's full CSAF VEX set (weekly ~430 MB archive, streamed, cached
 # in ~/.cache/shiftfeed/) and optionally write it to the phase9 tables.
 # Dry run by default (writes nothing). Needs the optional extra:
