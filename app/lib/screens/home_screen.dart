@@ -1407,6 +1407,8 @@ class _HomeScreenState extends State<HomeScreen> {
           // As tall as the centre's header band, with the same divider.
           _DesktopHeaderBox(
             key: const ValueKey('desktop-sidebar-header'),
+            // The wordmark (and PRO badge) sit centred in the sidebar.
+            alignment: Alignment.center,
             child: Padding(
               padding: const EdgeInsets.symmetric(
                 horizontal: _kDesktopHeaderPadding,
@@ -2249,13 +2251,18 @@ class _CanPopObserver extends NavigatorObserver {
 }
 
 /// The desktop header band's box: [desktopHeaderHeightOf] tall, its child
-/// centred vertically, then a 1px divider. The sidebar's title block and
-/// the centre column's top bar both use it, so their dividers sit on one
-/// pixel row by construction.
+/// placed by [alignment] (centre-left by default), then a 1px divider. The
+/// sidebar's title block (centred) and the centre column's top bar both use
+/// it, so their dividers sit on one pixel row by construction.
 class _DesktopHeaderBox extends StatelessWidget {
   final Widget child;
+  final AlignmentGeometry alignment;
 
-  const _DesktopHeaderBox({super.key, required this.child});
+  const _DesktopHeaderBox({
+    super.key,
+    required this.child,
+    this.alignment = Alignment.centerLeft,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -2264,7 +2271,7 @@ class _DesktopHeaderBox extends StatelessWidget {
       children: [
         SizedBox(
           height: desktopHeaderHeightOf(context),
-          child: Align(alignment: Alignment.centerLeft, child: child),
+          child: Align(alignment: alignment, child: child),
         ),
         Divider(height: 1, color: borderOf(context)),
       ],
