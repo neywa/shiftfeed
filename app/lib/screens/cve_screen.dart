@@ -53,9 +53,9 @@ Route<void> cveDetailRoute(String cveId, {CveRepository? repository}) {
 /// marked "PRO SEAM" in [_CveScreenState._buildAppBarActions].
 ///
 /// At every width it's a list, and a tap pushes the detail as a route.
-/// Below [kCveDesktopBreakpoint] the non-severity filters sit in a bottom
-/// sheet. At or above it every sort and filter control sits behind one
-/// FILTERS toggle, collapsed by default, so the list comes first.
+/// Without [useWideTable] the non-severity filters sit in a bottom sheet.
+/// With it every sort and filter control sits behind one FILTERS toggle,
+/// collapsed by default, so the list comes first.
 class CveScreen extends StatefulWidget {
   /// Whether this screen is the visible tab (mobile) or centre-column
   /// section (desktop). Both keep the State alive in an `IndexedStack`, so
@@ -368,9 +368,9 @@ class _CveScreenState extends State<CveScreen> {
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final width = constraints.maxWidth;
-                final desktop = width >= kCveDesktopBreakpoint;
+                final desktop = useWideTable(context, width);
                 if (desktop) _ensureFamilyFacets();
-                final hPad = _hPadFor(width);
+                final hPad = _hPadFor(desktop: desktop);
                 return desktop
                     ? _buildDesktopList(
                         hPad: hPad,
@@ -396,8 +396,7 @@ class _CveScreenState extends State<CveScreen> {
 
   /// Horizontal padding for the list's controls and rows, which share it
   /// so they share a left edge: 16 on mobile, 12 on desktop.
-  static double _hPadFor(double width) =>
-      width < kCveDesktopBreakpoint ? 16 : 12;
+  static double _hPadFor({required bool desktop}) => desktop ? 12 : 16;
 
   /// Mobile: the controls are the list's first sliver, so they scroll away
   /// with the rows. No column header.

@@ -5,16 +5,12 @@ import '../models/release_project.dart';
 import '../repositories/article_repository.dart';
 import '../theme/app_theme.dart';
 import '../utils/open_article.dart';
-import '../widgets/cve_record_row.dart' show cveHeaderStyle, formatCveDate;
+import '../widgets/cve_record_row.dart'
+    show cveHeaderStyle, formatCveDate, useWideTable;
 import '../widgets/error_state.dart';
 import '../widgets/filter_pill.dart';
 import '../widgets/offline_banner.dart';
 import 'desktop_sections.dart';
-
-/// Below this width (the screen's own, from its LayoutBuilder) the releases
-/// list is the mobile layout: two-line rows, the PROJECT row scrolling away
-/// with the list. Mirrors `kCveDesktopBreakpoint`.
-const double kReleasesDesktopBreakpoint = 900;
 
 /// The feed's release green (also a private constant in home_screen,
 /// article_card and digest_screen). Used for the row icon and the selected
@@ -213,8 +209,9 @@ class _ReleasesScreenState extends State<ReleasesScreen> {
           Expanded(
             child: LayoutBuilder(
               builder: (context, constraints) {
-                final desktop =
-                    constraints.maxWidth >= kReleasesDesktopBreakpoint;
+                // Otherwise the mobile layout: two-line rows, the PROJECT
+                // row scrolling away with the list.
+                final desktop = useWideTable(context, constraints.maxWidth);
                 // 12 on desktop, like the CVE list; 16 on mobile.
                 final hPad = desktop ? 12.0 : 16.0;
                 return desktop
@@ -248,7 +245,8 @@ class _ReleasesScreenState extends State<ReleasesScreen> {
 
   /// Desktop: the PROJECT row and (when rows show) the column header sit in
   /// a fixed area above the rows' scroll view, so only the rows scroll. No
-  /// height cap, unlike the CVE screen: one pill row can't outgrow it.
+  /// height cap, unlike the CVE screen: the pills
+  /// take two lines at most here (720dp and up).
   Widget _buildDesktopList(double hPad) {
     final showHeader = !_isLoading && _articles.isNotEmpty;
     final fixed = ColoredBox(
@@ -536,7 +534,7 @@ Widget _projectCell(BuildContext context, String label, {Key? key}) => Row(
 /// One release in the list. `Card(margin: zero)`, 6dp radius, as
 /// `CveRecordRow`.
 ///
-/// **[wide] (>= [kReleasesDesktopBreakpoint]):** one line through
+/// **[wide] (see [useWideTable]):** one line through
 /// [_ReleasesTableLine], shared with [ReleasesTableHeader]: project | title
 /// | date. **Narrow:** line 1 the project and the date on the right, line 2
 /// the title, at most two lines.

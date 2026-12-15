@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shiftfeed/models/article.dart';
 import 'package:shiftfeed/repositories/article_repository.dart';
 import 'package:shiftfeed/screens/releases_screen.dart';
+import 'package:shiftfeed/widgets/cve_record_row.dart' show kWideTableMinWidth;
 
 import 'cve_test_support.dart';
 
@@ -288,6 +289,73 @@ void main() {
     // No project tag: the row falls back to the source.
     release('Something else released', tags: ['release']),
   ];
+
+  // Up to text scale 2.0 in the shell's centre column: the table to 1.3,
+  // two-line rows above, and never an overflow.
+  for (final width in [760.0, kWideTableMinWidth]) {
+    for (final scale in [1.0, 1.3, 1.5, 1.75, 2.0]) {
+      testWidgets('no overflow in a ${width.toInt()}dp column, text scale '
+          '$scale', (tester) async {
+        setSurface(tester, 1280, heightDp: 2400);
+        final repo = FakeReleasesRepository((_) async => varied);
+        await tester.pumpWidget(
+          host(
+            Center(
+              child: SizedBox(
+                width: width,
+                child: ReleasesScreen(repository: repo),
+              ),
+            ),
+            textScale: scale,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        final wide = scale <= 1.3;
+        final rows = tester.widgetList<ReleaseRow>(find.byType(ReleaseRow));
+        expect(rows, hasLength(varied.length));
+        expect(rows.every((r) => r.wide == wide), isTrue);
+        expect(
+          find.byType(ReleasesTableHeader),
+          wide ? findsOneWidget : findsNothing,
+        );
+      });
+    }
+  }
+
+  // The shell's centre column: 760dp in a 1280 window, 720dp the narrowest
+  // the table is used at.
+  for (final width in [760.0, kWideTableMinWidth]) {
+    for (final scale in [1.0, 1.3]) {
+      testWidgets('table in a ${width.toInt()}dp column, text scale $scale', (
+        tester,
+      ) async {
+        setSurface(tester, 1280);
+        final repo = FakeReleasesRepository((_) async => varied);
+        await tester.pumpWidget(
+          host(
+            Center(
+              child: SizedBox(
+                width: width,
+                child: ReleasesScreen(repository: repo),
+              ),
+            ),
+            textScale: scale,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.byType(ReleasesTableHeader), findsOneWidget);
+        final title = tester.getSize(inRow(0, 'release-row-title')).width;
+        expect(title, greaterThanOrEqualTo(120));
+        // ignore: avoid_print
+        print(
+          'releases title slot @ ${width.toInt()}, text scale $scale: '
+          '${title.toStringAsFixed(1)}',
+        );
+      });
+    }
+  }
 
   for (final scale in [1.0, 1.3]) {
     testWidgets('desktop table at 1280dp, text scale $scale', (tester) async {

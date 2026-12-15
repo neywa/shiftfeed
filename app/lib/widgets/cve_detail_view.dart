@@ -223,7 +223,7 @@ class _CveDetailViewState extends State<CveDetailView> {
         context,
         d,
         _hPadFor(constraints.maxWidth),
-        wide: constraints.maxWidth >= kCveDesktopBreakpoint,
+        wide: useWideTable(context, constraints.maxWidth),
       ),
     );
   }
@@ -234,8 +234,8 @@ class _CveDetailViewState extends State<CveDetailView> {
     return math.max(16.0, (width - cap) / 2);
   }
 
-  /// [wide]: the view itself is at least [kCveDesktopBreakpoint] wide, so
-  /// AFFECTED PRODUCTS is a table; below it, two-line rows.
+  /// [wide] ([useWideTable]): AFFECTED PRODUCTS is a table; otherwise,
+  /// two-line rows.
   Widget _buildLoaded(
     BuildContext context,
     CveDetail d,

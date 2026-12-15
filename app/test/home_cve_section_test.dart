@@ -1,6 +1,8 @@
-// The desktop CVE section inside the real HomeScreen: a detail opens in the
-// centre column's nested Navigator, and system back, the left nav and the
-// LATEST CVES rows all act on it.
+// The desktop shell inside the real HomeScreen.
+// - The CVE section: a detail opens in the centre column's nested Navigator,
+//   and system back, the left nav and the LATEST CVES rows all act on it.
+// - The right panel: on every section, its filters lead to the feed, and the
+//   760dp centre it leaves at 1280 still gets the table layouts.
 //
 // Supabase runs against a fake HTTP client, so this covers HomeScreen's
 // actual wiring rather than a stand-in host.
@@ -14,6 +16,7 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shiftfeed/screens/cve_screen.dart';
 import 'package:shiftfeed/screens/home_screen.dart';
+import 'package:shiftfeed/screens/releases_screen.dart';
 import 'package:shiftfeed/theme/layout_notifier.dart';
 import 'package:shiftfeed/theme/theme_notifier.dart';
 import 'package:shiftfeed/widgets/cve_detail_view.dart';
@@ -38,8 +41,21 @@ Map<String, dynamic> _row(String id) => {
   'node_os_only': false,
 };
 
-/// Serves `cve_records` and answers `[]` to everything else. The sidebar
-/// block asks for 4 rows, the list for 50, a detail for one id.
+/// One `articles` row. Every row is on a release, so the Releases section
+/// has rows too.
+Map<String, dynamic> _article(int i) => {
+  'id': '$i',
+  'title': 'article $i',
+  'url': 'https://example.com/$i',
+  'source': i.isEven ? 'Istio Blog' : 'Tekton Blog',
+  'tags': ['release', 'istio'],
+  'published_at': '2026-12-01T00:00:00Z',
+  'created_at': '2026-12-01T00:00:00Z',
+};
+
+/// Serves `cve_records`, `articles` and one `cve_product_status` row, and
+/// answers `[]` to everything else. The sidebar block asks for 4 CVEs, the
+/// list for 50, a detail for one id.
 class _FakeHttp extends http.BaseClient {
   final List<Uri> requests = [];
   bool failList = false;
@@ -50,6 +66,12 @@ class _FakeHttp extends http.BaseClient {
     for (final u in _cves)
       if (u.queryParameters['limit'] == '50') u,
   ];
+
+  /// Feed loads and searches: not the sidebar's `select=source` / `tags`.
+  Iterable<Uri> get articleRequests => requests.where(
+    (u) =>
+        u.pathSegments.last == 'articles' && u.queryParameters['select'] == '*',
+  );
   List<String> get detailRequests => [
     for (final u in _cves)
       if (u.queryParameters['cve_id'] case final String id)
@@ -76,6 +98,23 @@ class _FakeHttp extends http.BaseClient {
         // which never finishes under the test clock.
         rows = [for (var i = 1001; i <= 1025; i++) _row('CVE-2026-$i')];
       }
+    }
+    if (url.pathSegments.last == 'articles') {
+      // One short of the feed's page, so it never asks for a second one.
+      // Enough to scroll, and under the 10 kB limit above.
+      rows = [for (var i = 0; i < 29; i++) _article(i)];
+    }
+    if (url.pathSegments.last == 'cve_product_status') {
+      rows = [
+        {
+          'cve_id': 'CVE-2026-1002',
+          'family': 'OpenShift',
+          'product': 'openshift',
+          'stream': '4.20',
+          'status': 'affected',
+          'components': ['etcd'],
+        },
+      ];
     }
     return http.StreamedResponse(
       Stream.value(utf8.encode(jsonEncode(status == 200 ? rows : {}))),
@@ -112,8 +151,8 @@ void main() {
     platformCalls = [];
   });
 
-  Future<void> pumpHome(WidgetTester tester) async {
-    setSurface(tester, 1280, heightDp: 800);
+  Future<void> pumpHome(WidgetTester tester, {double width = 1280}) async {
+    setSurface(tester, width, heightDp: 800);
     final messenger = tester.binding.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
       platformCalls.add(call);
@@ -337,5 +376,153 @@ void main() {
     expect(handlesBack(), isTrue);
     await back(tester);
     expect(handlesBack(), isFalse);
+  });
+
+  group('right panel', () {
+    const panel = ValueKey('desktop-right-sidebar');
+
+    const sections = [
+      'All News',
+      'OCP Versions',
+      'CVE Alerts',
+      'Releases',
+      'Saved',
+      'Submit a Link',
+    ];
+
+    for (final width in [1280.0, 1500.0]) {
+      testWidgets('is beside every section at ${width.toInt()}dp', (
+        tester,
+      ) async {
+        await pumpHome(tester, width: width);
+        void expectPanel(String where) {
+          expect(
+            tester.getRect(find.byKey(panel)),
+            Rect.fromLTRB(width - 280, 0, width, 800),
+            reason: where,
+          );
+          expect(
+            find.text('LATEST CVES').hitTestable(),
+            findsOneWidget,
+            reason: where,
+          );
+        }
+
+        for (final label in sections) {
+          await nav(tester, label);
+          expectPanel(label);
+          expect(tester.takeException(), isNull, reason: label);
+        }
+        await nav(tester, 'CVE Alerts');
+        await openRow(tester);
+        expect(detail, findsOneWidget);
+        expectPanel('a CVE detail');
+      });
+    }
+
+    testWidgets('a TOP SOURCES row shows the feed with that source', (
+      tester,
+    ) async {
+      await pumpHome(tester);
+      await nav(tester, 'CVE Alerts');
+      expect(feed, findsNothing);
+      fake.requests.clear();
+
+      final row = find.descendant(
+        of: find.byKey(panel),
+        matching: find.text('Istio Blog'),
+      );
+      await tester.ensureVisible(row);
+      await tester.pumpAndSettle();
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      expect(feed, findsOneWidget);
+      expect(list, findsNothing);
+      expect(
+        fake.articleRequests.map((u) => u.queryParameters['source']),
+        ['eq.Istio Blog'],
+      );
+
+      // Already the selected source: no reload, but still back to the feed.
+      await nav(tester, 'CVE Alerts');
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      expect(feed, findsOneWidget);
+      expect(fake.articleRequests, hasLength(1));
+    });
+
+    testWidgets('a POPULAR TAGS chip shows the feed searched by that tag', (
+      tester,
+    ) async {
+      await pumpHome(tester);
+      await nav(tester, 'CVE Alerts');
+      fake.requests.clear();
+
+      final chip = find.descendant(
+        of: find.byKey(panel),
+        matching: find.text('#istio'),
+      );
+      await tester.ensureVisible(chip);
+      await tester.pumpAndSettle();
+      await tester.tap(chip);
+      // Past the search box's 400 ms debounce.
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(TextField, '#istio').hitTestable(),
+          findsOneWidget);
+      expect(list, findsNothing);
+      expect(
+        fake.articleRequests.map((u) => u.queryParameters['tags']),
+        ['cs.{"istio"}'],
+      );
+    });
+
+    testWidgets('at 1280 the 760dp centre keeps the tables', (tester) async {
+      await pumpHome(tester);
+      await nav(tester, 'CVE Alerts');
+      expect(tester.getSize(find.byType(CveScreen)).width, 760);
+      expect(find.byType(CveTableHeader), findsOneWidget);
+      expect(
+        tester
+            .widgetList<CveRecordRow>(find.byType(CveRecordRow))
+            .every((r) => r.wide),
+        isTrue,
+      );
+
+      await openRow(tester);
+      expect(
+        find.byKey(const ValueKey('cve-detail-header-version')),
+        findsOneWidget,
+      );
+
+      await nav(tester, 'Releases');
+      expect(tester.getSize(find.byType(ReleasesScreen)).width, 760);
+      expect(find.byType(ReleasesTableHeader), findsOneWidget);
+      expect(
+        tester
+            .widgetList<ReleaseRow>(find.byType(ReleaseRow))
+            .every((r) => r.wide),
+        isTrue,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the feed keeps its width and scroll across a section', (
+      tester,
+    ) async {
+      await pumpHome(tester);
+      final grid = find.byType(GridView, skipOffstage: false);
+      ScrollController controller() =>
+          tester.widget<GridView>(grid).controller!;
+      controller().jumpTo(600);
+      await tester.pumpAndSettle();
+      final width = tester.getSize(grid).width;
+      expect(width, 760);
+
+      await nav(tester, 'CVE Alerts');
+      expect(tester.getSize(grid).width, width);
+      await nav(tester, 'All News');
+      expect(controller().offset, 600);
+    });
   });
 }
