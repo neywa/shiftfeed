@@ -7,6 +7,21 @@ import '../release_info.dart';
 import '../services/entitlement_service.dart';
 import '../theme/app_theme.dart';
 
+/// The developer's contact address, shown on the About screen's Links card.
+/// The only copy of this literal in the app.
+const kContactEmail = 'neywa@neywa.studio';
+
+/// Opens a `mailto:` [Uri]. Returns false (or throws) when nothing handled it,
+/// as `launchUrl` does. [ContactTile] takes one so tests can drive both
+/// outcomes without a platform channel.
+typedef MailLauncher = Future<bool> Function(Uri uri);
+
+/// The real [MailLauncher]. No `canLaunchUrl` check: that needs a `<queries>`
+/// entry on Android 11+ and `LSApplicationQueriesSchemes` on iOS, while
+/// `launchUrl` itself reports failure, which [ContactTile] handles.
+Future<bool> _launchMail(Uri uri) =>
+    launchUrl(uri, mode: LaunchMode.platformDefault);
+
 /// What the app *is*: identity, version, the links that describe it, and the
 /// RevenueCat support affordance. Pushed from the About row at the bottom of
 /// [SettingsScreen], which keeps only the things you can change.
@@ -138,6 +153,7 @@ class AboutScreen extends StatelessWidget {
                     title: Text(link.label),
                     onTap: () => _open(link.url),
                   ),
+                const ContactTile(),
               ],
             ),
           ),
@@ -251,6 +267,57 @@ class _RevenueCatIdCardState extends State<_RevenueCatIdCard> {
           ),
         );
       },
+    );
+  }
+}
+
+/// The Links card's last row: [kContactEmail], visible as the subtitle. A tap
+/// opens the mail app with the address filled in. If that fails (no mail app,
+/// or web/desktop without a handler), the address is copied to the clipboard
+/// instead, so the tap is never a silent no-op. A long-press always copies.
+/// Public so a test can pump it without the rest of [AboutScreen].
+class ContactTile extends StatefulWidget {
+  /// Defaults to the real `launchUrl` call.
+  final MailLauncher? launcher;
+  const ContactTile({super.key, this.launcher});
+
+  @override
+  State<ContactTile> createState() => _ContactTileState();
+}
+
+class _ContactTileState extends State<ContactTile> {
+  Future<void> _email() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final uri = Uri(scheme: 'mailto', path: kContactEmail);
+    var launched = false;
+    try {
+      launched = await (widget.launcher ?? _launchMail)(uri);
+    } catch (e) {
+      debugPrint('[About] mailto launch failed: $e');
+    }
+    if (!launched) await _copy(messenger);
+  }
+
+  Future<void> _copy([ScaffoldMessengerState? messenger]) async {
+    messenger ??= ScaffoldMessenger.of(context);
+    await Clipboard.setData(const ClipboardData(text: kContactEmail));
+    if (!mounted) return;
+    messenger.showSnackBar(
+      const SnackBar(
+        content: Text('Email address copied to clipboard'),
+        duration: Duration(seconds: 2),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      leading: const Icon(Icons.mail_outline),
+      title: const Text('Contact'),
+      subtitle: const Text(kContactEmail),
+      onTap: _email,
+      onLongPress: _copy,
     );
   }
 }
