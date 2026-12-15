@@ -346,3 +346,157 @@ def test_promotion_url_still_opens_the_channel_file(stub_channels):
         "channels/stable-"
     )
     assert article.url.split("#", 1)[0] == _CHANNEL_420
+
+
+# ---------------------------------------------------------------------------
+# Multiple promotions per run
+#
+# A scraper outage can span several promotions on one channel. Each own-minor
+# version newer than the stored latest_stable gets its own article (own url,
+# own push), up to MAX_PROMOTIONS_PER_RUN. "Latest" is the max own-minor
+# version by numeric tuple: channel files also list older minors as upgrade
+# sources, and file order is not a version order.
+# ---------------------------------------------------------------------------
+
+
+def _run_420(stub_channels, known: str | None, versions: list[str]):
+    stub_channels({"stable-4.20.yaml": versions})
+    client = FakeSupabase({} if known is None else {"4.20": known})
+    return fetch_ocp_version_updates(client), client
+
+
+def test_two_promotions_between_runs_get_two_articles(stub_channels):
+    articles, client = _run_420(
+        stub_channels,
+        "4.20.46",
+        ["4.19.30", "4.20.45", "4.20.46", "4.20.48", "4.20.49"],
+    )
+
+    assert [a.url for a in articles] == [
+        f"{_CHANNEL_420}#4.20.48",
+        f"{_CHANNEL_420}#4.20.49",
+    ]
+    assert [a.title for a in articles] == [
+        "OpenShift 4.20.48 is now stable",
+        "OpenShift 4.20.49 is now stable",
+    ]
+    assert articles[0].published_at < articles[1].published_at
+    assert "from 4.20.46 to 4.20.48" in articles[0].summary
+    assert "updated to 4.20.49" in articles[1].summary
+    for a in articles:
+        assert a.source == "OCP Versions"
+        assert a.tags == [
+            "release",
+            "openshift",
+            "ocp-4.20",
+            "stable-channel",
+            "update",
+        ]
+    assert client.written == {"4.20": "4.20.49"}
+    assert len(client.upserts) == 1
+
+
+def test_other_minor_after_own_is_ignored(stub_channels):
+    articles, client = _run_420(
+        stub_channels,
+        "4.20.48",
+        ["4.19.98", "4.20.48", "4.20.49", "4.19.99"],
+    )
+
+    assert [a.url for a in articles] == [f"{_CHANNEL_420}#4.20.49"]
+    assert not any("4.19" in a.url or "4.19" in a.title for a in articles)
+    assert client.written == {"4.20": "4.20.49"}
+
+
+def test_over_the_cap_announces_only_the_newest(stub_channels, capsys):
+    assert ocp_versions.MAX_PROMOTIONS_PER_RUN == 5
+    articles, client = _run_420(
+        stub_channels,
+        "4.20.10",
+        [f"4.20.{p}" for p in range(10, 21)],
+    )
+
+    assert [a.url for a in articles] == [f"{_CHANNEL_420}#4.20.20"]
+    assert "from 4.20.10 to 4.20.20" in articles[0].summary
+    assert client.written == {"4.20": "4.20.20"}
+    assert "skipped 9" in capsys.readouterr().out
+
+
+def test_exactly_the_cap_announces_every_version(stub_channels):
+    articles, _ = _run_420(
+        stub_channels,
+        "4.20.10",
+        [f"4.20.{p}" for p in range(10, 16)],
+    )
+    assert len(articles) == 5
+
+
+def test_channel_with_only_other_minors_is_skipped(stub_channels, capsys):
+    articles, client = _run_420(
+        stub_channels, "4.20.46", ["4.18.40", "4.19.30"]
+    )
+
+    assert articles == []
+    assert client.upserts == []
+    assert "no 4.20.x versions" in capsys.readouterr().out
+
+
+def test_new_channel_with_only_other_minors_is_skipped(stub_channels):
+    articles, client = _run_420(stub_channels, None, ["4.19.30"])
+    assert articles == []
+    assert client.upserts == []
+
+
+def test_versions_order_numerically_not_lexically(stub_channels):
+    articles, client = _run_420(
+        stub_channels, "4.20.8", ["4.20.10", "4.20.8", "4.20.9"]
+    )
+
+    assert [a.url for a in articles] == [
+        f"{_CHANNEL_420}#4.20.9",
+        f"{_CHANNEL_420}#4.20.10",
+    ]
+    assert articles[0].published_at < articles[1].published_at
+    assert client.written == {"4.20": "4.20.10"}
+
+
+def test_new_channel_uses_max_own_minor(stub_channels):
+    articles, client = _run_420(
+        stub_channels, None, ["4.20.10", "4.20.9", "4.19.99"]
+    )
+
+    assert len(articles) == 1
+    assert articles[0].title == (
+        "OpenShift 4.20 stable channel now available — latest: 4.20.10"
+    )
+    assert articles[0].url == _CHANNEL_420
+    assert client.written == {"4.20": "4.20.10"}
+
+
+def test_unparseable_known_announces_only_the_newest(stub_channels, capsys):
+    articles, client = _run_420(
+        stub_channels, "garbage", ["4.20.1", "4.20.2", "4.20.3"]
+    )
+
+    assert [a.url for a in articles] == [f"{_CHANNEL_420}#4.20.3"]
+    assert client.written == {"4.20": "4.20.3"}
+    assert "unparseable" in capsys.readouterr().out
+
+
+def test_rollback_saves_without_an_article(stub_channels, capsys):
+    # The stored version was pulled from the channel: nothing is new.
+    articles, client = _run_420(
+        stub_channels, "4.20.49", ["4.20.47", "4.20.48"]
+    )
+
+    assert articles == []
+    assert client.written == {"4.20": "4.20.48"}
+    assert "no article" in capsys.readouterr().out
+
+
+def test_seed_only_saves_max_own_minor(stub_channels):
+    stub_channels({"stable-4.20.yaml": ["4.20.10", "4.20.9", "4.19.99"]})
+    client = FakeSupabase()
+
+    assert fetch_ocp_version_updates(client, seed_only=True) == []
+    assert client.written == {"4.20": "4.20.10"}

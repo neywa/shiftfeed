@@ -2,7 +2,7 @@ import base64
 import os
 import re
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import httpx
 import yaml
@@ -40,7 +40,22 @@ GITHUB_API = "https://api.github.com"
 # Channel filenames (`stable-4.22.yaml`, `stable-5.0.yaml`, `stable-10.1.yaml`)
 # and release versions (`4.22.3`, `5.0.1`). `\d+` for the major so 10+ works.
 STABLE_CHANNEL_RE = re.compile(r"^stable-(?P<major>\d+)\.(?P<minor>\d+)\.yaml$")
-OCP_RELEASE_RE = re.compile(r"^(?P<major>\d+)\.(?P<minor>\d+)\.\d+$")
+OCP_RELEASE_RE = re.compile(
+    r"^(?P<major>\d+)\.(?P<minor>\d+)\.(?P<patch>\d+)$"
+)
+
+# A channel file lists its own minor's versions *and* older minors' versions
+# (upgrade sources: stable-4.20.yaml carries 4.18.x and 4.19.x), and Red Hat
+# can skip versions (4.20.47 was never promoted). So "latest" is the max of the
+# channel's own-minor versions by (major, minor, patch) tuple, never file order
+# and never a string comparison (4.20.9 < 4.20.10).
+#
+# A run emits one promotion article per own-minor version newer than the
+# stored latest_stable, ascending, so a scraper outage that spans two
+# promotions still announces both. Over this cap (or when the stored value
+# doesn't parse) only the newest is announced and the rest are logged as
+# skipped, so a long outage can't flood the feed or the `releases` push.
+MAX_PROMOTIONS_PER_RUN = 5
 
 # Only track versions still receiving updates. Every major above
 # ACTIVE_MAJOR_MINIMUM is tracked; within that major, only minors >=
@@ -58,6 +73,18 @@ def is_active_channel(major: int, minor: int) -> bool:
     if major > ACTIVE_MAJOR_MINIMUM:
         return True
     return major == ACTIVE_MAJOR_MINIMUM and minor >= ACTIVE_4_MINOR_MINIMUM
+
+
+def _version_key(version: str) -> tuple[int, int, int] | None:
+    """``"4.20.9"`` → ``(4, 20, 9)``; ``None`` if it isn't ``X.Y.Z``."""
+    match = OCP_RELEASE_RE.match(version.strip())
+    if not match:
+        return None
+    return (
+        int(match.group("major")),
+        int(match.group("minor")),
+        int(match.group("patch")),
+    )
 
 
 def _github_headers() -> dict:
@@ -178,10 +205,57 @@ def _channel_file_url(filename: str, version: str | None = None) -> str:
     return f"{url}#{version}" if version else url
 
 
+def _promotion_article(
+    filename: str,
+    minor: str,
+    version: str,
+    known: str | None,
+    published_at: datetime,
+) -> Article:
+    """One promotion article. ``known`` names the previous stored version in
+    the summary; pass ``None`` for the second and later articles of a run."""
+    change = f"from {known} to {version}" if known else f"to {version}"
+    return Article(
+        title=f"OpenShift {version} is now stable",
+        url=_channel_file_url(filename, version),
+        source="OCP Versions",
+        tags=[
+            "release",
+            "openshift",
+            f"ocp-{minor}",
+            "stable-channel",
+            "update",
+        ],
+        summary=(
+            f"OpenShift {minor} stable channel updated {change}. "
+            f"This release has been promoted to the stable channel "
+            f"and is recommended for production clusters."
+        ),
+        published_at=published_at,
+    )
+
+
 def fetch_ocp_version_updates(
     supabase_client, seed_only: bool = False
 ) -> list[Article]:
     """Return Article objects for newly promoted stable OpenShift versions.
+
+    Per active channel, only the channel's own-minor versions count (the file
+    also lists older minors as upgrade sources); latest is their max by
+    ``(major, minor, patch)``. A channel with no own-minor version is logged
+    and skipped, with no save and no article.
+
+    - New channel (no stored row): one bare-URL article naming latest.
+    - Known channel, latest changed: one promotion article per own-minor
+      version newer than the stored ``latest_stable``, ascending. Over
+      ``MAX_PROMOTIONS_PER_RUN``, or when the stored value doesn't parse, only
+      the newest is announced and the skip is logged. If the stored value is
+      newer than everything listed (a version pulled from the channel), the
+      row is saved and nothing is announced.
+    - ``latest_stable`` is saved once per changed channel, as latest.
+
+    All articles of a run share one base timestamp; the i-th article of a
+    channel gets base + i seconds, so a newer version always sorts first.
 
     When ``seed_only`` is True, the ocp_versions table is populated with the
     current latest stable per channel but no articles are returned — used on
@@ -207,6 +281,7 @@ def fetch_ocp_version_updates(
         {} if seed_only else _load_known_versions(supabase_client)
     )
     new_articles: list[Article] = []
+    base_time = datetime.now(timezone.utc)
 
     for filename in stable_files:
         match = STABLE_CHANNEL_RE.match(filename)
@@ -224,7 +299,17 @@ def fetch_ocp_version_updates(
             print(f"  {minor}: no versions found")
             continue
 
-        latest = versions[-1].strip()
+        own_keys: dict[tuple[int, int, int], str] = {}
+        for v in versions:
+            key = _version_key(v)
+            if key and key[:2] == (major_int, minor_int):
+                own_keys[key] = v.strip()
+        own = [own_keys[k] for k in sorted(own_keys)]
+        if not own:
+            print(f"  {minor}: no {minor}.x versions in channel file")
+            continue
+
+        latest = own[-1]
         known = known_versions.get(minor)
 
         print(f"  {minor}: latest={latest}, known={known or 'new channel'}")
@@ -249,34 +334,47 @@ def fetch_ocp_version_updates(
                     f"This version is now considered production-ready by "
                     f"Red Hat."
                 ),
-                published_at=datetime.now(timezone.utc),
+                published_at=base_time,
             )
             new_articles.append(article)
             print(f"  → NEW CHANNEL: {minor} ({latest})")
 
         elif latest != known:
             _save_version(supabase_client, minor, latest)
-            article = Article(
-                title=f"OpenShift {latest} is now stable",
-                url=_channel_file_url(filename, latest),
-                source="OCP Versions",
-                tags=[
-                    "release",
-                    "openshift",
-                    f"ocp-{minor}",
-                    "stable-channel",
-                    "update",
-                ],
-                summary=(
-                    f"OpenShift {minor} stable channel updated from "
-                    f"{known} to {latest}. "
-                    f"This release has been promoted to the stable channel "
-                    f"and is recommended for production clusters."
-                ),
-                published_at=datetime.now(timezone.utc),
-            )
-            new_articles.append(article)
-            print(f"  → NEW VERSION: {minor}: {known} → {latest}")
+            known_key = _version_key(known)
+            if known_key is None:
+                to_announce = [latest]
+                print(
+                    f"  → {minor}: known {known!r} unparseable, "
+                    f"announcing newest only"
+                )
+            else:
+                new = [v for v in own if _version_key(v) > known_key]
+                if not new:
+                    print(
+                        f"  → {minor}: stored {known} is newer than every "
+                        f"listed version; saved {latest}, no article"
+                    )
+                    continue
+                if len(new) > MAX_PROMOTIONS_PER_RUN:
+                    print(
+                        f"  → {minor}: {len(new)} new versions, capped at "
+                        f"newest; skipped {len(new) - 1}"
+                    )
+                    to_announce = [new[-1]]
+                else:
+                    to_announce = new
+            for i, version in enumerate(to_announce):
+                new_articles.append(
+                    _promotion_article(
+                        filename,
+                        minor,
+                        version,
+                        known if i == 0 else None,
+                        base_time + timedelta(seconds=i),
+                    )
+                )
+                print(f"  → NEW VERSION: {minor}: {known} → {version}")
         else:
             print("  → no change")
 
