@@ -257,11 +257,36 @@ class _VersionsScreenState extends State<VersionsScreen> {
     return null;
   }
 
-  /// Mobile: one scroll view of two-line rows. No column header.
+  /// Mobile: one scroll view of three-line rows. No column header. On the
+  /// mobile tab ([VersionsScreen.isTab]) it starts with the screen title,
+  /// which scrolls with the rows: MainAppBar shows only the wordmark. With
+  /// the rows' top [_gap] the title's box sits 12dp above the first card.
+  /// The desktop narrow fallback (isTab false) has no title.
   Widget _buildMobileList(double hPad) => _refreshable(
     CustomScrollView(
       physics: const AlwaysScrollableScrollPhysics(),
-      slivers: _rowSlivers(wide: false, hPad: hPad),
+      slivers: [
+        if (widget.isTab)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(hPad, 16, hPad, 4),
+              child: Semantics(
+                header: true,
+                child: Text(
+                  'OpenShift supported versions',
+                  key: const ValueKey('versions-title'),
+                  style: TextStyle(
+                    fontFamily: kFontSans,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    color: textPrimaryOf(context),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ..._rowSlivers(wide: false, hPad: hPad),
+      ],
     ),
   );
 
