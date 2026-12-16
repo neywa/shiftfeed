@@ -61,11 +61,20 @@ class FilterPill extends StatelessWidget {
   /// over `DefaultTextStyle` (which is where the theme's IBM Plex Sans
   /// and its line-height multiplier come from). Painting the bare style
   /// under-reports by ~5dp.
+  ///
+  /// That `DefaultTextStyle` is the theme's `bodyMedium`, set by the
+  /// pill's OWN [Material], so this merges over `bodyMedium` and never
+  /// over the caller's ambient [DefaultTextStyle]. The ambient one is
+  /// wrong above any Material: from HomeScreen's State context it is the
+  /// fallback style, which measured 23.0 against a rendered 28.0 and
+  /// shrank the mobile feed's toolbar by 5dp. Measured this way the
+  /// result depends only on [Theme] and [MediaQuery], so it is the same
+  /// from any context.
   static double heightOf(BuildContext context) {
     final painter = TextPainter(
       text: TextSpan(
         text: 'X',
-        style: DefaultTextStyle.of(context).style.merge(_labelStyle),
+        style: Theme.of(context).textTheme.bodyMedium!.merge(_labelStyle),
       ),
       textDirection: TextDirection.ltr,
       textScaler: MediaQuery.textScalerOf(context),
