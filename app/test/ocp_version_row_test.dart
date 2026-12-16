@@ -1,0 +1,452 @@
+// The Versions table's row and header (OcpVersionRow, OcpVersionsTableHeader):
+// height parity with the CVE and release tables, header/row column
+// alignment, reserved empty cells, overflow and the type scale.
+//
+// Pumped alone, without Supabase.
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shiftfeed/models/article.dart';
+import 'package:shiftfeed/models/ocp_lifecycle.dart';
+import 'package:shiftfeed/models/ocp_version.dart';
+import 'package:shiftfeed/repositories/cve_repository.dart' show CveSort;
+import 'package:shiftfeed/screens/releases_screen.dart';
+import 'package:shiftfeed/theme/app_theme.dart';
+import 'package:shiftfeed/widgets/cve_record_row.dart';
+import 'package:shiftfeed/widgets/filter_pill.dart';
+import 'package:shiftfeed/widgets/ocp_version_row.dart';
+
+import 'cve_test_support.dart';
+
+/// 4.14: non-EUS. The ends date is maintenanceEnd.
+final _nonEus = OcpLifecycleEntry(
+  ga: DateTime.utc(2023, 10, 31),
+  isEus: false,
+  fullSupportEnd: DateTime.utc(2025, 5, 30),
+  maintenanceEnd: DateTime.utc(2026, 5, 30),
+);
+
+/// EUS-eligible, with an EUS end on the widest month (May, day 30).
+final _eus = OcpLifecycleEntry(
+  ga: DateTime.utc(2025, 2, 25),
+  isEus: true,
+  fullSupportEnd: DateTime.utc(2026, 5, 30),
+  maintenanceEnd: DateTime.utc(2027, 2, 25),
+  eusEnd: DateTime.utc(2028, 5, 30),
+);
+
+OcpVersion _version(
+  String minor, {
+  OcpLifecycleEntry? lifecycle,
+  String? latest,
+}) => OcpVersion(
+  id: minor,
+  minorVersion: minor,
+  latestStable: latest ?? '$minor.147',
+  updatedAt: DateTime.utc(2026, 5, 30, 12),
+  lifecycle: lifecycle,
+);
+
+OcpVersionRow _row(OcpVersion v, {bool wide = true, VoidCallback? onTap}) =>
+    OcpVersionRow(
+      version: v,
+      phase: v.lifecycle == null
+          ? OcpSupportPhase.unknown
+          : ocpPhaseFor(v.lifecycle, now: DateTime.utc(2026, 12, 16)),
+      wide: wide,
+      onTap: onTap,
+    );
+
+final _versions = {
+  '4.14 non-EUS': _version('4.14', lifecycle: _nonEus),
+  '10.20 EUS': _version('10.20', lifecycle: _eus),
+  'unknown lifecycle': _version('4.22'),
+};
+
+final _release = Article(
+  id: 'r',
+  title: 'Istio 1.28.1',
+  url: 'https://example.com/r',
+  source: 'GitHub Releases',
+  tags: const ['release', 'istio'],
+  publishedAt: DateTime.utc(2026, 5, 30, 12),
+  createdAt: DateTime.utc(2026, 12, 1),
+);
+
+/// [children] stacked at [width], top-left.
+Widget _column(double width, List<Widget> children, {double textScale = 1}) =>
+    host(
+      Scaffold(
+        // Scrollable, so tall narrow rows at large text scales never
+        // overflow the test surface (only a row's own overflow counts).
+        body: SingleChildScrollView(
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: width,
+              child: Column(mainAxisSize: MainAxisSize.min, children: children),
+            ),
+          ),
+        ),
+      ),
+      textScale: textScale,
+    );
+
+const _cols = ['version', 'latest', 'phase', 'eus', 'ends', 'updated'];
+
+Finder _rowCol(int i, String name) => find.descendant(
+  of: find.byType(OcpVersionRow).at(i),
+  matching: find.byKey(ValueKey('ocp-row-col-$name')),
+);
+
+/// One painted span with its resolved style.
+typedef _Span = (String text, TextStyle style);
+
+/// Every visible span under [of]. Skips invisible reserve copies (under
+/// `Visibility(visible: false)`), by widget ancestry only.
+List<_Span> _paintedSpans(WidgetTester tester, Finder of) {
+  final out = <_Span>[];
+  void visit(Element e) {
+    final w = e.widget;
+    if (w is Visibility && !w.visible) return;
+    final ro = e.renderObject;
+    if (w is RichText && ro is RenderParagraph) {
+      void walk(InlineSpan s, TextStyle inherited) {
+        final st = s.style == null ? inherited : inherited.merge(s.style);
+        if (s is TextSpan) {
+          if (s.text != null && s.text!.isNotEmpty) out.add((s.text!, st));
+          for (final c in s.children ?? const <InlineSpan>[]) {
+            walk(c, st);
+          }
+        }
+      }
+
+      walk(ro.text, const TextStyle());
+    }
+    e.visitChildren(visit);
+  }
+
+  for (final e in of.evaluate()) {
+    visit(e);
+  }
+  return out;
+}
+
+bool _isMono(TextStyle s) =>
+    s.fontFamily == kFontMono &&
+    s.fontSize == 12 &&
+    s.fontWeight == FontWeight.w600;
+bool _isSans(TextStyle s) =>
+    s.fontFamily == kFontSans &&
+    s.fontSize == 14 &&
+    s.fontWeight == FontWeight.w600;
+bool _isBadge(TextStyle s) =>
+    s.fontSize == 9 && s.fontWeight == FontWeight.w700;
+bool _isHeader(TextStyle s) =>
+    s.fontSize == FilterPill.fontSize &&
+    s.fontWeight == FontWeight.w700 &&
+    s.letterSpacing == 1.5;
+
+void main() {
+  setUpAll(loadAppFonts);
+
+  group('height parity with the CVE and release tables', () {
+    for (final width in [760.0, kWideTableMinWidth]) {
+      for (final scale in [1.0, 1.3]) {
+        testWidgets('rows at ${width.toInt()}dp @ $scale', (tester) async {
+          setSurface(tester, 1280);
+          await tester.pumpWidget(
+            _column(width, [
+              _row(_versions['10.20 EUS']!),
+              ReleaseRow(article: _release, wide: true, onTap: () {}),
+              CveRecordRow(
+                record: record('CVE-2026-1000117'),
+                wide: true,
+                onTap: () {},
+              ),
+            ], textScale: scale),
+          );
+          final ocp = tester.getSize(find.byType(OcpVersionRow)).height;
+          final rel = tester.getSize(find.byType(ReleaseRow)).height;
+          final cve = tester.getSize(find.byType(CveRecordRow)).height;
+          debugPrint(
+            'row heights @ ${width.toInt()} / $scale: '
+            'ocp $ocp, release $rel, cve $cve',
+          );
+          expect(ocp, closeTo(rel, 0.5));
+          expect(ocp, closeTo(cve, 0.5));
+          expect(tester.takeException(), isNull);
+        });
+
+        testWidgets('headers at ${width.toInt()}dp @ $scale', (tester) async {
+          setSurface(tester, 1280);
+          await tester.pumpWidget(
+            _column(width, const [
+              OcpVersionsTableHeader(),
+              ReleasesTableHeader(),
+              CveTableHeader(sort: CveSort.published),
+            ], textScale: scale),
+          );
+          final ocp = tester
+              .getSize(find.byType(OcpVersionsTableHeader))
+              .height;
+          final rel = tester.getSize(find.byType(ReleasesTableHeader)).height;
+          final cve = tester.getSize(find.byType(CveTableHeader)).height;
+          debugPrint(
+            'header heights @ ${width.toInt()} / $scale: '
+            'ocp $ocp, release $rel, cve $cve',
+          );
+          expect(ocp, closeTo(rel, 0.5));
+          expect(ocp, closeTo(cve, 0.5));
+          expect(tester.takeException(), isNull);
+        });
+      }
+    }
+  });
+
+  group('header words sit in the row columns', () {
+    for (final scale in [1.0, 1.3]) {
+      testWidgets('760dp @ $scale', (tester) async {
+        setSurface(tester, 1280);
+        final rows = _versions.values.toList();
+        await tester.pumpWidget(
+          _column(760, [
+            const OcpVersionsTableHeader(),
+            for (final v in rows) _row(v),
+          ], textScale: scale),
+        );
+        expect(tester.takeException(), isNull);
+        for (final name in _cols) {
+          final h = tester.getRect(
+            find.byKey(ValueKey('ocp-header-col-$name')),
+          );
+          for (var i = 0; i < rows.length; i++) {
+            final r = tester.getRect(_rowCol(i, name));
+            final label = '$name, ${rows[i].minorVersion}';
+            expect(r.left, closeTo(h.left, 0.5), reason: label);
+            expect(r.right, closeTo(h.right, 0.5), reason: label);
+          }
+          // The header word lies inside its column.
+          final word = tester.getRect(find.byKey(ValueKey('ocp-header-$name')));
+          expect(word.left, greaterThanOrEqualTo(h.left - 0.01), reason: name);
+          expect(word.right, lessThanOrEqualTo(h.right + 0.01), reason: name);
+        }
+        if (scale == 1.0) {
+          final widths = {
+            for (final n in _cols)
+              n: tester
+                  .getSize(find.byKey(ValueKey('ocp-header-col-$n')))
+                  .width,
+          };
+          debugPrint('column widths @ 760 / 1.0: $widths');
+        }
+      });
+    }
+
+    testWidgets('LATEST STABLE width at 720dp @ 1.3', (tester) async {
+      setSurface(tester, 1280);
+      await tester.pumpWidget(
+        _column(kWideTableMinWidth, [
+          const OcpVersionsTableHeader(),
+          _row(_versions['10.20 EUS']!),
+        ], textScale: 1.3),
+      );
+      expect(tester.takeException(), isNull);
+      final w = tester.getSize(_rowCol(0, 'latest')).width;
+      debugPrint('latest stable width @ 720 / 1.3: $w');
+      // 10.20.147 still renders whole.
+      final p = tester.renderObject<RenderParagraph>(
+        find.byKey(const ValueKey('ocp-row-latest')),
+      );
+      expect(p.didExceedMaxLines, isFalse);
+    });
+  });
+
+  testWidgets('an unknown lifecycle reserves every column', (tester) async {
+    setSurface(tester, 1280);
+    await tester.pumpWidget(
+      _column(760, [
+        _row(_versions['10.20 EUS']!),
+        _row(_versions['unknown lifecycle']!),
+      ]),
+    );
+    final unknown = find.byType(OcpVersionRow).at(1);
+    Finder inUnknown(String key) =>
+        find.descendant(of: unknown, matching: find.byKey(ValueKey(key)));
+    expect(inUnknown('ocp-row-ends'), findsNothing);
+    expect(inUnknown('ocp-row-eus'), findsNothing);
+    expect(
+      (tester.widget<CveBadge>(inUnknown('ocp-row-phase'))).label,
+      'UNKNOWN',
+    );
+    for (final name in _cols) {
+      final full = tester.getRect(_rowCol(0, name));
+      final empty = tester.getRect(_rowCol(1, name));
+      expect(empty.left, closeTo(full.left, 0.5), reason: name);
+      expect(empty.right, closeTo(full.right, 0.5), reason: name);
+    }
+  });
+
+  testWidgets('EUS shows on every EUS-eligible row, even in the EUS phase', (
+    tester,
+  ) async {
+    setSurface(tester, 1280);
+    final inEusPhase = OcpVersionRow(
+      version: _version('4.16', lifecycle: _eus),
+      phase: OcpSupportPhase.eus,
+      wide: true,
+    );
+    await tester.pumpWidget(
+      _column(760, [inEusPhase, _row(_versions['4.14 non-EUS']!)]),
+    );
+    Finder eusIn(int i) => find.descendant(
+      of: find.byType(OcpVersionRow).at(i),
+      matching: find.byKey(const ValueKey('ocp-row-eus')),
+    );
+    expect(eusIn(0), findsOneWidget);
+    expect(eusIn(1), findsNothing);
+  });
+
+  testWidgets('support ends follows ocpSupportEndsOf', (tester) async {
+    setSurface(tester, 1280);
+    await tester.pumpWidget(
+      _column(760, [
+        _row(_versions['4.14 non-EUS']!),
+        _row(_versions['10.20 EUS']!),
+      ]),
+    );
+    String endsOf(int i) => tester
+        .widget<Text>(
+          find.descendant(
+            of: find.byType(OcpVersionRow).at(i),
+            matching: find.byKey(const ValueKey('ocp-row-ends')),
+          ),
+        )
+        .data!;
+    expect(endsOf(0), '30 May 2026');
+    expect(endsOf(1), '30 May 2028');
+  });
+
+  group('no overflow', () {
+    for (final width in [760.0, kWideTableMinWidth]) {
+      for (final scale in [1.0, 1.3]) {
+        testWidgets('wide at ${width.toInt()}dp @ $scale', (tester) async {
+          setSurface(tester, 1280);
+          await tester.pumpWidget(
+            _column(width, [
+              const OcpVersionsTableHeader(),
+              for (final v in _versions.values) _row(v),
+            ], textScale: scale),
+          );
+          expect(tester.takeException(), isNull);
+        });
+      }
+    }
+
+    // 384dp minus the list's 16dp side padding.
+    const narrowWidth = 384.0 - 32;
+    for (var s = 10; s <= 20; s++) {
+      final scale = s / 10;
+      testWidgets('narrow at 384dp @ $scale', (tester) async {
+        setSurface(tester, 384);
+        await tester.pumpWidget(
+          _column(narrowWidth, [
+            for (final v in _versions.values) _row(v, wide: false),
+          ], textScale: scale),
+        );
+        expect(tester.takeException(), isNull);
+        for (final key in ['ocp-row-updated', 'ocp-row-ends']) {
+          for (final e in find.byKey(ValueKey(key)).evaluate()) {
+            final p = e.renderObject! as RenderParagraph;
+            final intrinsic = p.getMaxIntrinsicWidth(double.infinity);
+            expect(
+              p.size.width,
+              greaterThanOrEqualTo(intrinsic - 0.01),
+              reason: '$key clipped at $scale',
+            );
+            expect(p.didExceedMaxLines, isFalse, reason: '$key @ $scale');
+          }
+        }
+      });
+    }
+  });
+
+  group('type scale', () {
+    for (final wide in [true, false]) {
+      testWidgets('${wide ? 'wide' : 'narrow'} row', (tester) async {
+        setSurface(tester, wide ? 1280 : 384);
+        await tester.pumpWidget(
+          _column(wide ? 760 : 352, [
+            if (wide) const OcpVersionsTableHeader(),
+            for (final v in _versions.values) _row(v, wide: wide),
+          ]),
+        );
+        final rowSpans = _paintedSpans(tester, find.byType(OcpVersionRow));
+        expect(rowSpans, isNotEmpty);
+        for (final (text, st) in rowSpans) {
+          expect(
+            _isMono(st) || _isSans(st) || _isBadge(st),
+            isTrue,
+            reason: '"$text": ${st.fontFamily} ${st.fontSize} ${st.fontWeight}',
+          );
+        }
+        if (wide) {
+          final headerSpans = _paintedSpans(
+            tester,
+            find.byType(OcpVersionsTableHeader),
+          );
+          expect(headerSpans.map((s) => s.$1), [
+            'VERSION',
+            'LATEST STABLE',
+            'PHASE',
+            'EUS',
+            'SUPPORT ENDS',
+            'UPDATED',
+          ]);
+          for (final (text, st) in headerSpans) {
+            expect(_isHeader(st), isTrue, reason: text);
+          }
+        }
+      });
+    }
+  });
+
+  group('tap', () {
+    testWidgets('null onTap is not tappable', (tester) async {
+      setSurface(tester, 1280);
+      await tester.pumpWidget(_column(760, [_row(_versions['10.20 EUS']!)]));
+      final ink = tester.widget<InkWell>(
+        find.descendant(
+          of: find.byType(OcpVersionRow),
+          matching: find.byType(InkWell),
+        ),
+      );
+      expect(ink.onTap, isNull);
+    });
+
+    testWidgets('a tap fires onTap', (tester) async {
+      setSurface(tester, 1280);
+      var taps = 0;
+      await tester.pumpWidget(
+        _column(760, [_row(_versions['10.20 EUS']!, onTap: () => taps++)]),
+      );
+      await tester.tap(find.byType(OcpVersionRow));
+      expect(taps, 1);
+    });
+  });
+
+  testWidgets('the header is one header node, each word read once', (
+    tester,
+  ) async {
+    setSurface(tester, 1280);
+    final handle = tester.ensureSemantics();
+    await tester.pumpWidget(_column(760, const [OcpVersionsTableHeader()]));
+    final node = tester.getSemantics(find.byType(OcpVersionsTableHeader));
+    expect(node.flagsCollection.isHeader, isTrue);
+    final label = node.label;
+    for (final w in ['VERSION', 'PHASE', 'UPDATED']) {
+      expect(RegExp('\\b$w\\b').allMatches(label).length, 1, reason: label);
+    }
+    handle.dispose();
+  });
+}
