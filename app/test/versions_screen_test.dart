@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shiftfeed/models/article.dart';
 import 'package:shiftfeed/models/ocp_version.dart';
@@ -12,6 +13,8 @@ import 'package:shiftfeed/repositories/article_repository.dart';
 import 'package:shiftfeed/screens/cve_screen.dart';
 import 'package:shiftfeed/screens/releases_screen.dart';
 import 'package:shiftfeed/screens/versions_screen.dart';
+import 'package:shiftfeed/theme/layout_notifier.dart';
+import 'package:shiftfeed/theme/theme_notifier.dart';
 import 'package:shiftfeed/widgets/cve_record_row.dart';
 import 'package:shiftfeed/widgets/ocp_version_row.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -236,6 +239,8 @@ void main() {
         expect(find.byKey(const ValueKey('versions-fixed-area')), findsOne);
         expect(find.byKey(const ValueKey('ocp-row-col-version')), findsWidgets);
         expect(find.text('OpenShift Supported Versions'), findsNothing);
+        // isTab false: no mobile-tab title.
+        expect(find.byKey(const ValueKey('versions-title')), findsNothing);
         expect(tester.takeException(), isNull);
 
         final bandTop = tester.getTopLeft(band).dy;
@@ -355,6 +360,8 @@ void main() {
           expect(rows.every((r) => r.wide == table), isTrue);
           final m = table ? findsOneWidget : findsNothing;
           expect(find.byKey(const ValueKey('versions-header')), m);
+          // Desktop, the narrow fallback included: no mobile-tab title.
+          expect(find.byKey(const ValueKey('versions-title')), findsNothing);
           expect(
             find.byWidgetPredicate(
               (w) =>
@@ -378,6 +385,8 @@ void main() {
         expect(find.byKey(const ValueKey('versions-header')), findsNothing);
         expect(find.byKey(const ValueKey('ocp-row-col-version')), findsNothing);
         expect(find.text('OpenShift Supported Versions'), findsNothing);
+        // isTab false: no mobile-tab title.
+        expect(find.byKey(const ValueKey('versions-title')), findsNothing);
         // Scroll to the footer: still no overflow.
         await tester.drag(
           find.byType(CustomScrollView),
@@ -388,6 +397,86 @@ void main() {
         expect(find.byKey(const ValueKey('versions-footer')), findsOneWidget);
       });
     }
+
+    /// The mobile tab: isTab true, so MainAppBar, which needs the layout
+    /// and theme notifiers.
+    Future<void> pumpTab(
+      WidgetTester tester, {
+      double textScale = 1.0,
+      bool settle = true,
+    }) async {
+      setSurface(tester, 384, heightDp: 800);
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider(
+              create: (_) => LayoutNotifier(initial: ViewMode.grid),
+            ),
+            ChangeNotifierProvider(
+              create: (_) => ThemeNotifier(initial: ThemeMode.dark),
+            ),
+          ],
+          child: host(
+            VersionsScreen(isTab: true, now: () => clock),
+            textScale: textScale,
+          ),
+        ),
+      );
+      if (settle) await tester.pumpAndSettle();
+    }
+
+    const title = ValueKey('versions-title');
+
+    for (final scale in [1.0, 2.0]) {
+      testWidgets('mobile tab 384 @ $scale: the title above the rows', (
+        tester,
+      ) async {
+        final handle = tester.ensureSemantics();
+        fake.body = _mixedBody();
+        await pumpTab(tester, textScale: scale);
+        expect(tester.takeException(), isNull);
+        expect(find.byKey(title), findsOneWidget);
+        expect(
+          tester.widget<Text>(find.byKey(title)).data,
+          'OpenShift supported versions',
+        );
+        final t = tester.getRect(find.byKey(title));
+        final first = tester.getRect(find.byType(OcpVersionRow).first);
+        expect(t.bottom, lessThanOrEqualTo(first.top));
+        expect(
+          tester.getSemantics(find.byKey(title)),
+          matchesSemantics(
+            isHeader: true,
+            label: 'OpenShift supported versions',
+          ),
+        );
+        handle.dispose();
+      });
+    }
+
+    testWidgets('mobile tab: no title while loading', (tester) async {
+      fake.body = _mixedBody();
+      await pumpTab(tester, settle: false);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.byKey(title), findsNothing);
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('mobile tab: no title in the error state', (tester) async {
+      fake.status = 500;
+      fake.body = '{"message":"boom"}';
+      await pumpTab(tester);
+      expect(find.byType(OcpVersionRow), findsNothing);
+      expect(find.text("Couldn't load versions"), findsOneWidget);
+      expect(find.byKey(title), findsNothing);
+    });
+
+    testWidgets('mobile tab: no title in the empty state', (tester) async {
+      fake.body = '[]';
+      await pumpTab(tester);
+      expect(find.text('No version data available'), findsOneWidget);
+      expect(find.byKey(title), findsNothing);
+    });
 
     testWidgets('a tap opens the Release Status page of its own major', (
       tester,

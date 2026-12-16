@@ -88,7 +88,10 @@ const List<OcpSupportPhase> _shownPhases = [
 /// than clip at large text scales). Line 3 is "Support ends …", absent when
 /// the row isn't lifecycle-synced. It has the line to itself, so the long
 /// form fits: at large text scales it may wrap, but only inside or after
-/// "Support ends", because the date's spaces are non-breaking.
+/// "Support ends", because the date's spaces are non-breaking. Its grey
+/// text ("Latest stable ", "Updated …", "Support ends …") is Sans 14 w400
+/// in textSecondaryOf; the version and the latest-stable value are Sans 14
+/// w600 primary.
 ///
 /// The EUS badge means "EUS-eligible" and shows by [ocpShowsEusBadge]:
 /// not when the phase already reads EUS. On the wide row its column keeps
@@ -120,12 +123,16 @@ class OcpVersionRow extends StatelessWidget {
     final ends = ocpSupportEndsOf(version.lifecycle);
     final updated = formatCveDate(version.updatedAt);
 
-    Widget date(String key, String text) => Text(
+    // The narrow row's grey labels: dateStyle in Regular, so the w600
+    // values stand out. The wide row's dates stay dateStyle.
+    final labelStyle = dateStyle.copyWith(fontWeight: FontWeight.w400);
+
+    Widget date(String key, String text, {TextStyle? style}) => Text(
       text,
       key: ValueKey(key),
       maxLines: 1,
       softWrap: false,
-      style: dateStyle,
+      style: style ?? dateStyle,
     );
 
     // Centred in a filled column on the wide row; own width on the narrow.
@@ -190,10 +197,14 @@ class OcpVersionRow extends StatelessWidget {
                 : _buildNarrow(
                     context,
                     title: title,
-                    dateStyle: dateStyle,
+                    labelStyle: labelStyle,
                     phaseBadge: phaseBadge,
                     eusBadge: eusBadge,
-                    updated: date('ocp-row-updated', 'Updated $updated'),
+                    updated: date(
+                      'ocp-row-updated',
+                      'Updated $updated',
+                      style: labelStyle,
+                    ),
                     // Own line, may wrap, but never inside the date.
                     ends: ends == null
                         ? null
@@ -201,7 +212,7 @@ class OcpVersionRow extends StatelessWidget {
                             'Support ends '
                             '${formatCveDate(ends).replaceAll(' ', '\u00A0')}',
                             key: const ValueKey('ocp-row-ends'),
-                            style: dateStyle,
+                            style: labelStyle,
                           ),
                   ),
           ),
@@ -213,7 +224,7 @@ class OcpVersionRow extends StatelessWidget {
   Widget _buildNarrow(
     BuildContext context, {
     required TextStyle title,
-    required TextStyle dateStyle,
+    required TextStyle labelStyle,
     required Widget phaseBadge,
     required Widget? eusBadge,
     required Widget updated,
@@ -255,7 +266,7 @@ class OcpVersionRow extends StatelessWidget {
             Text.rich(
               TextSpan(
                 children: [
-                  TextSpan(text: 'Latest stable ', style: dateStyle),
+                  TextSpan(text: 'Latest stable ', style: labelStyle),
                   TextSpan(text: version.latestStable, style: title),
                 ],
               ),

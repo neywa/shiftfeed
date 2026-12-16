@@ -630,12 +630,63 @@ void main() {
         );
         final rowSpans = _paintedSpans(tester, find.byType(OcpVersionRow));
         expect(rowSpans, isNotEmpty);
-        for (final (text, st) in rowSpans) {
-          expect(
-            st.fontFamily != kFontMono && (_isSans(st) || _isBadge(st)),
-            isTrue,
-            reason: '"$text": ${st.fontFamily} ${st.fontSize} ${st.fontWeight}',
-          );
+        if (wide) {
+          for (final (text, st) in rowSpans) {
+            expect(
+              st.fontFamily != kFontMono && (_isSans(st) || _isBadge(st)),
+              isTrue,
+              reason:
+                  '"$text": ${st.fontFamily} ${st.fontSize} ${st.fontWeight}',
+            );
+          }
+        } else {
+          // Exactly two Sans 14 styles: w600 primary (the values) and w400
+          // secondary (the grey labels), plus the badges.
+          final ctx = tester.element(find.byType(OcpVersionRow).first);
+          final primary = textPrimaryOf(ctx);
+          final secondary = textSecondaryOf(ctx);
+          bool sans14(TextStyle st) =>
+              st.fontFamily == kFontSans && st.fontSize == 14;
+          bool isValue(TextStyle st) =>
+              sans14(st) &&
+              st.fontWeight == FontWeight.w600 &&
+              st.color == primary;
+          bool isLabel(TextStyle st) =>
+              sans14(st) &&
+              st.fontWeight == FontWeight.w400 &&
+              st.color == secondary;
+          for (final (text, st) in rowSpans) {
+            expect(
+              st.fontFamily != kFontMono &&
+                  (isValue(st) || isLabel(st) || _isBadge(st)),
+              isTrue,
+              reason:
+                  '"$text": ${st.fontFamily} ${st.fontSize} '
+                  '${st.fontWeight} ${st.color}',
+            );
+          }
+          // Per part.
+          List<_Span> spansOf(String key) =>
+              _paintedSpans(tester, find.byKey(ValueKey(key)));
+          for (final (text, st) in spansOf('ocp-row-version')) {
+            expect(isValue(st), isTrue, reason: 'version "$text"');
+          }
+          final latest = spansOf('ocp-row-latest');
+          expect(latest.where((s) => s.$1 == 'Latest stable '), isNotEmpty);
+          for (final (text, st) in latest) {
+            expect(
+              text == 'Latest stable ' ? isLabel(st) : isValue(st),
+              isTrue,
+              reason: 'latest "$text"',
+            );
+          }
+          for (final key in ['ocp-row-updated', 'ocp-row-ends']) {
+            final spans = spansOf(key);
+            expect(spans, isNotEmpty, reason: key);
+            for (final (text, st) in spans) {
+              expect(isLabel(st), isTrue, reason: '$key "$text"');
+            }
+          }
         }
         if (wide) {
           final headerSpans = _paintedSpans(
