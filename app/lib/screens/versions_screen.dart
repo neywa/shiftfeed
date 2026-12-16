@@ -5,6 +5,7 @@ import '../models/ocp_lifecycle.dart';
 import '../models/ocp_version.dart';
 import '../repositories/article_repository.dart';
 import '../theme/app_theme.dart';
+import '../widgets/cve_record_row.dart' show cveHeaderStyle;
 import '../widgets/error_state.dart';
 import '../widgets/filter_pill.dart';
 import '../widgets/main_app_bar.dart';
@@ -192,7 +193,18 @@ class _VersionsScreenState extends State<VersionsScreen> {
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final state = _buildState();
-                if (state != null) return state;
+                if (state != null) {
+                  // The mobile tab's band is a title, not data: it stays
+                  // above the loading, error and empty states too.
+                  if (!widget.isTab) return state;
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _buildMobileBand(16),
+                      Expanded(child: state),
+                    ],
+                  );
+                }
                 // The table (one-line rows under a fixed column header) or
                 // the two-line rows: the rule shared with the CVE and
                 // releases lists, plus 760dp of own width above text scale
@@ -258,36 +270,65 @@ class _VersionsScreenState extends State<VersionsScreen> {
   }
 
   /// Mobile: one scroll view of three-line rows. No column header. On the
-  /// mobile tab ([VersionsScreen.isTab]) it starts with the screen title,
-  /// which scrolls with the rows: MainAppBar shows only the wordmark. With
-  /// the rows' top [_gap] the title's box sits 12dp above the first card.
-  /// The desktop narrow fallback (isTab false) has no title.
+  /// mobile tab ([VersionsScreen.isTab]) it starts with [_buildMobileBand],
+  /// which scrolls with the rows; the rows' top [_gap] then puts the first
+  /// card 8 below its divider. The desktop narrow fallback (isTab false)
+  /// has no band.
   Widget _buildMobileList(double hPad) => _refreshable(
     CustomScrollView(
       physics: const AlwaysScrollableScrollPhysics(),
       slivers: [
-        if (widget.isTab)
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(hPad, 16, hPad, 4),
+        if (widget.isTab) SliverToBoxAdapter(child: _buildMobileBand(hPad)),
+        ..._rowSlivers(wide: false, hPad: hPad),
+      ],
+    ),
+  );
+
+  /// The mobile tab's band under the red rule: [_gap], one row exactly
+  /// [FilterPill.heightOf] high holding the screen title as a row label,
+  /// [_gap], a 1dp grey divider. The same shape as the CVE tab's FILTERS
+  /// band and the feed's chip row, so the first card sits at one y on all
+  /// three tabs (CLAUDE.md, the CVE 8dp rhythm). heightOf is measured in
+  /// the row's own context (a Builder), never a number. MainAppBar shows
+  /// only the wordmark, so this is the screen's title: a screen reader
+  /// reads it once, in normal case, as a header.
+  Widget _buildMobileBand(double hPad) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Padding(
+        padding: EdgeInsets.fromLTRB(hPad, _gap, hPad, _gap),
+        child: Builder(
+          builder: (context) => SizedBox(
+            height: FilterPill.heightOf(context),
+            child: Align(
+              alignment: Alignment.centerLeft,
               child: Semantics(
                 header: true,
-                child: Text(
-                  'OpenShift supported versions',
-                  key: const ValueKey('versions-title'),
-                  style: TextStyle(
-                    fontFamily: kFontSans,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                    color: textPrimaryOf(context),
+                label: 'OpenShift supported versions',
+                child: ExcludeSemantics(
+                  child: Text(
+                    'OPENSHIFT SUPPORTED VERSIONS',
+                    key: const ValueKey('versions-title'),
+                    style: cveHeaderStyle(context),
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
               ),
             ),
           ),
-        ..._rowSlivers(wide: false, hPad: hPad),
-      ],
-    ),
+        ),
+      ),
+      Padding(
+        padding: EdgeInsets.symmetric(horizontal: hPad),
+        child: Divider(
+          key: const ValueKey('versions-band-divider'),
+          color: borderOf(context),
+          height: 1,
+        ),
+      ),
+    ],
   );
 
   /// Desktop: the column header sits in a fixed area above the rows' scroll

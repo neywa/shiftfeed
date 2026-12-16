@@ -3,6 +3,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:provider/provider.dart';
@@ -16,6 +17,7 @@ import 'package:shiftfeed/screens/versions_screen.dart';
 import 'package:shiftfeed/theme/layout_notifier.dart';
 import 'package:shiftfeed/theme/theme_notifier.dart';
 import 'package:shiftfeed/widgets/cve_record_row.dart';
+import 'package:shiftfeed/widgets/filter_pill.dart';
 import 'package:shiftfeed/widgets/ocp_version_row.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -426,9 +428,10 @@ void main() {
     }
 
     const title = ValueKey('versions-title');
+    const divider = ValueKey('versions-band-divider');
 
-    for (final scale in [1.0, 2.0]) {
-      testWidgets('mobile tab 384 @ $scale: the title above the rows', (
+    for (final scale in [1.0, 1.3, 2.0]) {
+      testWidgets('mobile tab 384 @ $scale: the band above the rows', (
         tester,
       ) async {
         final handle = tester.ensureSemantics();
@@ -436,13 +439,38 @@ void main() {
         await pumpTab(tester, textScale: scale);
         expect(tester.takeException(), isNull);
         expect(find.byKey(title), findsOneWidget);
-        expect(
-          tester.widget<Text>(find.byKey(title)).data,
-          'OpenShift supported versions',
+        final text = tester.widget<Text>(find.byKey(title));
+        expect(text.data, 'OPENSHIFT SUPPORTED VERSIONS');
+        expect(text.maxLines, 1);
+        expect(text.softWrap, isFalse);
+
+        // One line, in a row exactly as high as a FilterPill.
+        final paragraph = tester.renderObject<RenderParagraph>(
+          find.byKey(title),
         );
-        final t = tester.getRect(find.byKey(title));
+        final lines = paragraph.getBoxesForSelection(
+          const TextSelection(baseOffset: 0, extentOffset: 28),
+        );
+        expect(lines.map((b) => b.top).toSet(), hasLength(1));
+        final ctx = tester.element(find.byKey(title));
+        final pill = FilterPill.heightOf(ctx);
+        final row = tester.getRect(
+          find.ancestor(of: find.byKey(title), matching: find.byType(SizedBox))
+              .first,
+        );
+        expect(row.height, closeTo(pill, 0.01));
+        // ignore: avoid_print
+        print('versions band @ $scale: label width '
+            '${paragraph.size.width.toStringAsFixed(1)}, '
+            'ellipsised ${paragraph.didExceedMaxLines}');
+
+        // _gap → row → _gap → divider → _gap → first card.
+        final rule = tester.getRect(find.byKey(divider));
         final first = tester.getRect(find.byType(OcpVersionRow).first);
-        expect(t.bottom, lessThanOrEqualTo(first.top));
+        expect(rule.top, closeTo(row.bottom + 8, 0.5));
+        expect(rule.height, closeTo(1, 0.01));
+        expect(first.top, closeTo(rule.bottom + 8, 0.5));
+
         expect(
           tester.getSemantics(find.byKey(title)),
           matchesSemantics(
@@ -454,28 +482,50 @@ void main() {
       });
     }
 
-    testWidgets('mobile tab: no title while loading', (tester) async {
+    testWidgets('mobile tab: the band shows while loading', (tester) async {
       fake.body = _mixedBody();
       await pumpTab(tester, settle: false);
       expect(find.byType(CircularProgressIndicator), findsOneWidget);
-      expect(find.byKey(title), findsNothing);
+      expect(find.byKey(title), findsOneWidget);
+      expect(
+        tester.getRect(find.byKey(divider)).bottom,
+        lessThanOrEqualTo(
+          tester.getRect(find.byType(CircularProgressIndicator)).top,
+        ),
+      );
       await tester.pumpAndSettle();
     });
 
-    testWidgets('mobile tab: no title in the error state', (tester) async {
+    testWidgets('mobile tab: the band shows in the error state', (
+      tester,
+    ) async {
       fake.status = 500;
       fake.body = '{"message":"boom"}';
       await pumpTab(tester);
       expect(find.byType(OcpVersionRow), findsNothing);
       expect(find.text("Couldn't load versions"), findsOneWidget);
-      expect(find.byKey(title), findsNothing);
+      expect(find.byKey(title), findsOneWidget);
+      expect(
+        tester.getRect(find.byKey(divider)).bottom,
+        lessThanOrEqualTo(
+          tester.getRect(find.text("Couldn't load versions")).top,
+        ),
+      );
     });
 
-    testWidgets('mobile tab: no title in the empty state', (tester) async {
+    testWidgets('mobile tab: the band shows in the empty state', (
+      tester,
+    ) async {
       fake.body = '[]';
       await pumpTab(tester);
       expect(find.text('No version data available'), findsOneWidget);
-      expect(find.byKey(title), findsNothing);
+      expect(find.byKey(title), findsOneWidget);
+      expect(
+        tester.getRect(find.byKey(divider)).bottom,
+        lessThanOrEqualTo(
+          tester.getRect(find.text('No version data available')).top,
+        ),
+      );
     });
 
     testWidgets('a tap opens the Release Status page of its own major', (

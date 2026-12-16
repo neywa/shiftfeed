@@ -23,14 +23,17 @@ import 'package:shiftfeed/screens/home_screen.dart';
 import 'package:shiftfeed/screens/releases_screen.dart';
 import 'package:shiftfeed/screens/settings_screen.dart';
 import 'package:shiftfeed/screens/submit_screen.dart';
+import 'package:shiftfeed/screens/versions_screen.dart';
 import 'package:shiftfeed/theme/app_theme.dart';
 import 'package:shiftfeed/theme/layout_notifier.dart';
 import 'package:shiftfeed/theme/theme_notifier.dart';
+import 'package:shiftfeed/widgets/article_card.dart';
 import 'package:shiftfeed/widgets/brand_title.dart';
 import 'package:shiftfeed/widgets/cve_detail_view.dart';
 import 'package:shiftfeed/widgets/cve_record_row.dart';
 import 'package:shiftfeed/widgets/filter_pill.dart';
 import 'package:shiftfeed/widgets/main_app_bar.dart';
+import 'package:shiftfeed/widgets/ocp_version_row.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'cve_test_support.dart';
@@ -62,7 +65,8 @@ Map<String, dynamic> _article(int i) => {
   'created_at': '2026-12-01T00:00:00Z',
 };
 
-/// Serves `cve_records`, `articles` and one `cve_product_status` row, and
+/// Serves `cve_records`, `articles`, three `ocp_versions` rows and one
+/// `cve_product_status` row, and
 /// answers `[]` to everything else. The sidebar block asks for 4 CVEs, the
 /// list for 50, a detail for one id.
 class _FakeHttp extends http.BaseClient {
@@ -112,6 +116,22 @@ class _FakeHttp extends http.BaseClient {
       // One short of the feed's page, so it never asks for a second one.
       // Enough to scroll, and under the 10 kB limit above.
       rows = [for (var i = 0; i < 29; i++) _article(i)];
+    }
+    if (url.pathSegments.last == 'ocp_versions') {
+      // So the mobile Versions tab has cards to measure.
+      rows = [
+        for (final (minor, latest) in [
+          ('4.20', '4.20.8'),
+          ('4.19', '4.19.21'),
+          ('4.18', '4.18.30'),
+        ])
+          {
+            'id': 'row-$minor',
+            'minor_version': minor,
+            'latest_stable': latest,
+            'updated_at': '2026-12-08T00:00:00Z',
+          },
+      ];
     }
     if (url.pathSegments.last == 'cve_product_status') {
       rows = [
@@ -776,6 +796,86 @@ void main() {
           }
           expect(rects[tab]![3].top, closeTo(feedRects[3].top, 0.5),
               reason: '$tab red rule vs Feed');
+        }
+      });
+    }
+
+    // Feed, Versions and CVEs share one band under the red rule: _gap, a
+    // pill-high row, _gap, a 1dp grey divider, _gap, the first card. The
+    // first card must not move when switching between them.
+    for (final scale in [1.0, 1.3, 2.0]) {
+      testWidgets('mobile: the first card sits at one height on Feed, '
+          'Versions and CVEs at text scale $scale', (tester) async {
+        await pumpHome(tester, width: 384, textScale: scale);
+        final bar = find.byType(MainAppBar).hitTestable();
+        final rule = find.descendant(
+          of: bar,
+          matching: find.byWidgetPredicate(
+            (w) =>
+                w is Container &&
+                w.color == kRed &&
+                w.constraints?.maxHeight == 1,
+          ),
+        );
+        final pill = tester
+            .getSize(
+              find.descendant(of: bar, matching: find.byType(FilterPill)).first,
+            )
+            .height;
+
+        final tabs = <String, (Finder, Finder)>{
+          'Feed': (
+            find.descendant(of: bar, matching: find.byType(Divider)).first,
+            find.byType(ArticleCard).first,
+          ),
+          'Versions': (
+            find
+                .descendant(
+                  of: find.byType(VersionsScreen),
+                  matching: find.byType(Divider),
+                )
+                .first,
+            find
+                .descendant(
+                  of: find.byType(OcpVersionRow).first,
+                  matching: find.byType(Card),
+                )
+                .first,
+          ),
+          'CVEs': (
+            find
+                .descendant(
+                  of: find.byType(CveScreen),
+                  matching: find.byType(Divider),
+                )
+                .first,
+            find.byType(CveRecordRow).first,
+          ),
+        };
+        final cards = <String, double>{};
+        final dividers = <String, double>{};
+        for (final MapEntry(key: tab, value: (divider, card))
+            in tabs.entries) {
+          await tester.tap(find.text(tab).hitTestable().last);
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull, reason: tab);
+          final ruleBottom = tester.getRect(rule).bottom;
+          cards[tab] = tester.getRect(card).top;
+          dividers[tab] = tester.getRect(divider).top;
+          // ignore: avoid_print
+          print('scale $scale ${tab.padRight(8)} rule bottom $ruleBottom  '
+              'divider ${dividers[tab]}  first card ${cards[tab]}  '
+              'pill $pill');
+          expect(dividers[tab], closeTo(ruleBottom + 8 + pill + 8, 0.5),
+              reason: '$tab divider');
+          expect(cards[tab], closeTo(ruleBottom + 8 + pill + 8 + 1 + 8, 0.5),
+              reason: '$tab first card');
+        }
+        for (final tab in ['Versions', 'CVEs']) {
+          expect(cards[tab], closeTo(cards['Feed']!, 0.5),
+              reason: '$tab first card vs Feed');
+          expect(dividers[tab], closeTo(dividers['Feed']!, 0.5),
+              reason: '$tab divider vs Feed');
         }
       });
     }

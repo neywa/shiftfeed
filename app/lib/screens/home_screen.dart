@@ -861,8 +861,10 @@ class _HomeScreenState extends State<HomeScreen> {
       viewToggleEnabled: true,
       onBrandLongPress: kDebugMode ? _toggleDevPro : null,
       bottom: _buildMobileFilterChips(),
-      // The chip row's 8px top/bottom padding plus the chips themselves.
-      bottomHeight: 16 + _mobileChipHeight,
+      // The chip row's 8px top/bottom padding, the chips themselves and the
+      // 1dp grey divider under them (CLAUDE.md, the CVE 8dp rhythm: Feed,
+      // Versions and CVEs share one band, so the first card never moves).
+      bottomHeight: 16 + _mobileChipHeight + 1,
     );
   }
 
@@ -973,17 +975,27 @@ class _HomeScreenState extends State<HomeScreen> {
           onTap: () => _onSourceSelected(s),
         ),
     ];
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      child: Row(
-        children: [
-          for (int i = 0; i < chips.length; i++) ...[
-            if (i > 0) const SizedBox(width: 8),
-            chips[i],
-          ],
-        ],
-      ),
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Row(
+            children: [
+              for (int i = 0; i < chips.length; i++) ...[
+                if (i > 0) const SizedBox(width: 8),
+                chips[i],
+              ],
+            ],
+          ),
+        ),
+        // The CVE screen's divider, inset to the feed cards' edges.
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: _kFeedHPad),
+          child: Divider(color: borderOf(context), height: 1),
+        ),
+      ],
     );
   }
 
@@ -991,6 +1003,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_isSearchMode && _isSearching) {
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.only(top: _kFeedGap),
         children: [
           const SizedBox(height: 160),
           Center(
@@ -1020,6 +1033,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_isSearchMode && !_isSearching && _searchResults.isEmpty) {
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.only(top: _kFeedGap),
         children: [
           const SizedBox(height: 120),
           Center(child: _searchEmptyState()),
@@ -1033,6 +1047,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _loadFailed) {
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.only(top: _kFeedGap),
         children: [
           const SizedBox(height: 80),
           ErrorState(
@@ -1047,6 +1062,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!_isSearchMode && _filteredArticles.isEmpty && !_isLoading) {
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.only(top: _kFeedGap),
         children: [
           const SizedBox(height: 120),
           Center(
@@ -1083,7 +1099,9 @@ class _HomeScreenState extends State<HomeScreen> {
     return ListView.separated(
       controller: _scrollController,
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.only(bottom: 12),
+      // _kFeedGap below the chip row's divider, as on the CVE and Versions
+      // tabs.
+      padding: const EdgeInsets.only(top: _kFeedGap, bottom: 12),
       itemCount: itemCount,
       separatorBuilder: (_, __) => const SizedBox(height: 8),
       itemBuilder: (context, index) {
