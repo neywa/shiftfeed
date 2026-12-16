@@ -5,7 +5,7 @@ import '../models/ocp_version.dart';
 import '../screens/releases_screen.dart' show ReleaseRow;
 import '../theme/app_theme.dart';
 import 'cve_record_row.dart'
-    show CveBadge, CveFixedColumn, cveHeaderStyle, formatCveDate;
+    show CveBadge, CveFixedColumn, cveHeaderStyle, formatCveDate, useWideTable;
 
 /// Lays [child] out at full size but paints nothing, takes no taps and has
 /// no semantics: an invisible strut. The technique of `_reserve` in
@@ -28,6 +28,43 @@ Widget _strut(String text, TextStyle style) => SizedBox(
 /// The version and latest-stable cells: the CVE id's mono 12 w600.
 TextStyle _monoStyle(BuildContext context) =>
     AppTextStyles.technicalLabel.copyWith(color: textPrimaryOf(context));
+
+/// The wide row's version cell: "OpenShift" in the date style (Sans 14
+/// w600, secondary), a space, then [minor] in [_monoStyle]. One paragraph,
+/// so the space is a real glyph, both spans share a baseline and a screen
+/// reader reads "OpenShift 5.0" once. One line, never wrapped or
+/// ellipsised.
+Widget _productCell(BuildContext context, String minor, {Key? key}) =>
+    Text.rich(
+      TextSpan(
+        children: [
+          TextSpan(text: 'OpenShift ', style: ReleaseRow.dateStyle(context)),
+          TextSpan(text: minor, style: _monoStyle(context)),
+        ],
+      ),
+      key: key,
+      maxLines: 1,
+      softWrap: false,
+    );
+
+/// The own width the Versions table needs above text scale 1.0.
+///
+/// The "OpenShift 10.20" version column is 109.0dp at text scale 1.0 and
+/// 140.6 at 1.3. That leaves LATEST STABLE 201.6 / 95.9dp at 760 own width
+/// and 161.6 / 55.9 at 720, and "10.20.147" needs 66.6 / 86.0. So only
+/// 720 / 1.3 (in fact anything under 760 above 1.0) is too tight, and
+/// there the screen uses its two-line rows ([useOcpVersionsTable]).
+const double kOcpTableMinWidthLargeText = 760;
+
+/// The Versions screen's table rule: [useWideTable], and, above text scale
+/// 1.0, at least [kOcpTableMinWidthLargeText] of own width. The scale is
+/// read the way [useWideTable] reads it. Only this screen uses it; the CVE
+/// and releases lists keep [useWideTable] alone.
+bool useOcpVersionsTable(BuildContext context, double ownWidth) {
+  final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+  return useWideTable(context, ownWidth) &&
+      (textScale <= 1.0 + 0.001 || ownWidth >= kOcpTableMinWidthLargeText);
+}
 
 /// Whether a row shows the EUS badge: the release is EUS-eligible
 /// (`lifecycle.isEus`) and its phase isn't already EUS, where the phase
@@ -57,8 +94,8 @@ const List<OcpSupportPhase> _shownPhases = [
 ///
 /// **[wide] (see `useWideTable`):** one line through [_OcpTableLine],
 /// shared with [OcpVersionsTableHeader]: version | latest stable | phase |
-/// EUS | support ends | updated. The cell is the bare version: the header
-/// word OPENSHIFT names the product once for the whole table.
+/// EUS | support ends | updated. The version cell reads "OpenShift 5.0"
+/// ([_productCell]); the narrow row shows the bare version.
 ///
 /// **Narrow:** line 1 is the version and the badges (a Wrap, so badges
 /// move to a second run first) with "Updated …" on the right; line 2 is
@@ -144,12 +181,10 @@ class OcpVersionRow extends StatelessWidget {
                 ? _OcpTableLine(
                     keyPrefix: 'ocp-row',
                     fillBadges: true,
-                    version: Text(
+                    version: _productCell(
+                      context,
                       version.minorVersion,
                       key: const ValueKey('ocp-row-version'),
-                      maxLines: 1,
-                      softWrap: false,
-                      style: mono,
                     ),
                     latest: Text(
                       version.latestStable,
@@ -286,7 +321,7 @@ class OcpVersionRow extends StatelessWidget {
 ///
 /// Every fixed column is a [CveFixedColumn] that reserves its widest row
 /// content and its header word, so a null cell still keeps its width.
-/// Version reserves `10.20` (5.x and 10.x are valid majors); phase every
+/// Version reserves `OpenShift 10.20` (5.x and 10.x are valid majors); phase every
 /// shown phase label as a badge; EUS the EUS badge; both dates day 30 of
 /// all twelve months (Plex digits are tabular, month names are not: May is
 /// widest). Version and latest are start-aligned, the badges centred, the
@@ -347,10 +382,7 @@ class _OcpTableLine extends StatelessWidget {
         CveFixedColumn(
           key: col('version'),
           alignment: AlignmentDirectional.centerStart,
-          reserve: [
-            Text(_widestVersion, softWrap: false, style: _monoStyle(context)),
-            word('OPENSHIFT'),
-          ],
+          reserve: [_productCell(context, _widestVersion), word('VERSION')],
           child: version,
         ),
         const SizedBox(width: _wideGap),
@@ -388,7 +420,7 @@ class _OcpTableLine extends StatelessWidget {
   }
 }
 
-/// The Versions table's column header: OPENSHIFT | LATEST STABLE | PHASE |
+/// The Versions table's column header: VERSION | LATEST STABLE | PHASE |
 /// EUS | SUPPORT ENDS | UPDATED in [cveHeaderStyle]. Built through
 /// [_OcpTableLine] and inset by [ReleaseRow.wideContentPadding], so each
 /// word sits over its column. A header for screen readers; the reserve
@@ -417,7 +449,7 @@ class OcpVersionsTableHeader extends StatelessWidget {
         ),
         child: _OcpTableLine(
           keyPrefix: 'ocp-header',
-          version: cell('version', 'OPENSHIFT'),
+          version: cell('version', 'VERSION'),
           latest: Align(
             alignment: AlignmentDirectional.centerStart,
             child: cell('latest', 'LATEST STABLE'),

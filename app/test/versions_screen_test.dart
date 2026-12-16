@@ -105,12 +105,17 @@ String _longBody() => jsonEncode([
   for (var m = 0; m <= 6; m++) _row('5.$m', '5.$m.1'),
 ]);
 
+/// The minor a row's version cell shows: the narrow row's bare Text, or
+/// the wide row's "OpenShift 4.20" span with the product word stripped.
+String? _minorOf(Text t) =>
+    t.data ?? t.textSpan?.toPlainText().replaceFirst('OpenShift ', '');
+
 Finder _rowFor(String minor) => find.ancestor(
   of: find.byWidgetPredicate(
     (w) =>
         w is Text &&
         w.key == const ValueKey('ocp-row-version') &&
-        w.data == minor,
+        _minorOf(w) == minor,
   ),
   matching: find.byType(OcpVersionRow),
 );
@@ -316,6 +321,52 @@ void main() {
       expect(ocpRow, closeTo(cveRow, 0.5));
     });
 
+    // useOcpVersionsTable: above text scale 1.0 the "OpenShift 10.20"
+    // cell needs 760dp of own width, so 720 / 1.3 gets the two-line rows.
+    for (final (width, scale, table) in [
+      (760.0, 1.0, true),
+      (760.0, 1.3, true),
+      (kWideTableMinWidth, 1.0, true),
+      (kWideTableMinWidth, 1.3, false),
+    ]) {
+      testWidgets(
+        '${width.toInt()} / $scale: ${table ? 'table' : 'narrow rows'}',
+        (tester) async {
+          fake.body = _mixedBody();
+          setSurface(tester, 1280, heightDp: 800);
+          await tester.pumpWidget(
+            host(
+              Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: width,
+                  child: VersionsScreen(now: () => clock),
+                ),
+              ),
+              textScale: scale,
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          final rows = tester.widgetList<OcpVersionRow>(
+            find.byType(OcpVersionRow),
+          );
+          expect(rows, isNotEmpty);
+          expect(rows.every((r) => r.wide == table), isTrue);
+          final m = table ? findsOneWidget : findsNothing;
+          expect(find.byKey(const ValueKey('versions-header')), m);
+          expect(
+            find.byWidgetPredicate(
+              (w) =>
+                  w.key is ValueKey<String> &&
+                  (w.key! as ValueKey<String>).value.startsWith('ocp-row-col-'),
+            ),
+            table ? findsWidgets : findsNothing,
+          );
+        },
+      );
+    }
+
     for (final scale in [1.0, 2.0]) {
       testWidgets('mobile 384 @ $scale: narrow rows, no header', (
         tester,
@@ -386,7 +437,7 @@ void main() {
       // Channels sort by (major, minor), newest first.
       final versions = tester
           .widgetList<Text>(find.byKey(const ValueKey('ocp-row-version')))
-          .map((t) => t.data)
+          .map(_minorOf)
           .toList();
       expect(versions, ['5.0', '4.22', '4.21', '4.20', '4.19']);
     });
