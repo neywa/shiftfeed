@@ -1,8 +1,10 @@
 # Served at the host root of https://shiftfeed.tech/, so these rules apply site-wide.
-# The beta test plans under /testing/ also carry <meta name="robots" content="noindex, nofollow">.
+# The beta test plans under /testing/ are kept out of search by their
+# <meta name="robots" content="noindex, nofollow"> tag. Do not disallow them here:
+# a disallowed page is never fetched, so Google never sees the noindex and can
+# still list the bare URL.
 
 User-agent: *
 Allow: /
-Disallow: /testing/
 
 Sitemap: https://shiftfeed.tech/sitemap.xml
