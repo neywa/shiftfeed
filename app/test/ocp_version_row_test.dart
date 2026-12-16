@@ -243,23 +243,35 @@ void main() {
       });
     }
 
-    testWidgets('LATEST STABLE width at 720dp @ 1.3', (tester) async {
-      setSurface(tester, 1280);
-      await tester.pumpWidget(
-        _column(kWideTableMinWidth, [
-          const OcpVersionsTableHeader(),
-          _row(_versions['10.20 EUS']!),
-        ], textScale: 1.3),
-      );
-      expect(tester.takeException(), isNull);
-      final w = tester.getSize(_rowCol(0, 'latest')).width;
-      debugPrint('latest stable width @ 720 / 1.3: $w');
-      // 10.20.147 still renders whole.
-      final p = tester.renderObject<RenderParagraph>(
-        find.byKey(const ValueKey('ocp-row-latest')),
-      );
-      expect(p.didExceedMaxLines, isFalse);
-    });
+    for (final width in [760.0, kWideTableMinWidth]) {
+      for (final scale in [1.0, 1.3]) {
+        testWidgets('LATEST STABLE at ${width.toInt()}dp @ $scale', (
+          tester,
+        ) async {
+          setSurface(tester, 1280);
+          await tester.pumpWidget(
+            _column(width, [
+              const OcpVersionsTableHeader(),
+              _row(_versions['10.20 EUS']!),
+            ], textScale: scale),
+          );
+          expect(tester.takeException(), isNull);
+          final v = tester.getSize(_rowCol(0, 'version')).width;
+          final w = tester.getSize(_rowCol(0, 'latest')).width;
+          final p = tester.renderObject<RenderParagraph>(
+            find.byKey(const ValueKey('ocp-row-latest')),
+          );
+          final need = p.getMaxIntrinsicWidth(double.infinity);
+          debugPrint(
+            'widths @ ${width.toInt()} / $scale: version $v, '
+            'latest stable $w (10.20.147 needs $need)',
+          );
+          // 10.20.147 still renders whole.
+          expect(p.didExceedMaxLines, isFalse);
+          expect(w, greaterThanOrEqualTo(need - 0.01));
+        });
+      }
+    }
   });
 
   testWidgets('an unknown lifecycle reserves every column', (tester) async {
@@ -462,7 +474,7 @@ void main() {
             find.byType(OcpVersionsTableHeader),
           );
           expect(headerSpans.map((s) => s.$1), [
-            'VERSION',
+            'OPENSHIFT',
             'LATEST STABLE',
             'PHASE',
             'EUS',
@@ -501,6 +513,15 @@ void main() {
     });
   });
 
+  testWidgets('wide: the cell is the bare version', (tester) async {
+    setSurface(tester, 1280);
+    await tester.pumpWidget(_column(760, [_row(_versions['4.14 non-EUS']!)]));
+    expect(
+      tester.widget<Text>(find.byKey(const ValueKey('ocp-row-version'))).data,
+      '4.14',
+    );
+  });
+
   testWidgets('the header is one header node, each word read once', (
     tester,
   ) async {
@@ -510,7 +531,7 @@ void main() {
     final node = tester.getSemantics(find.byType(OcpVersionsTableHeader));
     expect(node.flagsCollection.isHeader, isTrue);
     final label = node.label;
-    for (final w in ['VERSION', 'PHASE', 'UPDATED']) {
+    for (final w in ['OPENSHIFT', 'PHASE', 'UPDATED']) {
       expect(RegExp('\\b$w\\b').allMatches(label).length, 1, reason: label);
     }
     handle.dispose();
