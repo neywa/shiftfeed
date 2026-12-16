@@ -1,0 +1,27 @@
+# Publishes web-redirect/ (the old-URL redirect stub) to the gh-pages branch,
+# which GitHub Pages serves at https://neywa.github.io/shiftfeed/. Manual only.
+# Never delete gh-pages or turn GitHub Pages off: old links would 404.
+name: Publish redirect stub to gh-pages
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Test the path mapping
+        run: node web-redirect/redirect_test.mjs
+
+      - uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./web-redirect
+          publish_branch: gh-pages
+          force_orphan: true
+          exclude_assets: '.github,redirect_test.mjs'
