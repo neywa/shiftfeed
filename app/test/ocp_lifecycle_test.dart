@@ -154,4 +154,36 @@ void main() {
       );
     });
   });
+
+  group('ocpSupportEndsOf', () {
+    final full = _d(2026, 1, 1);
+    final maint = _d(2027, 2, 25);
+    final eus = _d(2028, 6, 30);
+    OcpLifecycleEntry entry({required bool isEus, DateTime? eusEnd}) =>
+        OcpLifecycleEntry(
+          ga: _d(2025, 1, 1),
+          isEus: isEus,
+          fullSupportEnd: full,
+          maintenanceEnd: maint,
+          eusEnd: eusEnd,
+        );
+
+    test('non-EUS gives the maintenance end', () {
+      expect(ocpSupportEndsOf(entry(isEus: false)), maint);
+      // An eusEnd on a non-EUS release is not trusted.
+      expect(ocpSupportEndsOf(entry(isEus: false, eusEnd: eus)), maint);
+    });
+
+    test('EUS with an EUS end gives the EUS end', () {
+      expect(ocpSupportEndsOf(entry(isEus: true, eusEnd: eus)), eus);
+    });
+
+    test('EUS without an EUS end gives the maintenance end', () {
+      expect(ocpSupportEndsOf(entry(isEus: true)), maint);
+    });
+
+    test('no lifecycle gives null', () {
+      expect(ocpSupportEndsOf(null), isNull);
+    });
+  });
 }

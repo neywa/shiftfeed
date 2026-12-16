@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
-import 'package:timeago/timeago.dart' as timeago;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../models/ocp_lifecycle.dart';
 import '../models/ocp_version.dart';
 import '../repositories/article_repository.dart';
 import '../theme/app_theme.dart';
+import '../widgets/cve_record_row.dart' show useWideTable;
 import '../widgets/error_state.dart';
 import '../widgets/main_app_bar.dart';
+import '../widgets/ocp_version_row.dart';
 import '../widgets/offline_banner.dart';
 import 'desktop_sections.dart';
 
@@ -31,12 +32,17 @@ class VersionsScreen extends StatefulWidget {
   /// Clock for the stale check ([kSectionStaleAfter]); a test seam.
   final DateTime Function() now;
 
+  /// Opens a URL (a row's Release Status page, the footer's GitHub link).
+  /// Null launches it externally with [launchUrl]; a test seam.
+  final void Function(String url)? onOpenUrl;
+
   const VersionsScreen({
     super.key,
     this.isActive = true,
     this.refreshToken = 0,
     this.isTab = false,
     @visibleForTesting this.now = DateTime.now,
+    @visibleForTesting this.onOpenUrl,
   });
 
   @override
@@ -44,6 +50,9 @@ class VersionsScreen extends StatefulWidget {
 }
 
 class _VersionsScreenState extends State<VersionsScreen> {
+  /// The 8dp rhythm of the list, as on the CVE and releases screens.
+  static const double _gap = 8;
+
   final ArticleRepository _repository = ArticleRepository();
 
   List<OcpVersion> _versions = [];
@@ -146,6 +155,15 @@ class _VersionsScreenState extends State<VersionsScreen> {
     }
   }
 
+  void _openUrl(String url) {
+    final open = widget.onOpenUrl;
+    if (open != null) {
+      open(url);
+      return;
+    }
+    launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+  }
+
   @override
   Widget build(BuildContext context) {
     final bg = bgOf(context);
@@ -160,10 +178,7 @@ class _VersionsScreenState extends State<VersionsScreen> {
           // In a desktop section the shell's header band is the only bar.
           ? null
           : AppBar(
-              title: Text(
-                'OCP VERSIONS',
-                style: AppTextStyles.screenTitle,
-              ),
+              title: Text('OCP VERSIONS', style: AppTextStyles.screenTitle),
               backgroundColor: bg,
               bottom: PreferredSize(
                 preferredSize: const Size.fromHeight(1),
@@ -173,17 +188,33 @@ class _VersionsScreenState extends State<VersionsScreen> {
       body: Column(
         children: [
           const OfflineBanner(),
-          Expanded(child: _buildBody()),
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final state = _buildState();
+                if (state != null) return state;
+                // The table (one-line rows under a fixed column header) or
+                // the two-line rows, on the rule shared with the CVE and
+                // releases lists.
+                final desktop = useWideTable(context, constraints.maxWidth);
+                // 12 on desktop, like the CVE list; 16 on mobile. The narrow
+                // row's overflow tests assume 16 on a 384dp phone, no more.
+                final hPad = desktop ? 12.0 : 16.0;
+                return desktop
+                    ? _buildDesktopList(hPad)
+                    : _buildMobileList(hPad);
+              },
+            ),
+          ),
         ],
       ),
     );
   }
 
-  Widget _buildBody() {
+  /// The loading, error and empty states, or null when there are rows.
+  Widget? _buildState() {
     if (_isLoading) {
-      return const Center(
-        child: CircularProgressIndicator(color: kRed),
-      );
+      return const Center(child: CircularProgressIndicator(color: kRed));
     }
 
     if (_loadFailed && _versions.isEmpty) {
@@ -219,287 +250,149 @@ class _VersionsScreenState extends State<VersionsScreen> {
         ),
       );
     }
+    return null;
+  }
 
-    return SingleChildScrollView(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // 8dp rhythm, matching the feed: divider -> header -> cards -> cards.
-          // The gaps live here rather than in the cards' own margins so a
-          // single value governs the whole column.
-          const SizedBox(height: 8),
-          _buildHeaderCard(),
-          for (int i = 0; i < _versions.length; i++) ...[
-            const SizedBox(height: 8),
-            _VersionCard(
-              version: _versions[i],
-              phase: _phases[i],
+  /// Mobile: one scroll view of two-line rows. No column header.
+  Widget _buildMobileList(double hPad) => _refreshable(
+    CustomScrollView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      slivers: _rowSlivers(wide: false, hPad: hPad),
+    ),
+  );
+
+  /// Desktop: the column header sits in a fixed area above the rows' scroll
+  /// view, so only the rows scroll.
+  Widget _buildDesktopList(double hPad) {
+    final fixed = ColoredBox(
+      key: const ValueKey('versions-fixed-area'),
+      color: bgOf(context),
+      child: _buildHeader(hPad),
+    );
+    final rows = _refreshable(
+      CustomScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: _rowSlivers(wide: true, hPad: hPad),
+      ),
+    );
+    // As on the CVE and releases screens: nothing scrolls under the app bar
+    // on desktop, so its scrolled-under tint would be a false cue. The
+    // notifications stop here, above the app bar's observer and below the
+    // RefreshIndicator and scrollbar, which still see them.
+    return NotificationListener<ScrollMetricsNotification>(
+      onNotification: (_) => true,
+      child: NotificationListener<ScrollNotification>(
+        onNotification: (_) => true,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            fixed,
+            Expanded(child: rows),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// The desktop column header band ([OcpVersionsTableHeader]), built as
+  /// the releases screen's: gap, header line, gap, divider.
+  Widget _buildHeader(double hPad) {
+    return ColoredBox(
+      key: const ValueKey('versions-header'),
+      color: bgOf(context),
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: hPad),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const SizedBox(height: _gap),
+            const OcpVersionsTableHeader(),
+            const SizedBox(height: _gap),
+            Divider(color: borderOf(context), height: 1),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _refreshable(Widget scrollView) => RefreshIndicator(
+    onRefresh: _loadVersions,
+    color: kRed,
+    backgroundColor: surfaceOf(context),
+    child: scrollView,
+  );
+
+  List<Widget> _rowSlivers({required bool wide, required double hPad}) => [
+    SliverPadding(
+      padding: EdgeInsets.fromLTRB(hPad, _gap, hPad, 0),
+      sliver: SliverList.separated(
+        itemCount: _versions.length,
+        separatorBuilder: (_, _) => const SizedBox(height: _gap),
+        itemBuilder: (context, i) {
+          final v = _versions[i];
+          // The Release Status dashboard for the patch release, in the
+          // stream of its own major (5.0.1 -> 5-stable). A malformed
+          // latestStable has no page, so the row isn't tappable.
+          final url = v.releaseStatusUrl;
+          return OcpVersionRow(
+            version: v,
+            phase: _phases[i],
+            wide: wide,
+            onTap: url == null ? null : () => _openUrl(url),
+          );
+        },
+      ),
+    ),
+    SliverToBoxAdapter(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(hPad, 16, hPad, 0),
+        child: _buildFooter(),
+      ),
+    ),
+    const SliverToBoxAdapter(child: SizedBox(height: 20)),
+  ];
+
+  /// The source note and the GitHub link, at the CVE detail's reading size
+  /// (13 w400). textSecondary, not textMuted, which fails 4.5:1; the link
+  /// in [linkOf], not kRed (CLAUDE.md: links use linkOf).
+  Widget _buildFooter() {
+    final secondary = textSecondaryOf(context);
+    final reading = TextStyle(
+      fontFamily: kFontSans,
+      fontSize: 13,
+      fontWeight: FontWeight.w400,
+      color: secondary,
+    );
+
+    return Column(
+      key: const ValueKey('versions-footer'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Icon(Icons.source, size: 12, color: secondary),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                'Source: openshift/cincinnati-graph-data — '
+                'candidate → fast → stable promotion pipeline',
+                style: reading,
+              ),
             ),
           ],
-          const SizedBox(height: 16),
-          _buildFooter(),
-          const SizedBox(height: 20),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildHeaderCard() {
-    final surface = surfaceOf(context);
-    final border = borderOf(context);
-    final textPrimary = textPrimaryOf(context);
-    final textMuted = textMutedOf(context);
-
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 16),
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: surface,
-        border: Border.all(color: border),
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'OpenShift Supported Versions',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    color: textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'Updated hourly from cincinnati-graph-data',
-                  style: AppTextStyles.caption.copyWith(color: textMuted),
-                ),
-              ],
-            ),
-          ),
-          Icon(
-            Icons.verified,
-            color: OcpSupportPhase.fullSupport.color,
-            size: 20,
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildFooter() {
-    final textMuted = textMutedOf(context);
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(Icons.source, size: 12, color: textMuted),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  'Source: openshift/cincinnati-graph-data — '
-                  'candidate → fast → stable promotion pipeline',
-                  style: TextStyle(
-                    fontSize: 10,
-                    color: textMuted,
-                    height: 1.5,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          InkWell(
-            onTap: () => launchUrl(
-              Uri.parse(
-                'https://github.com/openshift/cincinnati-graph-data',
-              ),
-              mode: LaunchMode.externalApplication,
-            ),
-            child: const Text(
-              'View on GitHub →',
-              style: TextStyle(fontSize: 11, color: kRed),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _VersionCard extends StatelessWidget {
-  final OcpVersion version;
-  final OcpSupportPhase phase;
-
-  const _VersionCard({
-    required this.version,
-    required this.phase,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final surface = surfaceOf(context);
-    final border = borderOf(context);
-    final textPrimary = textPrimaryOf(context);
-    final textMuted = textMutedOf(context);
-
-    // The accent stripe + status badge both take the phase's colour; the badge
-    // text is the phase's label. One enum owns both (see ocp_lifecycle.dart).
-    final accentColor = phase.color;
-    final statusLabel = phase.label;
-
-    // Trailing badges. They live in the right-edge slot the removed
-    // external-link icon used, vertically centered against the full card (via
-    // the enclosing Row's CrossAxisAlignment.center). maxLines/softWrap guard
-    // 'FULL SUPPORT' — the widest label — from wrapping at large text scales.
-    Widget buildBadge(Color color, String label) => Container(
-          padding: const EdgeInsets.symmetric(
-            horizontal: 6,
-            vertical: 2,
-          ),
-          decoration: BoxDecoration(
-            color: color.withValues(alpha: 0.15),
-            border: Border.all(
-              color: color,
-              width: 0.5,
-            ),
-            borderRadius: BorderRadius.circular(3),
-          ),
+        ),
+        const SizedBox(height: 8),
+        InkWell(
+          key: const ValueKey('versions-github-link'),
+          onTap: () =>
+              _openUrl('https://github.com/openshift/cincinnati-graph-data'),
           child: Text(
-            label,
-            maxLines: 1,
-            softWrap: false,
-            style: TextStyle(
-              fontSize: 9,
-              color: color,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 1,
-            ),
+            'View on GitHub →',
+            style: reading.copyWith(color: linkOf(context)),
           ),
-        );
-
-    // EUS-eligibility tag, stacked under the phase badge. Driven by the
-    // release's static EUS eligibility, not its current phase — but suppressed
-    // when the phase badge already reads 'EUS' (a version actually *in* the EUS
-    // window) so the same chip isn't shown twice.
-    final showEus = (version.lifecycle?.isEus ?? false) && phase != OcpSupportPhase.eus;
-
-    final badges = Column(
-      crossAxisAlignment: CrossAxisAlignment.end,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        buildBadge(accentColor, statusLabel),
-        if (showEus) ...[
-          const SizedBox(height: 6),
-          buildBadge(OcpSupportPhase.eus.color, 'EUS'),
-        ],
+        ),
       ],
-    );
-
-    final cardContent = IntrinsicHeight(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Container(width: 3, color: accentColor),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Row(
-                // Center the trailing badge against the full padded card
-                // height, matching the slot the old trailing icon held.
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Text(
-                              'OpenShift',
-                              style: AppTextStyles.caption
-                                  .copyWith(color: textMuted, fontSize: 15),
-                            ),
-                            const SizedBox(width: 6),
-                            Text(
-                              version.minorVersion,
-                              style: TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w700,
-                                color: textPrimary,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        Row(
-                          children: [
-                            Text(
-                              'Latest stable: ',
-                              style: AppTextStyles.caption
-                                  .copyWith(color: textMuted, fontSize: 12),
-                            ),
-                            Text(
-                              version.latestStable,
-                              style: AppTextStyles.technicalLabel.copyWith(
-                                color: textPrimary,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Updated ${timeago.format(version.updatedAt)}',
-                          style: AppTextStyles.caption.copyWith(color: textMuted),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  badges,
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-
-    final releaseUrl = version.releaseStatusUrl;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Material(
-        color: surface,
-        shape: RoundedRectangleBorder(
-          side: BorderSide(color: border, width: 0.5),
-          borderRadius: BorderRadius.circular(6),
-        ),
-        // The accent stripe is a square-cornered box flush with the left edge,
-        // so it (and the ripple) must clip to the rounded shape.
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          // Whole card opens the OpenShift Release Status dashboard (build
-          // status + tests for the patch release) — the destination the old
-          // trailing icon used, now the full tap target. The release stream
-          // follows the version's own major (5.0.1 -> 5-stable); a malformed
-          // latestStable has no dashboard page, so the card isn't tappable.
-          onTap: releaseUrl == null
-              ? null
-              : () => launchUrl(
-                  Uri.parse(releaseUrl),
-                  mode: LaunchMode.externalApplication,
-                ),
-          child: cardContent,
-        ),
-      ),
     );
   }
 }

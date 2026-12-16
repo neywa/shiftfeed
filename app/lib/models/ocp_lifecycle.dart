@@ -91,3 +91,14 @@ OcpSupportPhase ocpPhaseFor(OcpLifecycleEntry? entry, {DateTime? now}) {
   }
   return OcpSupportPhase.endOfLife;
 }
+
+/// The last published support date of a version: the EUS end for an
+/// EUS-eligible release that has one, otherwise the maintenance end. Null
+/// when [entry] is null (not yet lifecycle-synced): never a guessed date.
+/// Drives the Versions table's SUPPORT ENDS column.
+DateTime? ocpSupportEndsOf(OcpLifecycleEntry? entry) {
+  if (entry == null) return null;
+  final eusEnd = entry.eusEnd;
+  if (entry.isEus && eusEnd != null) return eusEnd;
+  return entry.maintenanceEnd;
+}

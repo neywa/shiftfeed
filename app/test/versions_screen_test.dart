@@ -2,10 +2,18 @@
 // HTTP client, as in article_repository_query_test.dart.
 import 'dart:convert';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shiftfeed/models/article.dart';
+import 'package:shiftfeed/models/ocp_version.dart';
+import 'package:shiftfeed/repositories/article_repository.dart';
+import 'package:shiftfeed/screens/cve_screen.dart';
+import 'package:shiftfeed/screens/releases_screen.dart';
 import 'package:shiftfeed/screens/versions_screen.dart';
+import 'package:shiftfeed/widgets/cve_record_row.dart';
+import 'package:shiftfeed/widgets/ocp_version_row.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'cve_test_support.dart';
@@ -28,11 +36,92 @@ class _FakeHttp extends http.BaseClient {
   }
 }
 
+/// Only fetchReleases, so no Supabase call is made for the releases band.
+class _FakeReleases extends ArticleRepository {
+  @override
+  Future<List<Article>> fetchReleases({
+    int limit = 30,
+    int offset = 0,
+    String? projectTag,
+    bool excludeOcp = false,
+  }) async => [
+    Article(
+      id: 'r',
+      title: 'Istio 1.28.1',
+      url: 'https://example.com/r',
+      source: 'GitHub Releases',
+      tags: const ['release', 'istio'],
+      publishedAt: DateTime.utc(2026, 5, 30, 12),
+      createdAt: DateTime.utc(2026, 12, 1),
+    ),
+  ];
+}
+
+/// One `ocp_versions` row. [lifecycle] adds the phase-7 columns.
+Map<String, Object?> _row(
+  String minor,
+  String latest, {
+  Map<String, Object?> lifecycle = const {},
+}) => {
+  'id': 'row-$minor',
+  'minor_version': minor,
+  'latest_stable': latest,
+  'updated_at': '2026-12-08T00:00:00Z',
+  ...lifecycle,
+};
+
+/// Full support on 2026-12-14.
+const _fullSupport = {
+  'ga': '2026-06-01',
+  'is_eus': false,
+  'full_support_end': '2027-06-01',
+  'maintenance_end': '2028-01-01',
+};
+
+/// Maintenance on 2026-12-14, EUS-eligible.
+const _maintenanceEus = {
+  'ga': '2025-10-01',
+  'is_eus': true,
+  'full_support_end': '2026-06-01',
+  'maintenance_end': '2027-04-01',
+  'eus_end': '2028-04-01',
+};
+
+/// Full support, maintenance + EUS, two unsynced (one with an unparseable
+/// latest_stable, so it has no Release Status page) and a 5.x.
+String _mixedBody() => jsonEncode([
+  _row('4.22', '4.22.9', lifecycle: _fullSupport),
+  _row('4.20', '4.20.31', lifecycle: _maintenanceEus),
+  _row('5.0', '5.0.1'),
+  _row('4.19', 'bogus'),
+  _row('4.21', '4.21.45'),
+]);
+
+/// Enough rows to scroll at 800dp: 4.14-4.22 and 5.0-5.6, mostly unsynced.
+String _longBody() => jsonEncode([
+  _row('4.22', '4.22.9', lifecycle: _fullSupport),
+  _row('4.20', '4.20.31', lifecycle: _maintenanceEus),
+  for (final m in [14, 15, 16, 17, 18, 19, 21]) _row('4.$m', '4.$m.40'),
+  for (var m = 0; m <= 6; m++) _row('5.$m', '5.$m.1'),
+]);
+
+Finder _rowFor(String minor) => find.ancestor(
+  of: find.byWidgetPredicate(
+    (w) =>
+        w is Text &&
+        w.key == const ValueKey('ocp-row-version') &&
+        w.data == minor,
+  ),
+  matching: find.byType(OcpVersionRow),
+);
+
 void main() {
   final fake = _FakeHttp();
 
   setUpAll(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
+    // Real IBM Plex metrics: the layout tests measure widths.
+    await loadAppFonts();
     SharedPreferences.setMockInitialValues({});
     await Supabase.initialize(
       url: 'http://localhost',
@@ -95,5 +184,205 @@ void main() {
     await show(tester, active: true);
     await revisit(tester, Duration.zero);
     expect(fake.requests, hasLength(2));
+  });
+
+  group('layout', () {
+    Future<void> pump(
+      WidgetTester tester, {
+      required double width,
+      double height = 800,
+      double textScale = 1.0,
+      void Function(String url)? onOpenUrl,
+    }) async {
+      setSurface(tester, width, heightDp: height);
+      await tester.pumpWidget(
+        host(
+          VersionsScreen(now: () => clock, onOpenUrl: onOpenUrl),
+          textScale: textScale,
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    for (final width in [760.0, kWideTableMinWidth]) {
+      testWidgets('desktop ${width.toInt()}: the header is pinned', (
+        tester,
+      ) async {
+        fake.body = _longBody();
+        // The window must be desktop-wide for useWideTable; the screen
+        // itself is [width] wide inside it.
+        setSurface(tester, 1280, heightDp: 800);
+        await tester.pumpWidget(
+          host(
+            Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: width,
+                child: VersionsScreen(now: () => clock),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final band = find.byKey(const ValueKey('versions-header'));
+        final word = find.byKey(const ValueKey('ocp-header-version'));
+        expect(band, findsOneWidget);
+        expect(find.byKey(const ValueKey('versions-fixed-area')), findsOne);
+        expect(find.byKey(const ValueKey('ocp-row-col-version')), findsWidgets);
+        expect(find.text('OpenShift Supported Versions'), findsNothing);
+        expect(tester.takeException(), isNull);
+
+        final bandTop = tester.getTopLeft(band).dy;
+        final wordY = tester.getTopLeft(word).dy;
+        final firstRow = find.byType(OcpVersionRow).first;
+        final rowY = tester.getTopLeft(firstRow).dy;
+
+        await tester.drag(find.byType(CustomScrollView), const Offset(0, -300));
+        await tester.pumpAndSettle();
+        expect(tester.getTopLeft(band).dy, bandTop);
+        expect(tester.getTopLeft(word).dy, wordY);
+        // The rows did scroll.
+        expect(
+          tester.getTopLeft(find.byType(OcpVersionRow).first).dy,
+          isNot(rowY),
+        );
+
+        final bandH = tester.getSize(band).height;
+        final lineH = tester
+            .getSize(find.byType(OcpVersionsTableHeader))
+            .height;
+        debugPrint(
+          'versions band @ ${width.toInt()}: $bandH = 8 + $lineH + 8 + 1',
+        );
+        expect(bandH, closeTo(8 + lineH + 8 + 1, 0.01));
+      });
+    }
+
+    testWidgets('band and rows match releases and CVEs at 760 / 1.0', (
+      tester,
+    ) async {
+      fake.body = _mixedBody();
+      setSurface(tester, 1280, heightDp: 800);
+      Widget at760(Widget child) => host(
+        Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(width: 760, child: child),
+        ),
+      );
+
+      await tester.pumpWidget(at760(VersionsScreen(now: () => clock)));
+      await tester.pumpAndSettle();
+      final versions = tester
+          .getSize(find.byKey(const ValueKey('versions-header')))
+          .height;
+      final ocpRow = tester.getSize(find.byType(OcpVersionRow).first).height;
+
+      await tester.pumpWidget(
+        at760(ReleasesScreen(repository: _FakeReleases())),
+      );
+      await tester.pumpAndSettle();
+      final releases = tester
+          .getSize(find.byKey(const ValueKey('releases-header')))
+          .height;
+      final releaseRow = tester.getSize(find.byType(ReleaseRow).first).height;
+
+      await tester.pumpWidget(
+        at760(CveScreen(repository: FakeCveRepository())),
+      );
+      await tester.pumpAndSettle();
+      final cve = tester
+          .getSize(find.byKey(const ValueKey('cve-header')))
+          .height;
+      final cveRow = tester.getSize(find.byType(CveRecordRow).first).height;
+
+      debugPrint(
+        'bands @ 760 / 1.0: versions $versions, releases $releases, '
+        'cve $cve',
+      );
+      debugPrint(
+        'rows @ 760 / 1.0: versions $ocpRow, releases $releaseRow, '
+        'cve $cveRow',
+      );
+      expect(versions, closeTo(releases, 0.5));
+      expect(versions, closeTo(cve, 0.5));
+      expect(ocpRow, closeTo(releaseRow, 0.5));
+      expect(ocpRow, closeTo(cveRow, 0.5));
+    });
+
+    for (final scale in [1.0, 2.0]) {
+      testWidgets('mobile 384 @ $scale: narrow rows, no header', (
+        tester,
+      ) async {
+        fake.body = _mixedBody();
+        await pump(tester, width: 384, textScale: scale);
+        expect(tester.takeException(), isNull);
+        expect(find.byType(OcpVersionRow), findsWidgets);
+        expect(find.byKey(const ValueKey('versions-header')), findsNothing);
+        expect(find.byKey(const ValueKey('ocp-row-col-version')), findsNothing);
+        expect(find.text('OpenShift Supported Versions'), findsNothing);
+        // Scroll to the footer: still no overflow.
+        await tester.drag(
+          find.byType(CustomScrollView),
+          const Offset(0, -3000),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.byKey(const ValueKey('versions-footer')), findsOneWidget);
+      });
+    }
+
+    testWidgets('a tap opens the Release Status page of its own major', (
+      tester,
+    ) async {
+      fake.body = _mixedBody();
+      final opened = <String>[];
+      await pump(tester, width: 1280, onOpenUrl: opened.add);
+
+      await tester.tap(_rowFor('4.20'));
+      await tester.tap(_rowFor('5.0'));
+      expect(opened, [
+        ocpReleaseStatusUrl('4', '4.20.31'),
+        ocpReleaseStatusUrl('5', '5.0.1'),
+      ]);
+      expect(opened.last, contains('/5-stable/'));
+
+      // An unparseable latest_stable has no page: not tappable.
+      final ink = tester.widget<InkWell>(
+        find.descendant(of: _rowFor('4.19'), matching: find.byType(InkWell)),
+      );
+      expect(ink.onTap, isNull);
+    });
+
+    testWidgets('the phases and EUS come from the lifecycle columns', (
+      tester,
+    ) async {
+      fake.body = _mixedBody();
+      await pump(tester, width: 1280);
+      String phaseOf(String minor) => tester
+          .widget<CveBadge>(
+            find.descendant(
+              of: _rowFor(minor),
+              matching: find.byKey(const ValueKey('ocp-row-phase')),
+            ),
+          )
+          .label;
+      expect(phaseOf('4.22'), 'FULL SUPPORT');
+      expect(phaseOf('4.20'), 'MAINTENANCE');
+      expect(phaseOf('5.0'), 'UNKNOWN');
+      expect(
+        find.descendant(
+          of: _rowFor('4.20'),
+          matching: find.byKey(const ValueKey('ocp-row-eus')),
+        ),
+        findsOneWidget,
+      );
+      // Channels sort by (major, minor), newest first.
+      final versions = tester
+          .widgetList<Text>(find.byKey(const ValueKey('ocp-row-version')))
+          .map((t) => t.data)
+          .toList();
+      expect(versions, ['5.0', '4.22', '4.21', '4.20', '4.19']);
+    });
   });
 }
