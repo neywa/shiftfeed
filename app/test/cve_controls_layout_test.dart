@@ -1,10 +1,10 @@
 // Layout tests for the CVE screen's sort/filter control block.
 //
 // These pin things that are easy to break silently and invisible to the
-// analyzer: the sort row using the same pill as the filter rows, the rows
-// sharing a left edge, the 8dp rhythm, the mobile label column, and the
-// control block staying out of MainAppBar.bottom (which would need a
-// measured bottomHeight).
+// analyzer: the mobile block being the FILTERS pill alone on the 8dp
+// rhythm, the desktop sort row using the same pill as the filter rows, the
+// desktop label column, and the control block staying out of
+// MainAppBar.bottom (which would need a measured bottomHeight).
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -70,49 +70,97 @@ void main() {
       for (final s in CveSeverity.values)
         find.widgetWithText(FilterPill, s.label),
     ];
+    final button = find.byKey(const ValueKey('cve-filters-button'));
+    final controls = find.byKey(const ValueKey('cve-controls'));
 
-    double lowest(WidgetTester tester, List<Finder> fs) => [
-      for (final f in fs) tester.getRect(f).bottom,
-    ].reduce((a, b) => a > b ? a : b);
-
-    for (final scale in [1.0, 1.3]) {
-      testWidgets('8dp rhythm and a shared left edge at text scale $scale', (
-        tester,
-      ) async {
+    // The two-line layout: the FILTERS pill is the only control above the
+    // list. Sort, severity and the rest are in the sheet it opens.
+    for (final scale in [1.0, 1.3, 2.0]) {
+      testWidgets('mobile: the FILTERS pill alone, 8dp rhythm, at text scale '
+          '$scale', (tester) async {
+        // The bundled IBM Plex, as on the device: under the test font (a
+        // full-em square per glyph) a CVE row itself overflows at 2.0.
+        await loadAppFonts();
         await pumpScreen(tester, scale: scale);
         expect(tester.takeException(), isNull);
 
-        final appBarBottom = tester.getRect(find.byType(AppBar)).bottom;
-        final sort = tester.getRect(sortPills.first);
-        // The sort row may wrap; its last run ends at the lowest pill.
-        final sortBottom = lowest(tester, sortPills);
-        final firstPill = tester.getRect(severityPills.first);
-        final divider = tester.getRect(find.byType(Divider).first);
-        final pills = find.byType(FilterPill);
-        final lastPillBottom = lowest(tester, [
-          for (final e in pills.evaluate()) find.byWidget(e.widget),
-        ]);
-
-        // red rule -> sort row -> filter row -> divider: 8dp each.
-        expect(sort.top - appBarBottom, moreOrLessEquals(8));
-        expect(firstPill.top - sortBottom, moreOrLessEquals(8));
-        expect(divider.top - lastPillBottom, moreOrLessEquals(8));
-
-        // No control is pushed off the right edge (the rows wrap).
-        for (final e in pills.evaluate()) {
-          expect(
-            tester.getRect(find.byWidget(e.widget)).right,
-            lessThanOrEqualTo(384 - 16),
-          );
+        // Exactly one control: the FILTERS pill.
+        expect(
+          find.descendant(of: controls, matching: find.byType(FilterPill)),
+          findsOneWidget,
+        );
+        expect(button, findsOneWidget);
+        // No label column, no sort or severity pills.
+        expect(
+          find.byWidgetPredicate(
+            (w) =>
+                w.key is ValueKey<String> &&
+                (w.key! as ValueKey<String>).value.startsWith('cve-row-label-'),
+          ),
+          findsNothing,
+        );
+        expect(find.text('SORT'), findsNothing);
+        expect(find.text('FILTER'), findsNothing);
+        for (final f in [...sortPills, ...severityPills]) {
+          expect(f, findsNothing);
         }
 
-        // Sort pills and severity pills start at the same x.
-        expect(sort.left, moreOrLessEquals(firstPill.left));
+        final pill = tester.getRect(button);
+        final appBarBottom = tester.getRect(find.byType(AppBar)).bottom;
+        final divider = tester.getRect(
+          find.descendant(of: controls, matching: find.byType(Divider)),
+        );
+        // Left-aligned at hPad, one pill high.
+        expect(pill.left, 16);
+        expect(pill.height, FilterPill.heightOf(tester.element(button)));
+        expect(pill.right, lessThanOrEqualTo(384 - 16));
+        // red rule -> [_gap] -> pill -> [_gap] -> divider.
+        expect(pill.top - appBarBottom, moreOrLessEquals(8));
+        expect(divider.top - pill.bottom, moreOrLessEquals(8));
+        if (scale != 1.3) {
+          // ignore: avoid_print
+          print(
+            'FILTERS pill at 384dp, text scale $scale: '
+            '${pill.height.toStringAsFixed(1)}dp high',
+          );
+        }
       });
     }
 
-    testWidgets('sort and severity rows use the same pill', (tester) async {
+    testWidgets('mobile: the FILTERS pill counts severities plus filters, '
+        'not sort', (tester) async {
       await pumpScreen(tester);
+      expect(find.text('FILTERS'), findsOneWidget);
+      // The pill is unselected: its icon is the secondary text colour.
+      Icon icon() => tester.widget<Icon>(
+        find.descendant(of: button, matching: find.byIcon(Icons.tune)),
+      );
+      expect(icon().color, textSecondaryOf(tester.element(button)));
+
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('cve-sort-number')));
+      await tester.tap(find.widgetWithText(FilterPill, 'LOW'));
+      await tester.tap(find.widgetWithText(FilterPill, 'NOT FIXED'));
+      await tester.pump();
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('FILTERS · 2'), findsOneWidget);
+      expect(tester.widget<FilterPill>(button).selected, isTrue);
+      expect(icon().color, onAccent(kRed));
+    });
+
+    testWidgets('desktop: sort and severity rows use the same pill', (
+      tester,
+    ) async {
+      // On mobile both rows are in the sheet; desktop keeps them together
+      // in its FILTERS panel, so the one-look guarantee is pinned there.
+      setSurface(tester, 1280, heightDp: 900);
+      await tester.pumpWidget(host(CveScreen(repository: FakeCveRepository())));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('cve-more-filters-toggle')));
+      await tester.pumpAndSettle();
       final ctx = tester.element(sortPills.first);
       final height = FilterPill.heightOf(ctx);
       for (final f in [...sortPills, ...severityPills]) {
@@ -131,117 +179,25 @@ void main() {
       expect(sortBody.shape, severityBody.shape);
     });
 
-    testWidgets('the Filters button is a pill of the pills\' height', (
+    testWidgets('row labels use the pills\' font size at 1280dp', (
       tester,
     ) async {
-      await pumpScreen(tester);
-      final button = find.byKey(const ValueKey('cve-filters-button'));
-      expect(button, findsOneWidget);
-      final ctx = tester.element(button);
-      expect(tester.getSize(button).height, FilterPill.heightOf(ctx));
-      expect(tester.getSize(sortPills.first).height, FilterPill.heightOf(ctx));
-    });
-
-    testWidgets('all three sort pills fit one line at 384dp, scale 1.0', (
-      tester,
-    ) async {
-      // FilterPill's text merges over the theme's DefaultTextStyle, so with
-      // the bundled IBM Plex loaded this is the real layout, not arithmetic.
-      // (The sort row's old ToggleButton text, since deleted, had no
-      // fontFamily and couldn't be pumped in its device font.)
-      await loadAppFonts();
-      await pumpScreen(tester);
-      final label = tester.getRect(
-        find.byKey(const ValueKey('cve-row-label-SORT')),
-      );
-      final rects = [for (final f in sortPills) tester.getRect(f)];
-      for (final r in rects) {
-        expect(r.top, rects.first.top, reason: 'sort row wrapped at 384dp');
-        expect(r.left, greaterThan(label.right));
-        expect(r.right, lessThanOrEqualTo(384 - 16));
-        // On the SORT label's line.
-        expect((r.center.dy - label.center.dy).abs(), lessThanOrEqualTo(1));
-      }
-      // ignore: avoid_print
-      print(
-        'sort row: ${(rects.last.right - rects.first.left).toStringAsFixed(1)}'
-        'dp of ${(384 - 16 - rects.first.left).toStringAsFixed(1)}dp',
-      );
-    });
-
-    testWidgets('row labels never wrap and share one column width', (
-      tester,
-    ) async {
-      // On web 'FILTER' was measured in build() before IBM Plex loaded, so
-      // its slot was sized for the fallback font and the R lost its leg.
-      // The slot is now sized at layout time by the widest label. Pin
-      // that: no soft wrap, both slots equal, each at least its text.
-      await pumpScreen(tester);
-      final widths = <double>[];
-      for (final label in ['SORT', 'FILTER']) {
-        final key = find.byKey(ValueKey('cve-row-label-$label'));
-        final text = tester.widget<Text>(key);
-        expect(text.softWrap, isFalse, reason: label);
-        final slot = find.ancestor(of: key, matching: find.byType(Stack)).first;
-        final w = tester.getSize(slot).width;
-        expect(w, greaterThanOrEqualTo(tester.getSize(key).width));
-        widths.add(w);
-      }
-      expect(widths[0], widths[1], reason: 'label slots differ in width');
-    });
-
-    testWidgets('mobile: FIX STATUS neither shows nor widens the labels', (
-      tester,
-    ) async {
-      // Mobile has no FIX STATUS row (fix status is in the sheet), so the
-      // label column is sized by SORT / FILTER alone. A wider column would
-      // squeeze the sort pills at 384dp.
-      await pumpScreen(tester);
-      expect(
-        find.byKey(const ValueKey('cve-row-label-FIX STATUS')),
-        findsNothing,
-      );
-      expect(find.text('FIX STATUS'), findsNothing);
-
-      final sortKey = find.byKey(const ValueKey('cve-row-label-SORT'));
-      final filterKey = find.byKey(const ValueKey('cve-row-label-FILTER'));
-      final widest = [
-        tester.getSize(sortKey).width,
-        tester.getSize(filterKey).width,
-      ].reduce((a, b) => a > b ? a : b);
-      final slot = find.ancestor(of: sortKey, matching: find.byType(Stack));
-      expect(tester.getSize(slot.first).width, widest);
-    });
-
-    for (final (width, labels) in [
-      (384.0, ['SORT', 'FILTER']),
       // Desktop builds its rows only behind the FILTERS toggle; SORT and
       // SEVERITY are checked expanded, the other four in
-      // cve_screen_layout_test.dart.
-      (1280.0, ['SORT', 'SEVERITY']),
-    ]) {
-      testWidgets('row labels use the pills\' font size at ${width}dp', (
-        tester,
-      ) async {
-        setSurface(tester, width, heightDp: 900);
-        await tester.pumpWidget(
-          host(CveScreen(repository: FakeCveRepository())),
+      // cve_screen_layout_test.dart. Mobile has no row labels.
+      setSurface(tester, 1280, heightDp: 900);
+      await tester.pumpWidget(host(CveScreen(repository: FakeCveRepository())));
+      await tester.pumpAndSettle();
+      expect(1280, greaterThanOrEqualTo(kCveDesktopBreakpoint));
+      await tester.tap(find.byKey(const ValueKey('cve-more-filters-toggle')));
+      await tester.pumpAndSettle();
+      for (final label in ['SORT', 'SEVERITY']) {
+        final text = tester.widget<Text>(
+          find.byKey(ValueKey('cve-row-label-$label')),
         );
-        await tester.pumpAndSettle();
-        if (width >= kCveDesktopBreakpoint) {
-          await tester.tap(
-            find.byKey(const ValueKey('cve-more-filters-toggle')),
-          );
-          await tester.pumpAndSettle();
-        }
-        for (final label in labels) {
-          final text = tester.widget<Text>(
-            find.byKey(ValueKey('cve-row-label-$label')),
-          );
-          expect(text.style?.fontSize, FilterPill.fontSize, reason: label);
-        }
-      });
-    }
+        expect(text.style?.fontSize, FilterPill.fontSize, reason: label);
+      }
+    });
 
     testWidgets('desktop: the label column fits all six labels, in Plex', (
       tester,

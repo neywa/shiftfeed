@@ -397,8 +397,23 @@ void main() {
               expect(tester.takeException(), isNull, reason: 'filters open');
             }
             if (sort == CveSort.fixDate) {
-              await tester.tap(find.widgetWithText(FilterPill, 'FIXED').first);
-              await tester.pumpAndSettle();
+              if (wide) {
+                await tester.tap(
+                  find.widgetWithText(FilterPill, 'FIXED').first,
+                );
+                await tester.pumpAndSettle();
+              } else {
+                // The two-line layout keeps sort in the filter sheet. By
+                // key: fix status has a FIXED pill too.
+                await tester.tap(filters);
+                await tester.pumpAndSettle();
+                await tester.tap(
+                  find.byKey(const ValueKey('cve-sort-fixDate')),
+                );
+                await tester.pumpAndSettle();
+                await tester.tap(find.text('Done'));
+                await tester.pumpAndSettle();
+              }
             }
             expect(tester.takeException(), isNull);
             final built = tester.widgetList<CveRecordRow>(

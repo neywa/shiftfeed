@@ -1287,6 +1287,49 @@ void main() {
       );
     });
 
+    // Mobile keeps the FILTERS pill as the first sliver in every state, so
+    // a filter can still be cleared from an empty or failed result.
+    testWidgets('mobile: the FILTERS pill shows when empty', (tester) async {
+      setSurface(tester, 384);
+      await tester.pumpWidget(
+        host(CveScreen(repository: FakeCveRepository(pageFor: (_) => []))),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('No CVEs tracked yet'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('cve-filters-button')).hitTestable(),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('mobile: the FILTERS pill shows on error', (tester) async {
+      final repo = FakeCveRepository()..failRecords = true;
+      setSurface(tester, 384);
+      await tester.pumpWidget(host(CveScreen(repository: repo)));
+      await tester.pumpAndSettle();
+      expect(find.text("Couldn't load CVEs"), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('cve-filters-button')).hitTestable(),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('mobile: the FILTERS pill shows while page one loads', (
+      tester,
+    ) async {
+      final repo = FakeCveRepository(manual: true);
+      setSurface(tester, 384);
+      await tester.pumpWidget(host(CveScreen(repository: repo)));
+      await tester.pump();
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('cve-filters-button')).hitTestable(),
+        findsOneWidget,
+      );
+      repo.pending.single.complete([record('CVE-2026-1')]);
+      await tester.pumpAndSettle();
+    });
+
     testWidgets('absent on mobile', (tester) async {
       setSurface(tester, 384);
       await tester.pumpWidget(host(CveScreen(repository: tableRepo())));

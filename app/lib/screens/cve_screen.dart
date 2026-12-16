@@ -343,17 +343,32 @@ class _CveScreenState extends State<CveScreen> {
     _load();
   }
 
+  /// Mobile: sort, severities and the panel's filters all live in the
+  /// sheet, as one draft.
   Future<void> _openFilterSheet() async {
+    final current = CveFilterSheetResult(
+      sort: _sort,
+      severities: _severities,
+      selection: _selection,
+    );
     final result = await CveFilterSheet.show(
       context,
+      sort: _sort,
+      severities: _severities,
       initial: _selection,
       loadFamilyFacets: _loadFamilyFacets,
       searchComponents: _repository.searchComponentFacets,
     );
     if (!mounted) return;
     // Applied on close, and only if something changed: one reload per
-    // visit to the sheet at most.
-    _applySelection(result);
+    // visit to the sheet at most, whatever changed.
+    if (result == current) return;
+    setState(() {
+      _sort = result.sort;
+      _severities = result.severities;
+      _selection = result.selection;
+    });
+    _load();
   }
 
   void _pushDetail(String cveId) {
@@ -681,8 +696,9 @@ class _CveScreenState extends State<CveScreen> {
   /// The 8dp rhythm governing the whole control block. One constant so the
   /// gaps can't drift apart.
   ///
-  /// Mobile: red rule → SORT row → FILTER row → [_gap] → grey divider →
-  /// first CVE card.
+  /// Mobile: red rule → [_gap] → FILTERS pill (on the left edge) → [_gap]
+  /// → grey divider → first CVE card. Sort and every filter are in the
+  /// sheet the pill opens.
   ///
   /// Desktop, collapsed: red rule → [_gap] → FILTERS toggle row (on the
   /// left edge) → [_gap] → column header → [_gap] → its divider → [_gap] →
@@ -734,58 +750,26 @@ class _CveScreenState extends State<CveScreen> {
     );
   }
 
-  /// SORT and FILTER inline, the rest in the bottom sheet behind the
-  /// FILTERS pill at the end of the FILTER row.
+  /// Mobile: one row, the FILTERS pill alone on the controls' left edge.
+  /// Sort, severity and the panel's filters are all in the bottom sheet it
+  /// opens. Its count is the same as desktop's toggle (see
+  /// [_filtersToggle]).
   List<Widget> _mobileControls() {
-    final labelStyle = _labelStyle();
-    final count = _selection.activeCount;
-    // Mobile has no rows past FILTER, so it must not widen the column:
-    // that would squeeze the sort pills at 384dp.
-    const labels = _mobileRowLabels;
+    final count = _selection.moreCount + _severities.length;
     return [
-      Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _rowLabel('SORT', labelStyle, labels),
-          const SizedBox(width: _labelGap),
-          // A Wrap, like the FILTER row: if the pills ever outgrow the
-          // line (larger text scales), a sideways scroll would hide
-          // "CVE ID" with nothing to say it's there. runSpacing keeps
-          // the 8dp rhythm when it wraps.
-          Expanded(
-            child: Wrap(spacing: 8, runSpacing: _gap, children: _sortPills()),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: FilterPill(
+          key: const ValueKey('cve-filters-button'),
+          label: count == 0 ? 'FILTERS' : 'FILTERS · $count',
+          selected: count > 0,
+          leading: Icon(
+            Icons.tune,
+            size: 12,
+            color: count > 0 ? onAccent(kRed) : textSecondaryOf(context),
           ),
-        ],
-      ),
-      const SizedBox(height: _gap),
-      Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _rowLabel('FILTER', labelStyle, labels),
-          const SizedBox(width: _labelGap),
-          Expanded(
-            child: Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final s in CveSeverity.values) _severityPill(s),
-                FilterPill(
-                  key: const ValueKey('cve-filters-button'),
-                  label: count == 0 ? 'FILTERS' : 'FILTERS · $count',
-                  selected: count > 0,
-                  leading: Icon(
-                    Icons.tune,
-                    size: 12,
-                    color: count > 0
-                        ? onAccent(kRed)
-                        : textSecondaryOf(context),
-                  ),
-                  onTap: _openFilterSheet,
-                ),
-              ],
-            ),
-          ),
-        ],
+          onTap: _openFilterSheet,
+        ),
       ),
     ];
   }
@@ -824,13 +808,20 @@ class _CveScreenState extends State<CveScreen> {
         key: const ValueKey('cve-desktop-filters'),
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          row('SORT', pills(_sortPills())),
+          row('SORT', pills(cveSortPills(selected: _sort, onSelect: _setSort))),
           const SizedBox(height: _gap),
           // SEVERITY, not FILTER, so it can't be confused with the
           // FILTERS toggle above it.
           row(
             'SEVERITY',
-            pills([for (final s in CveSeverity.values) _severityPill(s)]),
+            pills([
+              for (final s in CveSeverity.values)
+                cveSeverityPill(
+                  s,
+                  selected: _severities.contains(s),
+                  onTap: () => _toggleSeverity(s),
+                ),
+            ]),
           ),
           const SizedBox(height: _gap * 2),
           // FIX STATUS, PRODUCT FAMILY, COMPONENT and HIDE RHCOS-ONLY are
@@ -851,9 +842,9 @@ class _CveScreenState extends State<CveScreen> {
   }
 
   /// Desktop's single toggle. Its count is every active filter behind it:
-  /// the sheet's set ([CveFilterSelection.moreCount]) plus the severities,
-  /// which are inline on mobile and so not in that count. Sort always has
-  /// a value and is not counted.
+  /// the panel's set ([CveFilterSelection.moreCount]) plus the severities,
+  /// which are screen state, not part of the selection. Sort always has a
+  /// value and is not counted. Mobile's FILTERS pill counts the same way.
   Widget _filtersToggle() {
     return filtersToggle(
       context,
@@ -864,14 +855,11 @@ class _CveScreenState extends State<CveScreen> {
     );
   }
 
-  /// The labelled rows each layout shows. The label column is as wide as
-  /// the widest label of the set in use; mobile has no labelled rows past
-  /// FILTER (the rest are in its sheet), so its column is sized by SORT /
-  /// FILTER alone.
+  /// Desktop's labelled rows. The label column is as wide as the widest of
+  /// them. Mobile has no labelled rows at all (everything is in its sheet).
   ///
-  /// Desktop's set is all six of its labels, always: the column is only
-  /// built while expanded, and a fixed set keeps its width the same on
-  /// every expand.
+  /// The set is all six labels, always: the column is only built while
+  /// expanded, and a fixed set keeps its width the same on every expand.
   static const _desktopRowLabels = [
     'SORT',
     'SEVERITY',
@@ -880,7 +868,6 @@ class _CveScreenState extends State<CveScreen> {
     'COMPONENT',
     'HIDE RHCOS-ONLY',
   ];
-  static const _mobileRowLabels = ['SORT', 'FILTER'];
 
   /// A desktop control row as a labelled row: [label] in the shared label
   /// column, [child] on the pill axis after [_labelGap]. A null [label]
@@ -964,36 +951,6 @@ class _CveScreenState extends State<CveScreen> {
             softWrap: false,
           ),
       ],
-    );
-  }
-
-  List<Widget> _sortPills() => [
-    // Short labels so all three fit one line at 384dp and text scale 1.0;
-    // the Wrap only engages above that.
-    _sortPill('PUBLISHED', CveSort.published),
-    _sortPill('FIXED', CveSort.fixDate),
-    _sortPill('CVE ID', CveSort.number),
-  ];
-
-  /// A sort option: the same [FilterPill] as the severity row, so the two
-  /// rows read as one block. Single-select; the SORT label says so.
-  Widget _sortPill(String label, CveSort value) {
-    return FilterPill(
-      key: ValueKey('cve-sort-${value.name}'),
-      label: label,
-      selected: _sort == value,
-      onTap: () => _setSort(value),
-    );
-  }
-
-  Widget _severityPill(CveSeverity severity) {
-    return FilterPill(
-      label: severity.label,
-      selected: _severities.contains(severity),
-      // The bucket's own colour carries the meaning; onAccent inside
-      // FilterPill keeps the label readable on it (notably the amber).
-      selectedColor: severity.color,
-      onTap: () => _toggleSeverity(severity),
     );
   }
 }
