@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>About ShiftFeed: OpenShift news, CVE alerts and release tracking</title>
+  <meta name="description" content="ShiftFeed collects OpenShift and Kubernetes news, Red Hat CVE data, and OpenShift and operator releases in one feed, with alerts and a daily AI briefing.">
+  <link rel="canonical" href="https://shiftfeed.tech/about/">
+  <link rel="icon" type="image/png" href="/favicon.png">
+
+  <meta property="og:title" content="About ShiftFeed: OpenShift news, CVE alerts and release tracking">
+  <meta property="og:description" content="ShiftFeed collects OpenShift and Kubernetes news, Red Hat CVE data, and OpenShift and operator releases in one feed, with alerts and a daily AI briefing.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://shiftfeed.tech/about/">
+  <meta property="og:image" content="https://shiftfeed.tech/icons/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="ShiftFeed: OpenShift news, CVE alerts and release tracking">
+  <meta name="twitter:card" content="summary_large_image">
+
+  <style>
+    :root {
+      --bg: #0D0D0D;
+      --text: #F2F2F2;
+      --text-secondary: #B3B3B3;
+      --border: #2A2A2A;
+      --link: #FF6B6B;
+      --button-bg: #C62828;
+      --button-text: #FFFFFF;
+    }
+    @media (prefers-color-scheme: light) {
+      :root {
+        --bg: #FFFFFF;
+        --text: #1A1A1A;
+        --text-secondary: #555555;
+        --border: #DDDDDD;
+        --link: #C62828;
+      }
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    html { -webkit-text-size-adjust: 100%; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+      font-size: 1.0625rem;
+      line-height: 1.6;
+    }
+    .page {
+      max-width: 42rem;
+      margin: 0 auto;
+      padding: 3rem 1.25rem 2.5rem;
+    }
+    header { margin-bottom: 1rem; }
+    .icon { display: block; border-radius: 14px; }
+    h1 { font-size: 2.25rem; line-height: 1.2; margin: 1rem 0 0.5rem; }
+    h2 { font-size: 1.375rem; line-height: 1.3; margin: 2.5rem 0 0.5rem; }
+    .tagline { font-size: 1.1875rem; color: var(--text-secondary); margin: 0 0 1.5rem; }
+    p { margin: 0 0 1rem; }
+    ul { margin: 0 0 1rem; padding-left: 1.25rem; }
+    li { margin-bottom: 0.5rem; }
+    a { color: var(--link); text-underline-offset: 0.15em; }
+    a:focus-visible {
+      outline: 2px solid var(--link);
+      outline-offset: 3px;
+      border-radius: 2px;
+    }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      margin: 0 0 1rem;
+      padding: 0;
+      list-style: none;
+    }
+    .actions li { margin: 0; }
+    .button {
+      display: inline-block;
+      padding: 0.625rem 1.125rem;
+      border: 2px solid var(--button-bg);
+      border-radius: 6px;
+      font-weight: 600;
+      text-decoration: none;
+    }
+    .button-primary { background: var(--button-bg); color: var(--button-text); }
+    .button-primary:hover { background: #A61E1E; border-color: #A61E1E; }
+    .button-secondary { border-color: var(--link); color: var(--link); }
+    .button-secondary:hover { text-decoration: underline; }
+    footer {
+      margin-top: 3rem;
+      padding-top: 1.5rem;
+      border-top: 1px solid var(--border);
+      font-size: 0.9375rem;
+      color: var(--text-secondary);
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <header>
+      <img class="icon" src="/icons/Icon-192.png" width="64" height="64" alt="">
+      <h1>ShiftFeed</h1>
+      <p class="tagline">OpenShift news, CVE alerts and release tracking, in one place.</p>
+      <ul class="actions">
+        <li><a class="button button-primary" href="/">Open the web app</a></li>
+        <li><a class="button button-secondary" href="https://play.google.com/store/apps/details?id=com.neywablake.shiftfeed">Get it on Google Play</a></li>
+      </ul>
+    </header>
+
+    <main>
+      <section>
+        <h2>What it is</h2>
+        <p>ShiftFeed is a news and intelligence feed for people who run OpenShift and Kubernetes: SREs, platform engineers and DevOps teams. It gathers what you would otherwise check in a dozen places and keeps it current every hour.</p>
+      </section>
+
+      <section>
+        <h2>The feed</h2>
+        <ul>
+          <li>Blog posts and announcements from Red Hat, the OpenShift and Kubernetes communities, and the wider cloud-native ecosystem.</li>
+          <li>New releases of Argo CD, Tekton, Istio, Quay, the Operator SDK and ROSA, straight from GitHub.</li>
+          <li>Search, filter by source or tag, and save articles for later.</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>CVE alerts</h2>
+        <ul>
+          <li>Every CVE that Red Hat's security data (VEX) lists for OpenShift and its operators: Advanced Cluster Management, Advanced Cluster Security, GitOps, Pipelines, Service Mesh, Virtualization, Logging and Observability, Data Foundation and more.</li>
+          <li>Filter by severity, fix status, product family and component, and hide CVEs that only affect the node OS.</li>
+          <li>Each CVE shows which product versions are affected, which are fixed, and the advisory that fixes them.</li>
+          <li>Optional push alerts on Android, per severity: critical, high, medium or low.</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>OpenShift releases</h2>
+        <ul>
+          <li>Every active OpenShift minor version with its latest stable release.</li>
+          <li>Red Hat lifecycle dates for each version: full support, maintenance and Extended Update Support.</li>
+          <li>A complete release stream: OpenShift stable promotions, operator GAs and upstream project releases.</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>Daily briefing</h2>
+        <p>An AI-written summary of the day's news, so you can catch up in two minutes.</p>
+      </section>
+
+      <section>
+        <h2>ShiftFeed Pro</h2>
+        <p>Some features need a Pro subscription in the Android app: the daily briefing, push alerts, custom alert rules (for example by CVSS score), a personal briefing schedule, your own RSS feeds and bookmarks synced across devices. On the web, the briefing is free.</p>
+      </section>
+
+      <section>
+        <h2>Get it</h2>
+        <p>Use ShiftFeed in your browser at shiftfeed.tech, or install it from Google Play.</p>
+        <ul class="actions">
+          <li><a class="button button-primary" href="/">Open the web app</a></li>
+          <li><a class="button button-secondary" href="https://play.google.com/store/apps/details?id=com.neywablake.shiftfeed">Get it on Google Play</a></li>
+        </ul>
+      </section>
+    </main>
+
+    <footer>
+      <p>ShiftFeed is an independent project and is not affiliated with or endorsed by Red Hat. OpenShift is a trademark of Red Hat, Inc. Kubernetes is a trademark of the Linux Foundation.</p>
+      <p>Contact: <a href="mailto:neywa@neywa.studio">neywa@neywa.studio</a> · <a href="https://neywa.github.io/app-privacy-policies/shiftfeed/">Privacy policy</a></p>
+    </footer>
+  </div>
+</body>
+</html>
