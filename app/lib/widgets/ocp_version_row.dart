@@ -7,24 +7,6 @@ import '../theme/app_theme.dart';
 import 'cve_record_row.dart'
     show CveBadge, CveFixedColumn, cveHeaderStyle, formatCveDate, useWideTable;
 
-/// Lays [child] out at full size but paints nothing, takes no taps and has
-/// no semantics: an invisible strut. The technique of `_reserve` in
-/// cve_record_row.dart, which is private there.
-Widget _reserve(Widget child) => Visibility(
-  visible: false,
-  maintainSize: true,
-  maintainAnimation: true,
-  maintainState: true,
-  child: child,
-);
-
-/// A zero-width, invisible [text] in [style]: it gives its parent a line's
-/// height without taking any width.
-Widget _strut(String text, TextStyle style) => SizedBox(
-  width: 0,
-  child: _reserve(Text(text, softWrap: false, style: style)),
-);
-
 /// The wide row's version cell, "OpenShift 5.0": one Text.rich on the
 /// release/CVE title style (Plex Sans 14 w600, primary). "OpenShift "
 /// overrides only the colour, to the dates' textSecondaryOf, so the number
@@ -55,7 +37,7 @@ Widget _productCell(BuildContext context, String minor, {Key? key}) =>
 /// 760 own width and 159.4 / 53.2 at 720, and "10.20.147" (same style)
 /// needs 69.7 / 89.9. So only
 /// 720 / 1.3 (in fact anything under 760 above 1.0) is too tight, and
-/// there the screen uses its two-line rows ([useOcpVersionsTable]).
+/// there the screen uses its narrow rows ([useOcpVersionsTable]).
 const double kOcpTableMinWidthLargeText = 760;
 
 /// The Versions screen's table rule: [useWideTable], and, above text scale
@@ -99,12 +81,14 @@ const List<OcpSupportPhase> _shownPhases = [
 /// EUS | support ends | updated. The version cell reads "OpenShift 5.0"
 /// ([_productCell]); the narrow row shows the bare version.
 ///
-/// **Narrow:** line 1 is the version and the badges (a Wrap, so badges
-/// move to a second run first) with "Updated …" on the right; line 2 is
-/// "Latest stable …" with "Ends …" on the right (it drops to its own run
-/// rather than clip at large text scales). "Ends", not "Support ends": the
-/// long form measured 356.5dp at text scale 2.0, wider than the 321dp a
-/// 384dp phone leaves the row's content, so it would clip from 1.8 up.
+/// **Narrow:** three lines. Line 1 is the bare version on the left and the
+/// phase and EUS badges right-aligned to the content's right edge (a Wrap,
+/// so a badge moves to a second run rather than clip). Line 2 is "Latest
+/// stable …" with "Updated …" on the right (it drops to its own run rather
+/// than clip at large text scales). Line 3 is "Support ends …", absent when
+/// the row isn't lifecycle-synced. It has the line to itself, so the long
+/// form fits: at large text scales it may wrap, but only inside or after
+/// "Support ends", because the date's spaces are non-breaking.
 ///
 /// The EUS badge means "EUS-eligible" and shows by [ocpShowsEusBadge]:
 /// not when the phase already reads EUS. On the wide row its column keeps
@@ -210,9 +194,15 @@ class OcpVersionRow extends StatelessWidget {
                     phaseBadge: phaseBadge,
                     eusBadge: eusBadge,
                     updated: date('ocp-row-updated', 'Updated $updated'),
+                    // Own line, may wrap, but never inside the date.
                     ends: ends == null
                         ? null
-                        : date('ocp-row-ends', 'Ends ${formatCveDate(ends)}'),
+                        : Text(
+                            'Support ends '
+                            '${formatCveDate(ends).replaceAll(' ', '\u00A0')}',
+                            key: const ValueKey('ocp-row-ends'),
+                            style: dateStyle,
+                          ),
                   ),
           ),
         ),
@@ -233,62 +223,28 @@ class OcpVersionRow extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Row(
-          // Start, so a second badge run doesn't pull the date down off
-          // the version's line.
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            Text(
+              version.minorVersion,
+              key: const ValueKey('ocp-row-version'),
+              maxLines: 1,
+              softWrap: false,
+              style: title,
+            ),
+            const SizedBox(width: 8),
             Expanded(
               child: Wrap(
+                alignment: WrapAlignment.end,
                 spacing: 6,
                 runSpacing: 6,
                 crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  // The date strut keeps the first run at least as tall as
-                  // the date on the right, whatever the two styles' line
-                  // heights. A Stack, not a Row, so the version never gets
-                  // unbounded width.
-                  Stack(
-                    alignment: AlignmentDirectional.centerStart,
-                    children: [
-                      _strut('0', dateStyle),
-                      Text(
-                        version.minorVersion,
-                        key: const ValueKey('ocp-row-version'),
-                        style: title,
-                      ),
-                    ],
-                  ),
-                  phaseBadge,
-                  ?eusBadge,
-                ],
+                children: [phaseBadge, ?eusBadge],
               ),
-            ),
-            const SizedBox(width: 8),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // As tall as the Wrap's first run (version, date line and
-                // a badge), so the date centres on the version's line.
-                SizedBox(
-                  width: 0,
-                  child: _reserve(
-                    Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        Text('0', style: title, softWrap: false),
-                        Text('0', style: dateStyle, softWrap: false),
-                        CveBadge(label: '0', color: textSecondaryOf(context)),
-                      ],
-                    ),
-                  ),
-                ),
-                updated,
-              ],
             ),
           ],
         ),
         const SizedBox(height: 8),
-        // spaceBetween: side by side when both fit, otherwise "Ends …"
+        // spaceBetween: side by side when both fit, otherwise "Updated …"
         // drops to its own run rather than clip.
         Wrap(
           alignment: WrapAlignment.spaceBetween,
@@ -307,12 +263,13 @@ class OcpVersionRow extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
-            ?ends,
+            updated,
           ],
         ),
+        if (ends != null) ...[const SizedBox(height: 8), ends],
       ],
     );
-  }
+}
 }
 
 /// The desktop table's columns, shared by the wide [OcpVersionRow] and

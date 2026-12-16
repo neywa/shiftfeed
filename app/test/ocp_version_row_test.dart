@@ -440,20 +440,182 @@ void main() {
           ], textScale: scale),
         );
         expect(tester.takeException(), isNull);
-        for (final key in ['ocp-row-updated', 'ocp-row-ends']) {
-          for (final e in find.byKey(ValueKey(key)).evaluate()) {
-            final p = e.renderObject! as RenderParagraph;
-            final intrinsic = p.getMaxIntrinsicWidth(double.infinity);
+        for (final e
+            in find.byKey(const ValueKey('ocp-row-updated')).evaluate()) {
+          final p = e.renderObject! as RenderParagraph;
+          final intrinsic = p.getMaxIntrinsicWidth(double.infinity);
+          expect(
+            p.size.width,
+            greaterThanOrEqualTo(intrinsic - 0.01),
+            reason: 'ocp-row-updated clipped at $scale',
+          );
+          expect(p.didExceedMaxLines, isFalse, reason: 'updated @ $scale');
+        }
+        // "Support ends …" may wrap, but never inside the date, and is
+        // never clipped or ellipsised.
+        final ends = find.byKey(const ValueKey('ocp-row-ends')).evaluate();
+        expect(ends, isNotEmpty);
+        for (final e in ends) {
+          final t = e.widget as Text;
+          expect(t.maxLines, isNull);
+          expect(t.overflow, isNull);
+          final p = e.renderObject! as RenderParagraph;
+          expect(p.didExceedMaxLines, isFalse, reason: 'ends @ $scale');
+          final text = p.text.toPlainText();
+          final lineTops = {
+            for (final b in p.getBoxesForSelection(
+              TextSelection(baseOffset: 0, extentOffset: text.length),
+            ))
+              b.top.round(),
+          };
+          expect(
+            lineTops.length,
+            lessThanOrEqualTo(2),
+            reason: 'ends lines @ $scale',
+          );
+          final start = 'Support ends '.length;
+          expect(text.substring(0, start), 'Support ends ');
+          final boxes = p.getBoxesForSelection(
+            TextSelection(baseOffset: start, extentOffset: text.length),
+          );
+          expect(boxes, isNotEmpty);
+          for (final b in boxes) {
             expect(
-              p.size.width,
-              greaterThanOrEqualTo(intrinsic - 0.01),
-              reason: '$key clipped at $scale',
+              b.top,
+              closeTo(boxes.first.top, 0.01),
+              reason: 'date split across lines @ $scale',
             );
-            expect(p.didExceedMaxLines, isFalse, reason: '$key @ $scale');
           }
         }
       });
     }
+  });
+
+  group('narrow: three lines', () {
+    Finder inRow(int i, String key) => find.descendant(
+      of: find.byType(OcpVersionRow).at(i),
+      matching: find.byKey(ValueKey(key)),
+    );
+
+    testWidgets('line order: version and badges, latest + updated, ends', (
+      tester,
+    ) async {
+      setSurface(tester, 384);
+      await tester.pumpWidget(
+        _column(352, [_row(_versions['10.20 EUS']!, wide: false)]),
+      );
+      expect(tester.takeException(), isNull);
+      final version = tester.getRect(inRow(0, 'ocp-row-version'));
+      final phase = tester.getRect(inRow(0, 'ocp-row-phase'));
+      final eus = tester.getRect(inRow(0, 'ocp-row-eus'));
+      final latest = tester.getRect(inRow(0, 'ocp-row-latest'));
+      final updated = tester.getRect(inRow(0, 'ocp-row-updated'));
+      final ends = tester.getRect(inRow(0, 'ocp-row-ends'));
+      for (final (name, r) in [
+        ('version', version),
+        ('phase', phase),
+        ('eus', eus),
+      ]) {
+        expect(r.top, lessThan(latest.top), reason: name);
+        expect(r.bottom, lessThanOrEqualTo(latest.top), reason: name);
+      }
+      expect(latest.top, lessThan(ends.top));
+      expect(latest.bottom, lessThanOrEqualTo(ends.top));
+      // "Updated …" shares line 2 at 1.0.
+      expect(updated.center.dy, closeTo(latest.center.dy, 0.5));
+      expect(updated.left, greaterThan(latest.right));
+      expect(
+        tester.widget<Text>(inRow(0, 'ocp-row-ends')).data,
+        'Support ends 30 May 2028',
+      );
+    });
+
+    for (final scale in [1.0, 2.0]) {
+      testWidgets('badges right-aligned at 352dp @ $scale', (tester) async {
+        setSurface(tester, 384);
+        await tester.pumpWidget(
+          _column(352, [
+            _row(_versions['10.20 EUS']!, wide: false), // MAINTENANCE + EUS
+            _row(_versions['4.14 non-EUS']!, wide: false), // phase only
+          ], textScale: scale),
+        );
+        expect(tester.takeException(), isNull);
+        for (var i = 0; i < 2; i++) {
+          final card = tester.getRect(
+            find.descendant(
+              of: find.byType(OcpVersionRow).at(i),
+              matching: find.byType(Card),
+            ),
+          );
+          final contentRight = card.right - ReleaseRow.contentPadding.right;
+          final phase = tester.getRect(inRow(i, 'ocp-row-phase'));
+          final eusFinder = inRow(i, 'ocp-row-eus');
+          final hasEus = eusFinder.evaluate().isNotEmpty;
+          expect(hasEus, i == 0);
+          final last = hasEus ? tester.getRect(eusFinder) : phase;
+          expect(last.right, closeTo(contentRight, 0.5), reason: 'row $i');
+          if (hasEus) {
+            expect(phase.right, lessThanOrEqualTo(last.left), reason: 'row $i');
+          }
+        }
+      });
+    }
+
+    testWidgets('widest line 1 keeps both badges on one run at 352 @ 2.0', (
+      tester,
+    ) async {
+      setSurface(tester, 384);
+      await tester.pumpWidget(
+        _column(352, [
+          _row(_versions['10.20 EUS']!, wide: false),
+        ], textScale: 2.0),
+      );
+      expect(tester.takeException(), isNull);
+      final version = tester.getRect(inRow(0, 'ocp-row-version'));
+      final phase = tester.getRect(inRow(0, 'ocp-row-phase'));
+      final eus = tester.getRect(inRow(0, 'ocp-row-eus'));
+      expect(
+        tester.widget<CveBadge>(inRow(0, 'ocp-row-phase')).label,
+        'MAINTENANCE',
+      );
+      final card = tester.getRect(find.byType(Card));
+      final content = card.width - ReleaseRow.contentPadding.horizontal;
+      final used = version.width + 8 + phase.width + 6 + eus.width;
+      debugPrint(
+        'narrow line 1 @ 352 / 2.0: content $content, version '
+        '${version.width}, phase ${phase.width}, eus ${eus.width}, '
+        'gap left ${content - used}',
+      );
+      expect(phase.top, closeTo(eus.top, 0.5));
+      expect(phase.center.dy, closeTo(version.center.dy, 0.5));
+      expect(eus.center.dy, closeTo(version.center.dy, 0.5));
+    });
+
+    testWidgets('no lifecycle: no line 3, line 2 is last', (tester) async {
+      setSurface(tester, 384);
+      await tester.pumpWidget(
+        _column(352, [_row(_versions['unknown lifecycle']!, wide: false)]),
+      );
+      expect(tester.takeException(), isNull);
+      expect(inRow(0, 'ocp-row-ends'), findsNothing);
+      final column = tester.widget<Column>(
+        find
+            .ancestor(
+              of: inRow(0, 'ocp-row-latest'),
+              matching: find.descendant(
+                of: find.byType(OcpVersionRow),
+                matching: find.byType(Column),
+              ),
+            )
+            .first,
+      );
+      final last = column.children.last;
+      expect(last, isA<Wrap>());
+      expect(
+        (last as Wrap).children.first.key,
+        const ValueKey('ocp-row-latest'),
+      );
+    });
   });
 
   group('type scale', () {
