@@ -1,9 +1,11 @@
-// The CVE filter sheet and panel: the Filters button's count, the RHCOS
-// switch default, the component-search debounce, and "apply on close,
+// The CVE filter sheet and panel: the sheet's sections (SORT and SEVERITY
+// above the panel's), the Filters button's count, the RHCOS switch
+// default, the component-search debounce, Clear, and "apply on close,
 // reload once".
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shiftfeed/models/cve_fix_status.dart';
+import 'package:shiftfeed/models/cve_severity.dart';
 import 'package:shiftfeed/repositories/cve_repository.dart';
 import 'package:shiftfeed/screens/cve_screen.dart';
 import 'package:shiftfeed/theme/app_theme.dart';
@@ -15,10 +17,15 @@ import 'cve_test_support.dart';
 
 final _button = find.byKey(const ValueKey('cve-filters-button'));
 
-Future<FakeCveRepository> _openSheet(WidgetTester tester) async {
+Future<FakeCveRepository> _openSheet(
+  WidgetTester tester, {
+  double textScale = 1.0,
+}) async {
   final repo = FakeCveRepository();
   setSurface(tester, 384);
-  await tester.pumpWidget(host(CveScreen(repository: repo)));
+  await tester.pumpWidget(
+    host(CveScreen(repository: repo), textScale: textScale),
+  );
   await tester.pumpAndSettle();
   await tester.tap(_button);
   await tester.pumpAndSettle();
@@ -143,9 +150,8 @@ void main() {
   testWidgets('mobile FILTERS count: one fix status, then plus a family', (
     tester,
   ) async {
-    // The mobile count is the sheet's set only (moreCount): severity is
-    // inline on mobile, so it never adds to this pill, unlike desktop's
-    // FILTERS toggle.
+    // The mobile count is the panel's set (moreCount) plus the severities,
+    // the same as desktop's FILTERS toggle. Sort is never counted.
     await _openSheet(tester);
     await tester.tap(find.widgetWithText(FilterPill, 'NOT FIXED'));
     await tester.pump();
@@ -160,7 +166,168 @@ void main() {
     await tester.pump();
     await _closeWithDone(tester);
     expect(find.text('FILTERS · 2'), findsOneWidget);
+
+    // A severity adds one; a sort change adds nothing.
+    await tester.tap(_button);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilterPill, 'LOW'));
+    await tester.tap(find.byKey(const ValueKey('cve-sort-number')));
+    await tester.pump();
+    await _closeWithDone(tester);
+    expect(find.text('FILTERS · 3'), findsOneWidget);
   });
+
+  testWidgets('sheet sections: SORT, SEVERITY, then the panel\'s', (
+    tester,
+  ) async {
+    await _openSheet(tester);
+    final sheet = find.byType(BottomSheet);
+    double top(Finder f) => tester.getRect(f).top;
+    Finder inSheet(Finder f) => find.descendant(of: sheet, matching: f);
+    final order = [
+      for (final h in [
+        'SORT',
+        'SEVERITY',
+        'FIX STATUS',
+        'PRODUCT FAMILY',
+        'COMPONENT',
+      ])
+        top(inSheet(find.text(h))),
+      top(inSheet(find.byType(SwitchListTile))),
+    ];
+    for (var i = 1; i < order.length; i++) {
+      expect(order[i], greaterThan(order[i - 1]), reason: 'section $i');
+    }
+    // SORT and SEVERITY wear the panel's own heading style.
+    final fix = tester.widget<Text>(inSheet(find.text('FIX STATUS')));
+    for (final h in ['SORT', 'SEVERITY']) {
+      expect(tester.widget<Text>(inSheet(find.text(h))).style, fix.style);
+    }
+    // Every sort and severity pill is in the sheet, none on the screen.
+    for (final k in ['published', 'fixDate', 'number']) {
+      expect(inSheet(find.byKey(ValueKey('cve-sort-$k'))), findsOneWidget);
+    }
+    for (final s in CveSeverity.values) {
+      expect(
+        find.widgetWithText(FilterPill, s.label),
+        findsOneWidget,
+        reason: s.label,
+      );
+      expect(inSheet(find.widgetWithText(FilterPill, s.label)), findsOneWidget);
+    }
+  });
+
+  testWidgets('a sort change alone reloads once, with the new sort', (
+    tester,
+  ) async {
+    final repo = await _openSheet(tester);
+    await tester.tap(find.byKey(const ValueKey('cve-sort-fixDate')));
+    await tester.pump();
+    expect(repo.calls, hasLength(1), reason: 'nothing reloads while open');
+    await _closeWithDone(tester);
+    expect(repo.calls, hasLength(2));
+    expect(repo.calls.last.sort, CveSort.fixDate);
+    expect(repo.calls.last.offset, 0);
+    // Sort is not a filter: the button still reads FILTERS.
+    expect(find.text('FILTERS'), findsOneWidget);
+  });
+
+  testWidgets('two severities, closed by the barrier: one reload, both '
+      'buckets\' words', (tester) async {
+    final repo = await _openSheet(tester);
+    await tester.tap(find.widgetWithText(FilterPill, 'HIGH'));
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilterPill, 'CRITICAL'));
+    await tester.pump();
+    await tester.tapAt(const Offset(192, 20)); // above the sheet
+    await tester.pumpAndSettle();
+    expect(repo.calls, hasLength(2), reason: 'one reload');
+    final sent = repo.calls.last.filters.severities;
+    expect(sent, {CveSeverity.high, CveSeverity.critical});
+    // HIGH must send Red Hat's `important` AND NVD's `high`: dropping
+    // `important` empties the bucket (see CLAUDE.md, Tag conventions).
+    final words = {for (final s in sent) ...CveSeverity.wordsFor(s)};
+    expect(words, containsAll(['important', 'high', 'critical']));
+    expect(find.text('FILTERS · 2'), findsOneWidget);
+  });
+
+  testWidgets('Clear resets severities and filters, keeps the sort', (
+    tester,
+  ) async {
+    await _openSheet(tester);
+    final sheet = find.byType(BottomSheet);
+    TextButton clear() =>
+        tester.widget<TextButton>(find.widgetWithText(TextButton, 'Clear'));
+    bool selected(Finder f) => tester.widget<FilterPill>(f).selected;
+    final high = find.descendant(
+      of: sheet,
+      matching: find.widgetWithText(FilterPill, 'HIGH'),
+    );
+    final notFixed = find.widgetWithText(FilterPill, 'NOT FIXED');
+    final byId = find.byKey(const ValueKey('cve-sort-number'));
+
+    expect(clear().onPressed, isNull, reason: 'nothing set yet');
+    // A sort change alone is not a filter: Clear stays disabled.
+    await tester.tap(byId);
+    await tester.pump();
+    expect(clear().onPressed, isNull);
+
+    await tester.tap(high);
+    await tester.tap(notFixed);
+    await tester.pump();
+    expect(clear().onPressed, isNotNull);
+
+    await tester.tap(find.text('Clear'));
+    await tester.pump();
+    expect(selected(high), isFalse);
+    expect(selected(notFixed), isFalse);
+    expect(selected(byId), isTrue, reason: 'Clear keeps the sort');
+    expect(clear().onPressed, isNull);
+  });
+
+  for (final scale in [1.0, 1.3, 2.0]) {
+    testWidgets('sheet: no overflow at 384dp, text scale $scale', (
+      tester,
+    ) async {
+      await loadAppFonts();
+      await _openSheet(tester, textScale: scale);
+      expect(tester.takeException(), isNull);
+      final sheet = find.byType(BottomSheet);
+      // The title row: Clear and Done fully on screen.
+      for (final label in ['Clear', 'Done']) {
+        final r = tester.getRect(find.widgetWithText(TextButton, label));
+        expect(r.right, lessThanOrEqualTo(384), reason: label);
+      }
+      // Pull the sheet to its max, then scroll its list to the bottom.
+      // Both go through the list: the sheet grows by its scroll controller
+      // first, and only then does the list scroll.
+      final list = find.descendant(of: sheet, matching: find.byType(ListView));
+      await tester.drag(list, const Offset(0, -600));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.drag(list, const Offset(0, -3000));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      // Every pill sits inside the list's 16dp side padding.
+      for (final e
+          in find
+              .descendant(of: sheet, matching: find.byType(FilterPill))
+              .evaluate()) {
+        final r = tester.getRect(find.byWidget(e.widget));
+        expect(r.left, greaterThanOrEqualTo(16));
+        expect(r.right, lessThanOrEqualTo(384 - 16));
+      }
+      expect(find.byType(SwitchListTile).hitTestable(), findsOneWidget);
+      final content = tester.getSize(
+        find.byKey(const ValueKey('cve-sheet-content')),
+      );
+      // ignore: avoid_print
+      print(
+        'sheet content at 384dp, text scale $scale: '
+        '${content.height.toStringAsFixed(1)}dp high',
+      );
+    });
+  }
 
   testWidgets('a barrier dismiss applies the draft too', (tester) async {
     final repo = await _openSheet(tester);

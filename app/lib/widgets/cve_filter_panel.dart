@@ -5,13 +5,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
 import '../models/cve_fix_status.dart';
-import '../repositories/cve_repository.dart' show CveFacet;
+import '../models/cve_severity.dart';
+import '../repositories/cve_repository.dart' show CveFacet, CveSort;
 import '../theme/app_theme.dart';
 import 'cve_record_row.dart' show CveDot;
 import 'filter_pill.dart';
 
-/// The CVE filters that live in the sheet on mobile and inline on desktop:
-/// everything except severity, which keeps its own row of pills.
+/// The CVE filters that [CveFilterPanel] edits: fix status, product family,
+/// component and RHCOS. Sort and severity are screen state, not part of
+/// this selection (the mobile sheet carries them beside it, in
+/// [CveFilterSheetResult]).
 @immutable
 class CveFilterSelection {
   final Set<CveFixStatus> fixStatuses;
@@ -38,10 +41,12 @@ class CveFilterSelection {
 
   bool get isEmpty => activeCount == 0;
 
-  /// The filters the mobile sheet holds (fix status, family, component,
-  /// RHCOS): [activeCount], one definition, so the counts can't drift and
-  /// nothing is counted twice. Desktop's FILTERS toggle shows this plus the
-  /// selected severities, which are screen state, not part of the selection.
+  /// The panel's filters (fix status, family, component, RHCOS):
+  /// [activeCount], one definition, so the counts can't drift and nothing
+  /// is counted twice. Both FILTERS controls (the mobile pill that opens
+  /// the sheet and desktop's toggle) show this plus the selected
+  /// severities, which are screen state, not part of the selection. Sort
+  /// always has a value and is never counted.
   int get moreCount => activeCount;
 
   CveFilterSelection copyWith({
@@ -72,6 +77,88 @@ class CveFilterSelection {
     hideNodeOsOnly,
   );
 }
+
+/// What the mobile sheet hands back on close: the drafted sort, severities
+/// and selection. Equal when nothing changed, whatever the set order, so
+/// the screen can skip the reload.
+@immutable
+class CveFilterSheetResult {
+  final CveSort sort;
+  final Set<CveSeverity> severities;
+  final CveFilterSelection selection;
+
+  const CveFilterSheetResult({
+    required this.sort,
+    required this.severities,
+    required this.selection,
+  });
+
+  @override
+  bool operator ==(Object other) =>
+      other is CveFilterSheetResult &&
+      other.sort == sort &&
+      setEquals(other.severities, severities) &&
+      other.selection == selection;
+
+  @override
+  int get hashCode =>
+      Object.hash(sort, Object.hashAllUnordered(severities), selection);
+}
+
+/// The sort pills, shared by desktop's SORT row and the mobile sheet's SORT
+/// section: the same [FilterPill] as the severity pills, so the two read as
+/// one block. Single-select; the SORT label says so.
+List<Widget> cveSortPills({
+  required CveSort selected,
+  required ValueChanged<CveSort> onSelect,
+}) {
+  Widget pill(String label, CveSort value) => FilterPill(
+    key: ValueKey('cve-sort-${value.name}'),
+    label: label,
+    selected: selected == value,
+    onTap: () => onSelect(value),
+  );
+  return [
+    // Short labels so all three fit one line at 384dp and text scale 1.0;
+    // a Wrap takes over above that.
+    pill('PUBLISHED', CveSort.published),
+    pill('FIXED', CveSort.fixDate),
+    pill('CVE ID', CveSort.number),
+  ];
+}
+
+/// One severity pill, shared by desktop's SEVERITY row and the mobile
+/// sheet's SEVERITY section. Multi-select.
+Widget cveSeverityPill(
+  CveSeverity severity, {
+  required bool selected,
+  required VoidCallback onTap,
+}) {
+  return FilterPill(
+    label: severity.label,
+    selected: selected,
+    // The bucket's own colour carries the meaning; onAccent inside
+    // FilterPill keeps the label readable on it (notably the amber).
+    selectedColor: severity.color,
+    onTap: onTap,
+  );
+}
+
+/// The mobile sheet's 9px section heading, with its 8dp gap to the
+/// section below. Used by [CveFilterPanel] (no sectionBuilder) and by the
+/// sheet's own SORT and SEVERITY sections, so every heading is one style.
+Widget cveSectionHeading(BuildContext context, String text) => Padding(
+  padding: const EdgeInsets.only(bottom: 8),
+  child: Text(
+    text,
+    style: AppTextStyles.sectionLabel.copyWith(
+      color: textSecondaryOf(context),
+      fontSize: 9,
+      fontWeight: FontWeight.w700,
+      letterSpacing: 1.5,
+    ),
+  ),
+);
 
 /// Returns a copy of [set] with [value] toggled.
 Set<T> _toggled<T>(Set<T> set, T value) {
@@ -277,17 +364,7 @@ class _CveFilterPanelState extends State<CveFilterPanel> {
   @override
   Widget build(BuildContext context) {
     final sel = widget.selection;
-    final headingStyle = AppTextStyles.sectionLabel.copyWith(
-      color: textSecondaryOf(context),
-      fontSize: 9,
-      fontWeight: FontWeight.w700,
-      letterSpacing: 1.5,
-    );
-
-    Widget heading(String text) => Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Text(text, style: headingStyle),
-    );
+    Widget heading(String text) => cveSectionHeading(context, text);
 
     final fixStatus = CveFixStatusPills(
       selection: sel,
@@ -565,7 +642,8 @@ class _CveFilterPanelState extends State<CveFilterPanel> {
   }
 }
 
-/// The mobile filter sheet: a [CveFilterPanel] over a local draft.
+/// The mobile filter sheet: SORT, SEVERITY and a [CveFilterPanel], all
+/// over one local draft.
 ///
 /// Changes apply on close, whichever way it closes (Done, a drag down, or a
 /// tap on the barrier), so the list reloads once per visit and never while
@@ -573,15 +651,22 @@ class _CveFilterPanelState extends State<CveFilterPanel> {
 class CveFilterSheet {
   CveFilterSheet._();
 
-  static Future<CveFilterSelection> show(
+  static Future<CveFilterSheetResult> show(
     BuildContext context, {
+    required CveSort sort,
+    required Set<CveSeverity> severities,
     required CveFilterSelection initial,
     required Future<List<CveFacet>> Function() loadFamilyFacets,
     required Future<List<CveFacet>> Function(String) searchComponents,
   }) async {
+    final start = CveFilterSheetResult(
+      sort: sort,
+      severities: severities,
+      selection: initial,
+    );
     // Held outside the route so a barrier or drag dismissal, which returns
     // null, still hands back the draft.
-    var draft = initial;
+    var draft = start;
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -600,10 +685,10 @@ class CveFilterSheet {
           bottom: MediaQuery.viewInsetsOf(sheetContext).bottom,
         ),
         child: _SheetBody(
-          initial: initial,
+          initial: start,
           loadFamilyFacets: loadFamilyFacets,
           searchComponents: searchComponents,
-          onChanged: (s) => draft = s,
+          onChanged: (r) => draft = r,
         ),
       ),
     );
@@ -612,10 +697,10 @@ class CveFilterSheet {
 }
 
 class _SheetBody extends StatefulWidget {
-  final CveFilterSelection initial;
+  final CveFilterSheetResult initial;
   final Future<List<CveFacet>> Function() loadFamilyFacets;
   final Future<List<CveFacet>> Function(String) searchComponents;
-  final ValueChanged<CveFilterSelection> onChanged;
+  final ValueChanged<CveFilterSheetResult> onChanged;
 
   const _SheetBody({
     required this.initial,
@@ -629,7 +714,9 @@ class _SheetBody extends StatefulWidget {
 }
 
 class _SheetBodyState extends State<_SheetBody> {
-  late CveFilterSelection _draft = widget.initial;
+  late CveSort _sort = widget.initial.sort;
+  late Set<CveSeverity> _severities = widget.initial.severities;
+  late CveFilterSelection _selection = widget.initial.selection;
   List<CveFacet>? _facets;
   bool _facetsFailed = false;
 
@@ -652,10 +739,28 @@ class _SheetBodyState extends State<_SheetBody> {
         });
   }
 
-  void _set(CveFilterSelection s) {
-    setState(() => _draft = s);
-    widget.onChanged(s);
+  void _set({
+    CveSort? sort,
+    Set<CveSeverity>? severities,
+    CveFilterSelection? selection,
+  }) {
+    setState(() {
+      _sort = sort ?? _sort;
+      _severities = severities ?? _severities;
+      _selection = selection ?? _selection;
+    });
+    widget.onChanged(
+      CveFilterSheetResult(
+        sort: _sort,
+        severities: _severities,
+        selection: _selection,
+      ),
+    );
   }
+
+  /// Clear resets the filters (severities and the panel's selection), not
+  /// the sort: sort always has a value and isn't a filter.
+  bool get _hasFilters => _severities.isNotEmpty || !_selection.isEmpty;
 
   @override
   Widget build(BuildContext context) {
@@ -670,17 +775,23 @@ class _SheetBodyState extends State<_SheetBody> {
             padding: const EdgeInsets.fromLTRB(16, 8, 8, 0),
             child: Row(
               children: [
-                Text(
-                  'FILTERS',
-                  style: AppTextStyles.screenTitle.copyWith(
-                    color: textPrimaryOf(context),
+                // Expanded, so at large text scales the title wraps
+                // rather than pushing Clear and Done off the edge.
+                Expanded(
+                  child: Text(
+                    'FILTERS',
+                    style: AppTextStyles.screenTitle.copyWith(
+                      color: textPrimaryOf(context),
+                    ),
                   ),
                 ),
-                const Spacer(),
                 TextButton(
-                  onPressed: _draft.isEmpty
-                      ? null
-                      : () => _set(const CveFilterSelection()),
+                  onPressed: _hasFilters
+                      ? () => _set(
+                          severities: const {},
+                          selection: const CveFilterSelection(),
+                        )
+                      : null,
                   child: const Text('Clear'),
                 ),
                 TextButton(
@@ -697,12 +808,49 @@ class _SheetBodyState extends State<_SheetBody> {
               controller: controller,
               padding: const EdgeInsets.all(16),
               children: [
-                CveFilterPanel(
-                  selection: _draft,
-                  onChanged: _set,
-                  familyFacets: _facets,
-                  familyFacetsFailed: _facetsFailed,
-                  searchComponents: widget.searchComponents,
+                Column(
+                  key: const ValueKey('cve-sheet-content'),
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // SORT and SEVERITY first, with the panel's heading
+                    // and its 16dp between sections.
+                    cveSectionHeading(context, 'SORT'),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: cveSortPills(
+                        selected: _sort,
+                        onSelect: (s) => _set(sort: s),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    cveSectionHeading(context, 'SEVERITY'),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final s in CveSeverity.values)
+                          cveSeverityPill(
+                            s,
+                            selected: _severities.contains(s),
+                            onTap: () {
+                              // Multi-select: an empty set means "all", so
+                              // toggle, don't replace.
+                              _set(severities: _toggled(_severities, s));
+                            },
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    CveFilterPanel(
+                      selection: _selection,
+                      onChanged: (s) => _set(selection: s),
+                      familyFacets: _facets,
+                      familyFacetsFailed: _facetsFailed,
+                      searchComponents: widget.searchComponents,
+                    ),
+                  ],
                 ),
               ],
             ),

@@ -38,6 +38,23 @@ class _FacetRepo extends FakeCveRepository {
   }
 }
 
+/// Mobile: sort and severity live in the filter sheet. Opens it, runs
+/// [choose], and closes it with Done. Timed pumps, not pumpAndSettle, so
+/// it also works while a load is pending (its spinner never settles).
+Future<void> _viaSheet(
+  WidgetTester tester,
+  Future<void> Function() choose,
+) async {
+  await tester.tap(find.byKey(const ValueKey('cve-filters-button')));
+  await tester.pump();
+  await tester.pump(const Duration(seconds: 1));
+  await choose();
+  await tester.pump();
+  await tester.tap(find.text('Done'));
+  await tester.pump();
+  await tester.pump(const Duration(seconds: 1));
+}
+
 Future<void> _pump(WidgetTester tester, Widget screen) async {
   setSurface(tester, 384);
   await tester.pumpWidget(host(screen));
@@ -65,14 +82,17 @@ void main() {
   testWidgets('each sort button reloads page one with that sort', (
     tester,
   ) async {
+    // Mobile: each sort is chosen in the filter sheet, one visit each.
     final repo = FakeCveRepository();
     await _pump(tester, CveScreen(repository: repo));
-    await tester.tap(find.widgetWithText(FilterPill, 'FIXED'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilterPill, 'CVE ID'));
-    await tester.pumpAndSettle();
-    // Re-tapping the active sort does nothing.
-    await tester.tap(find.widgetWithText(FilterPill, 'CVE ID'));
+    Future<void> sortBy(String name) => _viaSheet(
+      tester,
+      () => tester.tap(find.byKey(ValueKey('cve-sort-$name'))),
+    );
+    await sortBy('fixDate');
+    await sortBy('number');
+    // Re-choosing the active sort changes nothing, so nothing reloads.
+    await sortBy('number');
     await tester.pumpAndSettle();
     expect(repo.calls.map((c) => c.sort), [
       CveSort.published,
@@ -85,13 +105,12 @@ void main() {
   testWidgets('severity pills are multi-select and reload each time', (
     tester,
   ) async {
+    // Mobile: the severity pills are in the filter sheet; one visit each.
     final repo = FakeCveRepository();
     await _pump(tester, CveScreen(repository: repo));
-    await tester.tap(_pill('HIGH'));
-    await tester.pumpAndSettle();
-    await tester.tap(_pill('CRITICAL'));
-    await tester.pumpAndSettle();
-    await tester.tap(_pill('HIGH'));
+    for (final label in ['HIGH', 'CRITICAL', 'HIGH']) {
+      await _viaSheet(tester, () => tester.tap(_pill(label)));
+    }
     await tester.pumpAndSettle();
     expect(repo.calls.map((c) => c.filters.severities), [
       <CveSeverity>{},
@@ -146,10 +165,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(repo.calls.map((c) => c.offset), [0, 50]);
 
-    // Scroll back to the controls and change a filter.
+    // Scroll back to the FILTERS button and change a filter in the sheet.
     await tester.drag(find.byType(CustomScrollView), const Offset(0, 40000));
     await tester.pumpAndSettle();
-    await tester.tap(_pill('LOW'));
+    await _viaSheet(tester, () => tester.tap(_pill('LOW')));
     await tester.pumpAndSettle();
     expect(repo.calls.last.offset, 0);
     expect(repo.calls.last.filters.severities, {CveSeverity.low});
@@ -229,11 +248,10 @@ void main() {
     repo.pending[0].complete([record('CVE-2026-1')]);
     await tester.pumpAndSettle();
 
-    // Two quick filter taps; the first request answers LAST.
-    await tester.tap(_pill('HIGH'));
-    await tester.pump();
-    await tester.tap(_pill('LOW'));
-    await tester.pump();
+    // Two quick filter changes (two sheet visits); the first request
+    // answers LAST.
+    await _viaSheet(tester, () => tester.tap(_pill('HIGH')));
+    await _viaSheet(tester, () => tester.tap(_pill('LOW')));
     repo.pending[2].complete([record('CVE-2026-300')]);
     await tester.pump();
     repo.pending[1].complete([record('CVE-2026-200')]);
@@ -277,9 +295,8 @@ void main() {
       FakeCveRepository repo,
       Duration away,
     ) async {
-      Widget screen(bool active) => host(
-        CveScreen(repository: repo, isActive: active, now: () => clock),
-      );
+      Widget screen(bool active) =>
+          host(CveScreen(repository: repo, isActive: active, now: () => clock));
       await tester.pumpWidget(screen(false));
       await tester.pumpAndSettle();
       clock = clock.add(away);
@@ -302,17 +319,28 @@ void main() {
             find.byKey(const ValueKey('cve-more-filters-toggle')),
           );
           await tester.pumpAndSettle();
+          await tester.tap(_pill('CVE ID'));
+          await tester.pumpAndSettle();
+          await tester.tap(_pill('HIGH'));
+          await tester.pumpAndSettle();
+        } else {
+          // Mobile: both in one visit to the filter sheet.
+          await _viaSheet(tester, () async {
+            await tester.tap(_pill('CVE ID'));
+            await tester.pump();
+            await tester.tap(_pill('HIGH'));
+          });
+          await tester.pumpAndSettle();
         }
-        await tester.tap(_pill('CVE ID'));
-        await tester.pumpAndSettle();
-        await tester.tap(_pill('HIGH'));
-        await tester.pumpAndSettle();
         // Scrolled, so the reload's jump to the top has something to do.
         double offset() => tester
             .widget<CustomScrollView>(find.byType(CustomScrollView))
             .controller!
             .offset;
-        await tester.drag(find.byType(CveRecordRow).at(1), const Offset(0, -300));
+        await tester.drag(
+          find.byType(CveRecordRow).at(1),
+          const Offset(0, -300),
+        );
         await tester.pumpAndSettle();
         expect(offset(), greaterThan(0));
         final before = repo.calls.length;
@@ -337,9 +365,8 @@ void main() {
     testWidgets('not while a load is in flight', (tester) async {
       final repo = FakeCveRepository(manual: true);
       setSurface(tester, 384);
-      Widget screen(bool active) => host(
-        CveScreen(repository: repo, isActive: active, now: () => clock),
-      );
+      Widget screen(bool active) =>
+          host(CveScreen(repository: repo, isActive: active, now: () => clock));
       await tester.pumpWidget(screen(true));
       await tester.pump();
       await tester.pumpWidget(screen(false));
@@ -423,7 +450,7 @@ void main() {
       pageFor: (c) => c.filters.severities.isEmpty ? _page(1, 3) : [],
     );
     await _pump(tester, CveScreen(repository: repo));
-    await tester.tap(_pill('LOW'));
+    await _viaSheet(tester, () => tester.tap(_pill('LOW')));
     await tester.pumpAndSettle();
     expect(find.text('No CVEs match these filters'), findsOneWidget);
     await tester.tap(find.text('Clear filters'));
