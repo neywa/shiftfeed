@@ -25,16 +25,28 @@ Widget _strut(String text, TextStyle style) => SizedBox(
   child: _reserve(Text(text, softWrap: false, style: style)),
 );
 
-/// The wide row's version cell, "OpenShift 5.0": one Text in the
-/// release/CVE title style (Plex Sans 14 w600, primary). One line, never
-/// wrapped or ellipsised; read once by a screen reader.
-Widget _productCell(BuildContext context, String minor, {Key? key}) => Text(
-  'OpenShift $minor',
-  key: key,
-  maxLines: 1,
-  softWrap: false,
-  style: ReleaseRow.titleStyle(context),
-);
+/// The wide row's version cell, "OpenShift 5.0": one Text.rich on the
+/// release/CVE title style (Plex Sans 14 w600, primary). "OpenShift "
+/// overrides only the colour, to the dates' textSecondaryOf, so the number
+/// stands out; family, size, weight and height are shared, and the width
+/// is that of the plain title-style text. One line, never wrapped or
+/// ellipsised; read once by a screen reader.
+Widget _productCell(BuildContext context, String minor, {Key? key}) =>
+    Text.rich(
+      TextSpan(
+        style: ReleaseRow.titleStyle(context),
+        children: [
+          TextSpan(
+            text: 'OpenShift ',
+            style: TextStyle(color: textSecondaryOf(context)),
+          ),
+          TextSpan(text: minor),
+        ],
+      ),
+      key: key,
+      maxLines: 1,
+      softWrap: false,
+    );
 
 /// The own width the Versions table needs above text scale 1.0.
 ///
