@@ -105,10 +105,10 @@ String _longBody() => jsonEncode([
   for (var m = 0; m <= 6; m++) _row('5.$m', '5.$m.1'),
 ]);
 
-/// The minor a row's version cell shows: the narrow row's bare Text, or
-/// the wide row's "OpenShift 4.20" span with the product word stripped.
+/// The minor a row's version cell shows: the narrow row's bare version, or
+/// the wide row's "OpenShift 4.20" with the product word stripped.
 String? _minorOf(Text t) =>
-    t.data ?? t.textSpan?.toPlainText().replaceFirst('OpenShift ', '');
+    (t.data ?? t.textSpan?.toPlainText())?.replaceFirst('OpenShift ', '');
 
 Finder _rowFor(String minor) => find.ancestor(
   of: find.byWidgetPredicate(
