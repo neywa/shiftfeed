@@ -15,7 +15,6 @@ import 'package:shiftfeed/widgets/cve_record_row.dart'
     show kCveDesktopBreakpoint;
 import 'package:shiftfeed/theme/app_theme.dart';
 import 'package:shiftfeed/widgets/filter_pill.dart';
-import 'package:shiftfeed/widgets/toggle_button.dart';
 
 import 'cve_test_support.dart';
 
@@ -25,26 +24,31 @@ Widget _host(Widget child) => MaterialApp(
 );
 
 void main() {
-  testWidgets("the feed's Latest/Top toggle keeps Material's full size", (
+  testWidgets('a FilterPill is exactly heightOf, under the 48dp target', (
     tester,
   ) async {
-    // ToggleButton is now only the feed's desktop Latest/Top. It must stay
-    // a full-size button; the CVE sort row moved to FilterPill.
+    // Every control row (the CVE sort and filters, the tables' FILTERS
+    // toggles, the desktop feed's LATEST / TOP) is this pill, sized by
+    // FilterPill.heightOf, not Material's 48dp button minimum.
+    late double expected;
     await tester.pumpWidget(
       _host(
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ToggleButton(label: 'Latest', selected: true, onTap: () {}),
-            FilterPill(label: 'ALL', selected: false, onTap: () {}),
-          ],
+        Builder(
+          builder: (context) {
+            expected = FilterPill.heightOf(context);
+            return Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                FilterPill(label: 'ALL', selected: false, onTap: () {}),
+              ],
+            );
+          },
         ),
       ),
     );
-    final toggle = tester.getSize(find.byType(ToggleButton)).height;
     final pill = tester.getSize(find.byType(FilterPill)).height;
-    expect(toggle, greaterThan(pill));
-    expect(toggle, 48.0, reason: "Material's default tap target");
+    expect(pill, expected);
+    expect(pill, lessThan(48.0), reason: "not Material's default tap target");
   });
 
   group('the CVE screen control block', () {
@@ -143,8 +147,8 @@ void main() {
     ) async {
       // FilterPill's text merges over the theme's DefaultTextStyle, so with
       // the bundled IBM Plex loaded this is the real layout, not arithmetic.
-      // (The old ToggleButton text had no fontFamily and couldn't be pumped
-      // in its device font.)
+      // (The sort row's old ToggleButton text, since deleted, had no
+      // fontFamily and couldn't be pumped in its device font.)
       await loadAppFonts();
       await pumpScreen(tester);
       final label = tester.getRect(
