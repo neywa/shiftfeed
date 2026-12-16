@@ -17,6 +17,15 @@
 | 1.3.4     | 20 | S      | Sidecar Sync |
 | 1.3.5     | 21 | T      | Taint Toleration |
 | 1.3.6     | 22 | U      | Uncordon Upgrade |
+| 1.3.7     | 23 | V      | Volume Vault |
+
+## 1.3.7 — Volume Vault
+
+- CVE list: simpler rows, and all sort and filter options in one FILTERS sheet.
+- CVE detail: a clearer layout that shows each component as Fixed or Not fixed.
+- OpenShift Versions: compact rows with phase, EUS and support end dates.
+- The main feed no longer repeats Red Hat CVE pages; they live on the CVEs tab.
+- Headers line up across tabs, so nothing jumps when you switch; contact email on About.
 
 ## 1.3.6 — Uncordon Upgrade
 
