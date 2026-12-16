@@ -74,23 +74,28 @@ final _release = Article(
 );
 
 /// [children] stacked at [width], top-left.
-Widget _column(double width, List<Widget> children, {double textScale = 1}) =>
-    host(
-      Scaffold(
-        // Scrollable, so tall narrow rows at large text scales never
-        // overflow the test surface (only a row's own overflow counts).
-        body: SingleChildScrollView(
-          child: Align(
-            alignment: Alignment.topLeft,
-            child: SizedBox(
-              width: width,
-              child: Column(mainAxisSize: MainAxisSize.min, children: children),
-            ),
-          ),
+Widget _column(
+  double width,
+  List<Widget> children, {
+  double textScale = 1,
+  ThemeData? theme,
+}) => host(
+  theme: theme,
+  Scaffold(
+    // Scrollable, so tall narrow rows at large text scales never
+    // overflow the test surface (only a row's own overflow counts).
+    body: SingleChildScrollView(
+      child: Align(
+        alignment: Alignment.topLeft,
+        child: SizedBox(
+          width: width,
+          child: Column(mainAxisSize: MainAxisSize.min, children: children),
         ),
       ),
-      textScale: textScale,
-    );
+    ),
+  ),
+  textScale: textScale,
+);
 
 const _cols = ['version', 'latest', 'phase', 'eus', 'ends', 'updated'];
 
@@ -515,6 +520,37 @@ void main() {
     });
   });
 
+  for (final (name, theme) in [('dark', appTheme()), ('light', lightTheme())]) {
+    testWidgets('wide ($name): "OpenShift" secondary, the number primary', (
+      tester,
+    ) async {
+      setSurface(tester, 1280);
+      await tester.pumpWidget(
+        _column(760, [_row(_versions['4.14 non-EUS']!)], theme: theme),
+      );
+      final context = tester.element(find.byType(OcpVersionRow));
+      final cell = tester.widget<Text>(
+        find.byKey(const ValueKey('ocp-row-version')),
+      );
+      expect(cell.data, isNull);
+      final root = cell.textSpan! as TextSpan;
+      expect(root.toPlainText(), 'OpenShift 4.14');
+      final spans = root.children!.cast<TextSpan>();
+      expect(spans.map((s) => s.text), ['OpenShift ', '4.14']);
+      final word = root.style!.merge(spans[0].style);
+      final number = root.style!.merge(spans[1].style);
+      for (final st in [word, number]) {
+        expect(st.fontFamily, kFontSans);
+        expect(st.fontSize, 14);
+        expect(st.fontWeight, FontWeight.w600);
+        expect(st.height, ReleaseRow.titleStyle(context).height);
+      }
+      expect(word.color, textSecondaryOf(context));
+      expect(number.color, textPrimaryOf(context));
+      expect(word.color, isNot(number.color));
+    });
+  }
+
   testWidgets('wide: the cell reads "OpenShift 4.14", once', (tester) async {
     setSurface(tester, 1280);
     final handle = tester.ensureSemantics();
@@ -522,16 +558,7 @@ void main() {
     final cell = tester.widget<Text>(
       find.byKey(const ValueKey('ocp-row-version')),
     );
-    expect(cell.data, 'OpenShift 4.14');
-    expect(cell.textSpan, isNull);
-    final style = cell.style!;
-    expect(style.fontFamily, kFontSans);
-    expect(style.fontSize, 14);
-    expect(style.fontWeight, FontWeight.w600);
-    expect(
-      style.color,
-      textPrimaryOf(tester.element(find.byType(OcpVersionRow))),
-    );
+    expect(cell.textSpan!.toPlainText(), 'OpenShift 4.14');
     expect(cell.maxLines, 1);
     expect(cell.softWrap, isFalse);
     final label = tester.getSemantics(find.byType(OcpVersionRow)).label;
