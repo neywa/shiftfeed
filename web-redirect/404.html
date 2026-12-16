@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ShiftFeed has moved</title>
+<link rel="canonical" href="https://shiftfeed.tech/">
+<script>
+// redirect-target:begin
+function redirectTarget(pathname, search, hash) {
+  var path = pathname.replace(/^\/shiftfeed(?=\/|$)/, '');
+  if (path.charAt(0) !== '/') path = '/' + path;
+  return 'https://shiftfeed.tech' + path + search + hash;
+}
+// redirect-target:end
+location.replace(redirectTarget(location.pathname, location.search, location.hash));
+</script>
+<meta http-equiv="refresh" content="0; url=https://shiftfeed.tech/">
+<style>body{font-family:sans-serif;margin:2em}</style>
+</head>
+<body>
+<p>ShiftFeed has moved to <a href="https://shiftfeed.tech/">shiftfeed.tech</a></p>
+</body>
+</html>
