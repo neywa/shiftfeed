@@ -26,6 +26,7 @@ import 'package:shiftfeed/screens/submit_screen.dart';
 import 'package:shiftfeed/theme/app_theme.dart';
 import 'package:shiftfeed/theme/layout_notifier.dart';
 import 'package:shiftfeed/theme/theme_notifier.dart';
+import 'package:shiftfeed/widgets/brand_title.dart';
 import 'package:shiftfeed/widgets/cve_detail_view.dart';
 import 'package:shiftfeed/widgets/cve_record_row.dart';
 import 'package:shiftfeed/widgets/filter_pill.dart';
@@ -163,6 +164,7 @@ void main() {
     WidgetTester tester, {
     double width = 1280,
     double height = 800,
+    double textScale = 1.0,
   }) async {
     setSurface(tester, width, heightDp: height);
     final messenger = tester.binding.defaultBinaryMessenger;
@@ -183,7 +185,7 @@ void main() {
             create: (_) => ThemeNotifier(initial: ThemeMode.dark),
           ),
         ],
-        child: host(const HomeScreen()),
+        child: host(const HomeScreen(), textScale: textScale),
       ),
     );
     await tester.pumpAndSettle();
@@ -706,6 +708,77 @@ void main() {
       expect(detail, findsNothing);
       expect(find.byType(MainAppBar).hitTestable(), findsOneWidget);
     });
+
+    // FilterPill.heightOf once measured the ambient DefaultTextStyle. From
+    // HomeScreen's context (above any Material) that gave 23.0 against a
+    // rendered 28.0, so the feed's bottomHeight was 5dp short. AppBar
+    // lays its toolbar out as a Flexible, so the toolbar shrank to 51dp
+    // with no overflow, and the wordmark, icons and red rule jumped when
+    // switching tabs. Pin the bar's geometry to be one across all tabs.
+    final pillHeights = <double, double>{};
+    for (final scale in [1.0, 1.3, 2.0]) {
+      testWidgets('mobile: MainAppBar geometry is the same on every tab '
+          'at text scale $scale', (tester) async {
+        await pumpHome(tester, width: 384, textScale: scale);
+        final bar = find.byType(MainAppBar).hitTestable();
+        Finder inBar(Finder f) => find.descendant(of: bar, matching: f);
+        final rule = inBar(find.byWidgetPredicate(
+          (w) =>
+              w is Container &&
+              w.color == kRed &&
+              w.constraints?.maxHeight == 1,
+        ));
+
+        // The scale really applies: the feed's pills grow with it.
+        final pill = tester.getSize(inBar(find.byType(FilterPill)).first);
+        pillHeights[scale] = pill.height;
+        for (final s in pillHeights.keys.where((s) => s < scale)) {
+          expect(pill.height, greaterThan(pillHeights[s]!),
+              reason: 'pill at $scale vs $s');
+        }
+
+        const tabs = ['Feed', 'Versions', 'CVEs', 'Saved', 'Settings'];
+        final rects = <String, List<Rect>>{};
+        for (final tab in tabs) {
+          await tester.tap(find.text(tab).hitTestable().last);
+          await tester.pumpAndSettle();
+          expect(bar, findsOneWidget, reason: tab);
+          rects[tab] = [
+            tester.getRect(inBar(find.byType(NavigationToolbar))),
+            tester.getRect(inBar(find.byType(BrandTitle))),
+            tester.getRect(inBar(find.byIcon(Icons.search))),
+            tester.getRect(rule),
+          ];
+          final r = rects[tab]!;
+          // ignore: avoid_print
+          print('scale $scale ${tab.padRight(8)} toolbar ${r[0]}  '
+              'brand ${r[1]}  search ${r[2]}  rule top ${r[3].top}');
+          expect(tester.takeException(), isNull, reason: tab);
+          expect(r[0].height, kToolbarHeight, reason: '$tab toolbar');
+        }
+        // ignore: avoid_print
+        print('scale $scale feed pill ${pill.height}');
+
+        const names = ['toolbar', 'brand', 'search'];
+        final feedRects = rects['Feed']!;
+        for (final tab in tabs.skip(1)) {
+          for (var i = 0; i < names.length; i++) {
+            final a = feedRects[i], b = rects[tab]![i];
+            for (final (edge, x, y) in [
+              ('left', a.left, b.left),
+              ('top', a.top, b.top),
+              ('right', a.right, b.right),
+              ('bottom', a.bottom, b.bottom),
+            ]) {
+              expect(y, closeTo(x, 0.5),
+                  reason: '$tab ${names[i]} $edge vs Feed');
+            }
+          }
+          expect(rects[tab]![3].top, closeTo(feedRects[3].top, 0.5),
+              reason: '$tab red rule vs Feed');
+        }
+      });
+    }
   });
 
   group('right panel', () {

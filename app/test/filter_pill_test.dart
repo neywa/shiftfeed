@@ -151,10 +151,16 @@ void main() {
     testWidgets('reserves enough in an AppBar bottom, as the feed uses it',
         (tester) async {
       // The shape that actually ships: heightOf() is called with
-      // HomeScreen's context, but the pills render inside the AppBar's
-      // `bottom`, which can impose its own DefaultTextStyle. If those two
-      // disagree, the reservation is wrong in production and no
-      // body-rendered test would show it. An overflow throws here.
+      // HomeScreen's context, which sits ABOVE the Scaffold and so above
+      // any Material, while the pills render inside the AppBar's `bottom`.
+      // If those two disagree the reservation is wrong in production and
+      // no body-rendered test would show it.
+      //
+      // An under-reservation does NOT throw: AppBar lays its toolbar out
+      // as a Flexible, so the toolbar silently shrinks instead (it did:
+      // 51dp instead of 56 on the mobile feed). Hence the toolbar height
+      // and the reserved-vs-rendered pill height are asserted directly.
+      late double reserved;
       await tester.pumpWidget(
         MaterialApp(
           theme: appTheme(),
@@ -163,8 +169,9 @@ void main() {
               appBar: AppBar(
                 bottom: PreferredSize(
                   // Mirrors home_screen's `bottomHeight: 16 + …`.
-                  preferredSize:
-                      Size.fromHeight(16 + FilterPill.heightOf(context)),
+                  preferredSize: Size.fromHeight(
+                    16 + (reserved = FilterPill.heightOf(context)),
+                  ),
                   child: SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
                     padding: const EdgeInsets.symmetric(
@@ -190,6 +197,16 @@ void main() {
         ),
       );
       expect(tester.takeException(), isNull);
+      final toolbar = tester.getSize(find.descendant(
+        of: find.byType(AppBar),
+        matching: find.byType(NavigationToolbar),
+      ));
+      final pill = tester.getSize(find.byType(FilterPill).first).height;
+      // ignore: avoid_print
+      print('AppBar bottom: reserved $reserved, pill $pill, '
+          'toolbar ${toolbar.height}');
+      expect(reserved, pill, reason: 'heightOf above the Scaffold');
+      expect(toolbar.height, kToolbarHeight);
     });
 
     testWidgets('still reserves enough at a large text scale', (tester) async {
