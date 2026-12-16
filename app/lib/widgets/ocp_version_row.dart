@@ -57,7 +57,8 @@ const List<OcpSupportPhase> _shownPhases = [
 ///
 /// **[wide] (see `useWideTable`):** one line through [_OcpTableLine],
 /// shared with [OcpVersionsTableHeader]: version | latest stable | phase |
-/// EUS | support ends | updated.
+/// EUS | support ends | updated. The cell is the bare version: the header
+/// word OPENSHIFT names the product once for the whole table.
 ///
 /// **Narrow:** line 1 is the version and the badges (a Wrap, so badges
 /// move to a second run first) with "Updated …" on the right; line 2 is
@@ -348,7 +349,7 @@ class _OcpTableLine extends StatelessWidget {
           alignment: AlignmentDirectional.centerStart,
           reserve: [
             Text(_widestVersion, softWrap: false, style: _monoStyle(context)),
-            word('VERSION'),
+            word('OPENSHIFT'),
           ],
           child: version,
         ),
@@ -387,7 +388,7 @@ class _OcpTableLine extends StatelessWidget {
   }
 }
 
-/// The Versions table's column header: VERSION | LATEST STABLE | PHASE |
+/// The Versions table's column header: OPENSHIFT | LATEST STABLE | PHASE |
 /// EUS | SUPPORT ENDS | UPDATED in [cveHeaderStyle]. Built through
 /// [_OcpTableLine] and inset by [ReleaseRow.wideContentPadding], so each
 /// word sits over its column. A header for screen readers; the reserve
@@ -416,7 +417,7 @@ class OcpVersionsTableHeader extends StatelessWidget {
         ),
         child: _OcpTableLine(
           keyPrefix: 'ocp-header',
-          version: cell('version', 'VERSION'),
+          version: cell('version', 'OPENSHIFT'),
           latest: Align(
             alignment: AlignmentDirectional.centerStart,
             child: cell('latest', 'LATEST STABLE'),
