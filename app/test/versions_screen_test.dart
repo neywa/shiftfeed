@@ -235,18 +235,24 @@ void main() {
 
         final bandTop = tester.getTopLeft(band).dy;
         final wordY = tester.getTopLeft(word).dy;
-        final firstRow = find.byType(OcpVersionRow).first;
-        final rowY = tester.getTopLeft(firstRow).dy;
+        final rows = tester
+            .state<ScrollableState>(
+              find.descendant(
+                of: find.byType(CustomScrollView),
+                matching: find.byType(Scrollable),
+              ),
+            )
+            .position;
+        expect(rows.pixels, 0);
 
         await tester.drag(find.byType(CustomScrollView), const Offset(0, -300));
         await tester.pumpAndSettle();
         expect(tester.getTopLeft(band).dy, bandTop);
         expect(tester.getTopLeft(word).dy, wordY);
-        // The rows did scroll.
-        expect(
-          tester.getTopLeft(find.byType(OcpVersionRow).first).dy,
-          isNot(rowY),
-        );
+        // The rows did scroll. Checked on the offset, not on the first
+        // built row's y: a drag of a whole number of rows (56dp pitch)
+        // puts a later row exactly where the first one was.
+        expect(rows.pixels, greaterThan(0));
 
         final bandH = tester.getSize(band).height;
         final lineH = tester
