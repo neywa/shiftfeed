@@ -7,6 +7,7 @@ import '../repositories/article_repository.dart';
 import '../theme/app_theme.dart';
 import '../widgets/cve_record_row.dart' show useWideTable;
 import '../widgets/error_state.dart';
+import '../widgets/filter_pill.dart';
 import '../widgets/main_app_bar.dart';
 import '../widgets/ocp_version_row.dart';
 import '../widgets/offline_banner.dart';
@@ -263,11 +264,32 @@ class _VersionsScreenState extends State<VersionsScreen> {
 
   /// Desktop: the column header sits in a fixed area above the rows' scroll
   /// view, so only the rows scroll.
+  ///
+  /// Above the header: [_gap] and an empty slot exactly [FilterPill.heightOf]
+  /// high. Nothing goes in it. It is there so the fixed area has the shape
+  /// of the CVE and releases screens' collapsed one (_gap, the pill-high
+  /// FILTERS row, the header band), and the header divider sits at the same
+  /// y on all three: switching sections must not make it jump. heightOf is
+  /// measured in the slot's own context (a Builder), never a number.
   Widget _buildDesktopList(double hPad) {
     final fixed = ColoredBox(
       key: const ValueKey('versions-fixed-area'),
       color: bgOf(context),
-      child: _buildHeader(hPad),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: EdgeInsets.fromLTRB(hPad, _gap, hPad, 0),
+            child: Builder(
+              builder: (context) => SizedBox(
+                key: const ValueKey('versions-controls-slot'),
+                height: FilterPill.heightOf(context),
+              ),
+            ),
+          ),
+          _buildHeader(hPad),
+        ],
+      ),
     );
     final rows = _refreshable(
       CustomScrollView(

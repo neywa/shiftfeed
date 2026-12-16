@@ -73,6 +73,11 @@ class _ReleasesScreenState extends State<ReleasesScreen> {
   final ScrollController _scrollController = ScrollController();
 
   ReleaseProject _project = kReleaseProjects.first;
+
+  /// Desktop only: whether the PROJECT row behind the FILTERS toggle is
+  /// shown. Collapsed by default; plain State, so it lasts one session and
+  /// is never persisted (as the CVE screen's).
+  bool _filtersExpanded = false;
   List<Article> _articles = [];
   bool _isLoading = true;
   bool _loadFailed = false;
@@ -248,7 +253,7 @@ class _ReleasesScreenState extends State<ReleasesScreen> {
   /// with the rows. No column header.
   Widget _buildMobileList(double hPad) {
     final controls = SliverToBoxAdapter(
-      child: _buildControls(hPad: hPad, divider: true),
+      child: _buildControls(desktop: false, hPad: hPad, divider: true),
     );
     if (_loadFailed && _articles.isEmpty) {
       return CustomScrollView(slivers: [controls, _errorSliver()]);
@@ -257,15 +262,21 @@ class _ReleasesScreenState extends State<ReleasesScreen> {
       CustomScrollView(
         controller: _scrollController,
         physics: const AlwaysScrollableScrollPhysics(),
-        slivers: [controls, ..._bodySlivers(desktop: false, hPad: hPad)],
+        slivers: [
+          controls,
+          ..._bodySlivers(desktop: false, hPad: hPad),
+        ],
       ),
     );
   }
 
-  /// Desktop: the PROJECT row and (when rows show) the column header sit in
-  /// a fixed area above the rows' scroll view, so only the rows scroll. No
-  /// height cap, unlike the CVE screen: the pills
-  /// take two lines at most here (720dp and up).
+  /// Desktop: the FILTERS toggle (and, expanded, the PROJECT row) and
+  /// (when rows show) the column header sit in a fixed area above the rows'
+  /// scroll view, so only the rows scroll. Collapsed, the area is the CVE
+  /// screen's shape (_gap, one pill-high row, the header band), so the
+  /// header divider sits at the same y on both. No height cap, unlike the
+  /// CVE screen: expanded, the pills take two lines at most here (720dp and
+  /// up).
   Widget _buildDesktopList(double hPad) {
     final showHeader = !_isLoading && _articles.isNotEmpty;
     final fixed = ColoredBox(
@@ -274,7 +285,7 @@ class _ReleasesScreenState extends State<ReleasesScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _buildControls(hPad: hPad, divider: !showHeader),
+          _buildControls(desktop: true, hPad: hPad, divider: !showHeader),
           if (showHeader) _buildHeader(hPad),
         ],
       ),
@@ -304,7 +315,10 @@ class _ReleasesScreenState extends State<ReleasesScreen> {
         onNotification: (_) => true,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [fixed, Expanded(child: rows)],
+          children: [
+            fixed,
+            Expanded(child: rows),
+          ],
         ),
       ),
     );
@@ -429,62 +443,91 @@ class _ReleasesScreenState extends State<ReleasesScreen> {
     );
   }
 
-  /// The PROJECT row: the label, then the pills in a Wrap, so they wrap at
-  /// narrow widths and large text scales instead of overflowing. [divider]
-  /// false (desktop with the header showing) ends at the pills: the
-  /// header's own gap and divider follow.
-  Widget _buildControls({required double hPad, required bool divider}) {
+  /// The control block. [divider] false (desktop with the header showing)
+  /// ends at its last row: the header's own gap and divider follow.
+  ///
+  /// Mobile: the PROJECT row inline. Desktop: the FILTERS toggle on the
+  /// left edge, alone while collapsed (no pill is built), then 2 × [_gap]
+  /// and the PROJECT row when expanded, the CVE screen's spacing.
+  Widget _buildControls({
+    required bool desktop,
+    required double hPad,
+    required bool divider,
+  }) {
     return Padding(
       key: const ValueKey('releases-controls'),
       padding: EdgeInsets.fromLTRB(hPad, _gap, hPad, divider ? _gap : 0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Pill-high and centred, so the label sits on the first line
-              // of pills. heightOf is measured in the slot's own context,
-              // under the Scaffold's Material, as on the CVE screen.
-              Builder(
-                builder: (context) => SizedBox(
-                  height: FilterPill.heightOf(context),
-                  child: Center(
-                    child: Text(
-                      'PROJECT',
-                      key: const ValueKey('releases-row-label'),
-                      softWrap: false,
-                      style: cveHeaderStyle(context),
-                    ),
-                  ),
-                ),
+          if (desktop) ...[
+            Align(
+              alignment: Alignment.centerLeft,
+              child: filtersToggle(
+                context,
+                key: const ValueKey('releases-filters-toggle'),
+                count: _project.tag == null ? 0 : 1,
+                expanded: _filtersExpanded,
+                onTap: () =>
+                    setState(() => _filtersExpanded = !_filtersExpanded),
               ),
-              const SizedBox(width: _labelGap),
-              Expanded(
-                child: Wrap(
-                  key: const ValueKey('releases-project-pills'),
-                  spacing: 8,
-                  runSpacing: _gap,
-                  children: [
-                    for (final p in kReleaseProjects)
-                      FilterPill(
-                        key: ValueKey('releases-project-${p.tag ?? 'all'}'),
-                        label: p.label,
-                        selected: p == _project,
-                        selectedColor: _kReleaseGreen,
-                        onTap: () => _setProject(p),
-                      ),
-                  ],
-                ),
-              ),
+            ),
+            if (_filtersExpanded) ...[
+              const SizedBox(height: _gap * 2),
+              _projectRow(),
             ],
-          ),
+          ] else
+            _projectRow(),
           if (divider) ...[
             const SizedBox(height: _gap),
             Divider(color: borderOf(context), height: 1),
           ],
         ],
       ),
+    );
+  }
+
+  /// The PROJECT row: the label, then the pills in a Wrap, so they wrap at
+  /// narrow widths and large text scales instead of overflowing.
+  Widget _projectRow() {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Pill-high and centred, so the label sits on the first line of
+        // pills. heightOf is measured in the slot's own context, under the
+        // Scaffold's Material, as on the CVE screen.
+        Builder(
+          builder: (context) => SizedBox(
+            height: FilterPill.heightOf(context),
+            child: Center(
+              child: Text(
+                'PROJECT',
+                key: const ValueKey('releases-row-label'),
+                softWrap: false,
+                style: cveHeaderStyle(context),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: _labelGap),
+        Expanded(
+          child: Wrap(
+            key: const ValueKey('releases-project-pills'),
+            spacing: 8,
+            runSpacing: _gap,
+            children: [
+              for (final p in kReleaseProjects)
+                FilterPill(
+                  key: ValueKey('releases-project-${p.tag ?? 'all'}'),
+                  label: p.label,
+                  selected: p == _project,
+                  selectedColor: _kReleaseGreen,
+                  onTap: () => _setProject(p),
+                ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
@@ -523,7 +566,9 @@ class _FixedColumn extends StatelessWidget {
       children: [
         for (final r in reserve) _reserve(r),
         if (c != null)
-          Positioned.fill(child: Align(alignment: alignment, child: c)),
+          Positioned.fill(
+            child: Align(alignment: alignment, child: c),
+          ),
       ],
     );
   }

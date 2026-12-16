@@ -142,3 +142,34 @@ class FilterPill extends StatelessWidget {
     );
   }
 }
+
+/// The desktop tables' single FILTERS toggle: a [FilterPill] whose leading
+/// chevron says whether the filters behind it are shown. Labelled
+/// `FILTERS`, or `FILTERS · N` and selected (kRed fill, [onAccent] icon)
+/// when [count] filters are active. Shared by the CVE and releases screens
+/// so the two can't drift, and so their collapsed fixed areas are the same
+/// pill-high row ([FilterPill.heightOf]): the header divider below sits at
+/// one y on both.
+///
+/// A function, not a widget: [key] lands on the [FilterPill] itself, so
+/// `tester.widget<FilterPill>(find.byKey(key))` reads the toggle.
+FilterPill filtersToggle(
+  BuildContext context, {
+  required Key key,
+  required int count,
+  required bool expanded,
+  required VoidCallback onTap,
+}) {
+  final active = count > 0;
+  return FilterPill(
+    key: key,
+    label: active ? 'FILTERS · $count' : 'FILTERS',
+    selected: active,
+    leading: Icon(
+      expanded ? Icons.expand_less : Icons.expand_more,
+      size: 14,
+      color: active ? onAccent(kRed) : textSecondaryOf(context),
+    ),
+    onTap: onTap,
+  );
+}

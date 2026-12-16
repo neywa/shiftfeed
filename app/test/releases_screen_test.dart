@@ -10,9 +10,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shiftfeed/models/article.dart';
+import 'package:shiftfeed/models/release_project.dart';
 import 'package:shiftfeed/repositories/article_repository.dart';
 import 'package:shiftfeed/screens/releases_screen.dart';
 import 'package:shiftfeed/widgets/cve_record_row.dart' show kWideTableMinWidth;
+import 'package:shiftfeed/widgets/filter_pill.dart';
 
 import 'cve_test_support.dart';
 
@@ -72,6 +74,18 @@ Widget screen(
 Finder pill(String? tag) =>
     find.byKey(ValueKey('releases-project-${tag ?? 'all'}'));
 
+final Finder toggle = find.byKey(const ValueKey('releases-filters-toggle'));
+
+/// Desktop hides the PROJECT row behind the FILTERS toggle: open it, if
+/// there is one (the narrow layout keeps the row inline). [settle] false
+/// for a test holding a response open, where pumpAndSettle would wait on
+/// the spinner.
+Future<void> expandFilters(WidgetTester tester, {bool settle = true}) async {
+  if (toggle.evaluate().isEmpty) return;
+  await tester.tap(toggle);
+  settle ? await tester.pumpAndSettle() : await tester.pump();
+}
+
 Finder inRow(int i, String key) => find.descendant(
   of: find.byType(ReleaseRow).at(i),
   matching: find.byKey(ValueKey(key)),
@@ -91,6 +105,7 @@ void main() {
       expect(repo.calls.single, (limit: 30, offset: 0, projectTag: null));
       expect(find.byType(ReleaseRow), findsNWidgets(3));
 
+      await expandFilters(tester);
       await tester.tap(pill('istio'));
       await tester.pumpAndSettle();
       expect(repo.calls.last, (limit: 30, offset: 0, projectTag: 'istio'));
@@ -113,6 +128,7 @@ void main() {
       );
       await tester.pumpWidget(screen(repo));
       await tester.pump();
+      await expandFilters(tester, settle: false);
       await tester.tap(pill('istio'));
       await tester.pump();
       expect(repo.calls.map((c) => c.projectTag), [null, 'istio']);
@@ -169,6 +185,7 @@ void main() {
       final repo = FakeReleasesRepository((_) async => [ocp]);
       await tester.pumpWidget(screen(repo));
       await tester.pumpAndSettle();
+      await expandFilters(tester);
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('releases-project-stable-channel')),
@@ -182,10 +199,11 @@ void main() {
       );
       await tester.tap(pill('stable-channel'));
       await tester.pumpAndSettle();
-      expect(
-        repo.calls.last,
-        (limit: 30, offset: 0, projectTag: 'stable-channel'),
-      );
+      expect(repo.calls.last, (
+        limit: 30,
+        offset: 0,
+        projectTag: 'stable-channel',
+      ));
     });
   });
 
@@ -216,6 +234,7 @@ void main() {
       final repo = FakeReleasesRepository((_) async => page('r', 30));
       await tester.pumpWidget(at(repo));
       await tester.pumpAndSettle();
+      await expandFilters(tester);
       await tester.tap(pill('istio'));
       await tester.pumpAndSettle();
       double offset() => tester
@@ -292,7 +311,7 @@ void main() {
     }
   });
 
-  group('empty and error keep the PROJECT row', () {
+  group('empty and error keep the controls', () {
     for (final width in [1280.0, 384.0]) {
       testWidgets('empty (${width.toInt()}dp)', (tester) async {
         setSurface(tester, width);
@@ -300,7 +319,11 @@ void main() {
         await tester.pumpWidget(screen(repo));
         await tester.pumpAndSettle();
         expect(find.text('No releases yet'), findsOneWidget);
-        expect(find.byKey(const ValueKey('releases-row-label')), findsOneWidget);
+        await expandFilters(tester);
+        expect(
+          find.byKey(const ValueKey('releases-row-label')),
+          findsOneWidget,
+        );
         expect(pill(null), findsOneWidget);
         expect(find.byKey(const ValueKey('releases-header')), findsNothing);
 
@@ -320,7 +343,11 @@ void main() {
         await tester.pumpWidget(screen(repo));
         await tester.pumpAndSettle();
         expect(find.text("Couldn't load releases"), findsOneWidget);
-        expect(find.byKey(const ValueKey('releases-row-label')), findsOneWidget);
+        await expandFilters(tester);
+        expect(
+          find.byKey(const ValueKey('releases-row-label')),
+          findsOneWidget,
+        );
         expect(pill('istio'), findsOneWidget);
 
         fail = false;
@@ -330,6 +357,92 @@ void main() {
         expect(find.byType(ReleaseRow), findsNWidgets(2));
       });
     }
+  });
+
+  group('desktop FILTERS toggle', () {
+    testWidgets('collapsed by default; expand, pick, collapse', (tester) async {
+      setSurface(tester, 1280);
+      final repo = FakeReleasesRepository((_) async => page('r', 3));
+      await tester.pumpWidget(screen(repo));
+      await tester.pumpAndSettle();
+      FilterPill t() => tester.widget<FilterPill>(toggle);
+
+      // Collapsed: only the toggle, no pill and no PROJECT label built.
+      expect(toggle, findsOneWidget);
+      expect(t().label, 'FILTERS');
+      expect(t().selected, isFalse);
+      expect(
+        find.byKey(const ValueKey('releases-project-pills')),
+        findsNothing,
+      );
+      expect(find.byKey(const ValueKey('releases-row-label')), findsNothing);
+      for (final p in kReleaseProjects) {
+        expect(pill(p.tag), findsNothing);
+      }
+      expect(
+        tester.getSize(toggle).height,
+        closeTo(FilterPill.heightOf(tester.element(toggle)), 0.01),
+      );
+
+      // Expanded: the PROJECT row, 2 × 8dp below the toggle.
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(pill(null), findsOneWidget);
+      expect(
+        tester
+            .getTopLeft(find.byKey(const ValueKey('releases-project-pills')))
+            .dy,
+        closeTo(tester.getBottomLeft(toggle).dy + 16, 0.5),
+      );
+
+      // Picking a project loads it and counts it.
+      await tester.tap(pill('istio'));
+      await tester.pumpAndSettle();
+      expect(repo.calls.last, (limit: 30, offset: 0, projectTag: 'istio'));
+      expect(t().label, 'FILTERS · 1');
+      expect(t().selected, isTrue);
+
+      // Collapsing keeps the selection.
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(pill('istio'), findsNothing);
+      expect(t().label, 'FILTERS · 1');
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(tester.widget<FilterPill>(pill('istio')).selected, isTrue);
+      expect(tester.widget<FilterPill>(pill(null)).selected, isFalse);
+
+      // Back to ALL: no count.
+      await tester.tap(pill(null));
+      await tester.pumpAndSettle();
+      expect(t().label, 'FILTERS');
+      expect(repo.calls.last.projectTag, isNull);
+    });
+
+    testWidgets('expanded at 760, the project pills wrap to two lines', (
+      tester,
+    ) async {
+      setSurface(tester, 1280);
+      final repo = FakeReleasesRepository((_) async => page('r', 3));
+      await tester.pumpWidget(
+        host(
+          Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 760,
+              child: ReleasesScreen(repository: repo),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await expandFilters(tester);
+      expect(tester.takeException(), isNull);
+      expect(
+        tester.getRect(pill('layered-release')).top,
+        greaterThan(tester.getRect(pill(null)).top),
+      );
+    });
   });
 
   // Varied labels: the column edges must not move between them.
@@ -493,7 +606,10 @@ void main() {
       // The header words sit over their columns.
       Rect h(String k) => tester.getRect(find.byKey(ValueKey(k)));
       expect(h('releases-header-col-project').left, closeTo(projectLeft, 0.5));
-      expect(h('releases-header-col-project').width, closeTo(projectWidth, 0.5));
+      expect(
+        h('releases-header-col-project').width,
+        closeTo(projectWidth, 0.5),
+      );
       expect(h('releases-header-project').left, closeTo(projectLeft, 0.5));
       expect(h('releases-header-title').left, closeTo(titleLeft, 0.5));
       expect(h('releases-header-col-date').right, closeTo(dateRight, 0.5));

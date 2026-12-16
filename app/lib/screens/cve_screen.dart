@@ -855,17 +855,11 @@ class _CveScreenState extends State<CveScreen> {
   /// which are inline on mobile and so not in that count. Sort always has
   /// a value and is not counted.
   Widget _filtersToggle() {
-    final count = _selection.moreCount + _severities.length;
-    final active = count > 0;
-    return FilterPill(
+    return filtersToggle(
+      context,
       key: const ValueKey('cve-more-filters-toggle'),
-      label: active ? 'FILTERS · $count' : 'FILTERS',
-      selected: active,
-      leading: Icon(
-        _filtersExpanded ? Icons.expand_less : Icons.expand_more,
-        size: 14,
-        color: active ? onAccent(kRed) : textSecondaryOf(context),
-      ),
+      count: _selection.moreCount + _severities.length,
+      expanded: _filtersExpanded,
       onTap: () => setState(() => _filtersExpanded = !_filtersExpanded),
     );
   }
