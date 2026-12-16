@@ -28,8 +28,8 @@ class FilterPill extends StatelessWidget {
   /// visual language as the content they filter. Was 20 — a true pill —
   /// which read as a different design system from the cards below it.
   ///
-  /// Also the radius of `ToggleButton`, which is now only the feed's
-  /// full-size desktop Latest / Top. On the CVE screen every control row,
+  /// The desktop feed's LATEST / TOP are this pill too. On the CVE screen
+  /// every control row,
   /// sort included, is this pill; the SORT / FILTER / FIX STATUS labels
   /// and the fill colours are what tell single-select from multi-select.
   static const double _radius = 6;

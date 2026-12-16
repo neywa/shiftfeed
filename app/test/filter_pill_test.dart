@@ -28,7 +28,7 @@ double _contrast(Color a, Color b) {
   return (hi + 0.05) / (lo + 0.05);
 }
 
-/// Every color HomeScreen passes as a FilterPill/ToggleButton
+/// Every color HomeScreen passes as a FilterPill
 /// `selectedColor`. Mirrors the private constants in home_screen.dart.
 const _feedAccents = <String, Color>{
   'kRed (ALL / per-source chips, Latest/Top)': kRed,

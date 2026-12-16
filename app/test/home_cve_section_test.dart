@@ -192,7 +192,9 @@ void main() {
   int exits() =>
       platformCalls.where((c) => c.method == 'SystemNavigator.pop').length;
 
-  final feed = find.text('Engineering Feed').hitTestable();
+  final feed = find
+      .byKey(const ValueKey('feed-header-title'))
+      .hitTestable();
   // On desktop the sections have no AppBars: find them by type, and a
   // sub-page's Back by the shared header band's arrow.
   final list = find.byType(CveScreen).hitTestable();

@@ -25,14 +25,14 @@ import '../utils/favicons.dart';
 import '../utils/open_article.dart';
 import '../widgets/article_card.dart';
 import '../widgets/brand_title.dart';
-import '../widgets/cve_record_row.dart' show CveSeverityLetter;
+import '../widgets/cve_record_row.dart'
+    show CveBadge, CveSeverityLetter, cveHeaderStyle;
 import '../widgets/error_state.dart';
 import '../widgets/filter_pill.dart';
 import '../widgets/main_app_bar.dart';
 import '../widgets/offline_banner.dart';
 import '../widgets/paywall_sheet.dart';
 import '../widgets/sidebar_section_header.dart';
-import '../widgets/toggle_button.dart';
 import 'bookmarks_screen.dart';
 import 'cve_screen.dart';
 import 'desktop_sections.dart';
@@ -56,6 +56,13 @@ const double _kDesktopHeaderPadding = 24;
 
 /// Height of the centre header band's search field.
 const double _kDesktopSearchHeight = 40;
+
+/// The desktop feed's side padding: the table sections' `hPad`, so the
+/// feed's divider and cards share their left and right edges.
+const double _kFeedHPad = 12;
+
+/// The desktop feed's vertical rhythm: the table sections' `_gap`.
+const double _kFeedGap = 8;
 
 /// The least room the band leaves above and below the search field.
 const double _kDesktopSearchMinGap = 8;
@@ -1614,13 +1621,158 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   /// The feed section. The header band above it belongs to the shell
-  /// ([_buildDesktop]), shared by every section.
+  /// ([_buildDesktop]), shared by every section. The fixed area is built in
+  /// every state (loading, searching, empty, error, rows), so its divider
+  /// never moves; the states render below it.
   Widget _buildDesktopMain() {
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _buildDesktopFeedHeader(),
+        _buildDesktopFeedFixedArea(),
         Expanded(child: _buildDesktopGrid()),
       ],
+    );
+  }
+
+  /// The feed's fixed area, in the table sections' collapsed shape
+  /// (CLAUDE.md, "One divider position"): [_kFeedGap], one row exactly
+  /// [FilterPill.heightOf] high holding LATEST / TOP, then the header band
+  /// ([_kFeedGap], the header line, [_kFeedGap], the divider). So the
+  /// feed's divider sits at the same y as the CVE, releases and versions
+  /// dividers. Opaque; the grid below clips at it.
+  Widget _buildDesktopFeedFixedArea() {
+    return ColoredBox(
+      key: const ValueKey('feed-fixed-area'),
+      color: bgOf(context),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              _kFeedHPad,
+              _kFeedGap,
+              _kFeedHPad,
+              0,
+            ),
+            // heightOf is measured in the row's own context, as the tables'
+            // toggle rows and the versions slot are.
+            child: Builder(
+              builder: (context) => SizedBox(
+                height: FilterPill.heightOf(context),
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  // The CVE sort pills' spacing.
+                  child: Wrap(
+                    spacing: 8,
+                    children: [
+                      FilterPill(
+                        key: const ValueKey('feed-sort-latest'),
+                        label: 'LATEST',
+                        selected: true,
+                        onTap: () {},
+                      ),
+                      FilterPill(
+                        key: const ValueKey('feed-sort-top'),
+                        label: 'TOP',
+                        selected: false,
+                        onTap: _comingSoon,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          ColoredBox(
+            key: const ValueKey('feed-header'),
+            color: bgOf(context),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: _kFeedHPad),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const SizedBox(height: _kFeedGap),
+                  _buildDesktopFeedHeaderLine(),
+                  const SizedBox(height: _kFeedGap),
+                  Divider(color: borderOf(context), height: 1),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// ENGINEERING FEED at the start, the article (or search result) count at
+  /// the end, in the tables' header style and inset.
+  ///
+  /// **Its height is the tables' header-line height by construction.**
+  /// Those lines are as tall as their tallest reserve copy: the date column
+  /// (day 30 in [ReleaseRow.dateStyle], on all three tables) and the badges
+  /// (CVE and versions). This line stacks invisible copies of exactly those
+  /// behind the words, the same reserve technique, so it follows them at
+  /// every text scale. The copies have no semantics: each word is read once.
+  Widget _buildDesktopFeedHeaderLine() {
+    final style = cveHeaderStyle(context);
+    final count = _isSearchMode
+        ? '${_searchResults.length} RESULTS'
+        : '${_filteredArticles.length} ARTICLES';
+    return Semantics(
+      header: true,
+      container: true,
+      child: Padding(
+        padding: EdgeInsets.only(
+          left: ReleaseRow.wideContentPadding.left,
+          right: ReleaseRow.wideContentPadding.right,
+        ),
+        child: Stack(
+          fit: StackFit.passthrough,
+          alignment: AlignmentDirectional.centerStart,
+          children: [
+            Visibility(
+              visible: false,
+              maintainSize: true,
+              maintainAnimation: true,
+              maintainState: true,
+              child: Stack(
+                alignment: AlignmentDirectional.centerStart,
+                children: [
+                  Text(
+                    '30 May 2026',
+                    maxLines: 1,
+                    softWrap: false,
+                    style: ReleaseRow.dateStyle(context),
+                  ),
+                  const CveBadge(label: 'CRITICAL', color: kRed),
+                ],
+              ),
+            ),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'ENGINEERING FEED',
+                    key: const ValueKey('feed-header-title'),
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                    style: style,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Text(
+                  count,
+                  key: const ValueKey('feed-header-count'),
+                  maxLines: 1,
+                  softWrap: false,
+                  style: style,
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -1743,42 +1895,6 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildDesktopFeedHeader() {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 20, 24, 16),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Engineering Feed',
-                  style: TextStyle(
-                    color: _textPrimary,
-                    fontSize: 24,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  _isSearchMode
-                      ? '${_searchResults.length} results'
-                      : '${_filteredArticles.length} articles',
-                  style: TextStyle(color: _textSecondary, fontSize: 13),
-                ),
-              ],
-            ),
-          ),
-          ToggleButton(label: 'Latest', selected: true, onTap: () {}),
-          const SizedBox(width: 8),
-          ToggleButton(label: 'Top', selected: false, onTap: _comingSoon),
-        ],
-      ),
-    );
-  }
-
   Widget _buildDesktopGrid() {
     if (_isSearchMode && _isSearching) {
       return Center(
@@ -1841,7 +1957,12 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_viewMode == ViewMode.grid) {
       final grid = GridView.builder(
         controller: _scrollController,
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.fromLTRB(
+          _kFeedHPad,
+          _kFeedGap,
+          _kFeedHPad,
+          20,
+        ),
         gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
           maxCrossAxisExtent: 500,
           mainAxisExtent: 236,
@@ -1878,7 +1999,12 @@ class _HomeScreenState extends State<HomeScreen> {
 
     return ListView.builder(
       controller: _scrollController,
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.fromLTRB(
+        _kFeedHPad,
+        _kFeedGap,
+        _kFeedHPad,
+        20,
+      ),
       itemCount: listItemCount,
       itemBuilder: (context, index) {
         if (index >= _displayArticles.length) {
