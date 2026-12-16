@@ -287,24 +287,90 @@ void main() {
     }
   });
 
-  testWidgets('EUS shows on every EUS-eligible row, even in the EUS phase', (
-    tester,
-  ) async {
-    setSurface(tester, 1280);
-    final inEusPhase = OcpVersionRow(
-      version: _version('4.16', lifecycle: _eus),
-      phase: OcpSupportPhase.eus,
-      wide: true,
-    );
-    await tester.pumpWidget(
-      _column(760, [inEusPhase, _row(_versions['4.14 non-EUS']!)]),
-    );
-    Finder eusIn(int i) => find.descendant(
+  group('the EUS badge', () {
+    test('ocpShowsEusBadge: eligible and not already in the EUS phase', () {
+      expect(ocpShowsEusBadge(_eus, OcpSupportPhase.maintenance), isTrue);
+      expect(ocpShowsEusBadge(_eus, OcpSupportPhase.fullSupport), isTrue);
+      expect(ocpShowsEusBadge(_eus, OcpSupportPhase.eus), isFalse);
+      expect(ocpShowsEusBadge(_nonEus, OcpSupportPhase.maintenance), isFalse);
+      expect(ocpShowsEusBadge(null, OcpSupportPhase.unknown), isFalse);
+    });
+
+    // 4.16 in the EUS phase, 10.20 in maintenance + EUS-eligible, 4.14
+    // non-EUS.
+    List<OcpVersionRow> rows({required bool wide}) => [
+      OcpVersionRow(
+        version: _version('4.16', lifecycle: _eus),
+        phase: OcpSupportPhase.eus,
+        wide: wide,
+      ),
+      _row(_versions['10.20 EUS']!, wide: wide),
+      _row(_versions['4.14 non-EUS']!, wide: wide),
+    ];
+    Finder inRow(int i, String key) => find.descendant(
       of: find.byType(OcpVersionRow).at(i),
-      matching: find.byKey(const ValueKey('ocp-row-eus')),
+      matching: find.byKey(ValueKey(key)),
     );
-    expect(eusIn(0), findsOneWidget);
-    expect(eusIn(1), findsNothing);
+
+    for (final wide in [true, false]) {
+      testWidgets('${wide ? 'wide' : 'narrow'}: shown only on maintenance '
+          '+ EUS-eligible', (tester) async {
+        setSurface(tester, wide ? 1280 : 384);
+        await tester.pumpWidget(_column(wide ? 760 : 352, rows(wide: wide)));
+        expect(tester.widget<CveBadge>(inRow(0, 'ocp-row-phase')).label, 'EUS');
+        expect(inRow(0, 'ocp-row-eus'), findsNothing);
+        expect(
+          tester.widget<CveBadge>(inRow(1, 'ocp-row-phase')).label,
+          'MAINTENANCE',
+        );
+        expect(inRow(1, 'ocp-row-eus'), findsOneWidget);
+        expect(inRow(2, 'ocp-row-eus'), findsNothing);
+      });
+    }
+
+    testWidgets('wide: an EUS-phase row keeps every column edge', (
+      tester,
+    ) async {
+      setSurface(tester, 1280);
+      await tester.pumpWidget(_column(760, rows(wide: true)));
+      for (final name in _cols) {
+        final ref = tester.getRect(_rowCol(1, name));
+        for (final i in [0, 2]) {
+          final r = tester.getRect(_rowCol(i, name));
+          expect(r.left, closeTo(ref.left, 0.5), reason: '$name, row $i');
+          expect(r.right, closeTo(ref.right, 0.5), reason: '$name, row $i');
+        }
+      }
+    });
+
+    testWidgets('narrow: badges are their own width, no fixed columns', (
+      tester,
+    ) async {
+      setSurface(tester, 384);
+      await tester.pumpWidget(
+        _column(352, [
+          ...rows(wide: false),
+          _row(_versions['4.14 non-EUS']!, wide: false),
+          OcpVersionRow(
+            version: _version('4.22', lifecycle: _nonEus),
+            phase: OcpSupportPhase.fullSupport,
+          ),
+        ]),
+      );
+      expect(find.byKey(const ValueKey('ocp-row-col-phase')), findsNothing);
+      expect(find.byKey(const ValueKey('ocp-row-col-eus')), findsNothing);
+      final eusPhase = tester.getSize(inRow(0, 'ocp-row-phase')).width;
+      final fullSupport = tester.getSize(inRow(4, 'ocp-row-phase')).width;
+      debugPrint(
+        'narrow phase badge: EUS $eusPhase, FULL SUPPORT $fullSupport',
+      );
+      expect(eusPhase, lessThan(fullSupport));
+      // The EUS-phase badge is as wide as a plain EUS badge.
+      expect(
+        eusPhase,
+        closeTo(tester.getSize(inRow(1, 'ocp-row-eus')).width, 0.5),
+      );
+    });
   });
 
   testWidgets('support ends follows ocpSupportEndsOf', (tester) async {

@@ -29,7 +29,14 @@ Widget _strut(String text, TextStyle style) => SizedBox(
 TextStyle _monoStyle(BuildContext context) =>
     AppTextStyles.technicalLabel.copyWith(color: textPrimaryOf(context));
 
-/// The EUS-eligibility badge, on every row whose lifecycle says isEus.
+/// Whether a row shows the EUS badge: the release is EUS-eligible
+/// (`lifecycle.isEus`) and its phase isn't already EUS, where the phase
+/// badge says it and a second EUS beside it would only repeat it. The one
+/// rule for the wide and the narrow row.
+bool ocpShowsEusBadge(OcpLifecycleEntry? lifecycle, OcpSupportPhase phase) =>
+    (lifecycle?.isEus ?? false) && phase != OcpSupportPhase.eus;
+
+/// The EUS-eligibility badge ([ocpShowsEusBadge]).
 Widget _eusBadge({AlignmentGeometry? alignment}) => CveBadge(
   label: OcpSupportPhase.eus.label,
   color: OcpSupportPhase.eus.color,
@@ -59,8 +66,10 @@ const List<OcpSupportPhase> _shownPhases = [
 /// long form measured 356.5dp at text scale 2.0, wider than the 321dp a
 /// 384dp phone leaves the row's content, so it would clip from 1.8 up.
 ///
-/// The EUS badge means "EUS-eligible" (`lifecycle.isEus`) and shows on
-/// every eligible row, even when the phase already reads EUS. Column
+/// The EUS badge means "EUS-eligible" and shows by [ocpShowsEusBadge]:
+/// not when the phase already reads EUS. On the wide row its column keeps
+/// its width either way. On the narrow row both badges are plain
+/// [CveBadge]s at their own width (no columns to line up there). Column
 /// reserves are real Text, so tests find the row's parts by their
 /// `ocp-row-*` keys.
 class OcpVersionRow extends StatelessWidget {
@@ -83,7 +92,7 @@ class OcpVersionRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final mono = _monoStyle(context);
     final dateStyle = ReleaseRow.dateStyle(context);
-    final isEus = version.lifecycle?.isEus ?? false;
+    final showEus = ocpShowsEusBadge(version.lifecycle, phase);
     final ends = ocpSupportEndsOf(version.lifecycle);
     final updated = formatCveDate(version.updatedAt);
 
@@ -95,16 +104,18 @@ class OcpVersionRow extends StatelessWidget {
       style: dateStyle,
     );
 
+    // Centred in a filled column on the wide row; own width on the narrow.
+    final AlignmentGeometry? badgeAlign = wide ? Alignment.center : null;
     final phaseBadge = CveBadge(
       key: const ValueKey('ocp-row-phase'),
       label: phase.label,
       color: phase.color,
-      alignment: Alignment.center,
+      alignment: badgeAlign,
     );
-    final eusBadge = isEus
+    final eusBadge = showEus
         ? KeyedSubtree(
             key: const ValueKey('ocp-row-eus'),
-            child: _eusBadge(alignment: Alignment.center),
+            child: _eusBadge(alignment: badgeAlign),
           )
         : null;
 
@@ -208,19 +219,8 @@ class OcpVersionRow extends StatelessWidget {
                       ),
                     ],
                   ),
-                  CveFixedColumn(
-                    key: const ValueKey('ocp-row-col-phase'),
-                    fill: true,
-                    reserve: _OcpTableLine.phaseReserve(),
-                    child: phaseBadge,
-                  ),
-                  if (eusBadge != null)
-                    CveFixedColumn(
-                      key: const ValueKey('ocp-row-col-eus'),
-                      fill: true,
-                      reserve: [_eusBadge()],
-                      child: eusBadge,
-                    ),
+                  phaseBadge,
+                  ?eusBadge,
                 ],
               ),
             ),
