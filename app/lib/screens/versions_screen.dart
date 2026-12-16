@@ -5,7 +5,6 @@ import '../models/ocp_lifecycle.dart';
 import '../models/ocp_version.dart';
 import '../repositories/article_repository.dart';
 import '../theme/app_theme.dart';
-import '../widgets/cve_record_row.dart' show useWideTable;
 import '../widgets/error_state.dart';
 import '../widgets/filter_pill.dart';
 import '../widgets/main_app_bar.dart';
@@ -195,9 +194,13 @@ class _VersionsScreenState extends State<VersionsScreen> {
                 final state = _buildState();
                 if (state != null) return state;
                 // The table (one-line rows under a fixed column header) or
-                // the two-line rows, on the rule shared with the CVE and
-                // releases lists.
-                final desktop = useWideTable(context, constraints.maxWidth);
+                // the two-line rows: the rule shared with the CVE and
+                // releases lists, plus 760dp of own width above text scale
+                // 1.0 for the "OpenShift 10.20" cell (useOcpVersionsTable).
+                final desktop = useOcpVersionsTable(
+                  context,
+                  constraints.maxWidth,
+                );
                 // 12 on desktop, like the CVE list; 16 on mobile. The narrow
                 // row's overflow tests assume 16 on a 384dp phone, no more.
                 final hPad = desktop ? 12.0 : 16.0;

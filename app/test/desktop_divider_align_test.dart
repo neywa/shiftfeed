@@ -20,6 +20,8 @@ import 'package:shiftfeed/screens/releases_screen.dart';
 import 'package:shiftfeed/screens/versions_screen.dart';
 import 'package:shiftfeed/widgets/cve_record_row.dart' show kWideTableMinWidth;
 import 'package:shiftfeed/widgets/filter_pill.dart';
+import 'package:shiftfeed/widgets/ocp_version_row.dart'
+    show OcpVersionRow, kOcpTableMinWidthLargeText;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'cve_test_support.dart';
@@ -147,12 +149,49 @@ void main() {
           word: 'releases-header-project',
           row: 'releases-filters-toggle',
         );
-        final versions = await measure(
-          VersionsScreen(now: () => DateTime.utc(2026, 12, 14, 12)),
-          band: 'versions-header',
-          word: 'ocp-header-version',
-          row: 'versions-controls-slot',
-        );
+        // Versions has no table, so no header band, at 720 / 1.3: its
+        // "OpenShift 10.20" cell needs 760dp of own width above text scale
+        // 1.0 (useOcpVersionsTable), and below that it uses its two-line
+        // rows. That case checks the narrow rows instead of the divider.
+        final versionsTable =
+            scale <= 1.0 || width >= kOcpTableMinWidthLargeText;
+        final _Geometry? versions;
+        if (versionsTable) {
+          versions = await measure(
+            VersionsScreen(now: () => DateTime.utc(2026, 12, 14, 12)),
+            band: 'versions-header',
+            word: 'ocp-header-version',
+            row: 'versions-controls-slot',
+          );
+        } else {
+          versions = null;
+          await tester.pumpWidget(
+            host(
+              Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: width,
+                  child: VersionsScreen(
+                    now: () => DateTime.utc(2026, 12, 14, 12),
+                  ),
+                ),
+              ),
+              textScale: scale,
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          expect(find.byKey(const ValueKey('versions-header')), findsNothing);
+          expect(
+            find.byKey(const ValueKey('ocp-row-col-version')),
+            findsNothing,
+          );
+          final rows = tester.widgetList<OcpVersionRow>(
+            find.byType(OcpVersionRow),
+          );
+          expect(rows, isNotEmpty);
+          expect(rows.every((r) => !r.wide), isTrue);
+        }
 
         String f(_Geometry g) =>
             'divider ${g.divider.toStringAsFixed(1)}, '
@@ -163,12 +202,12 @@ void main() {
           '${width.toInt()} @ $scale\n'
           '  cve      ${f(cve)}\n'
           '  releases ${f(releases)}\n'
-          '  versions ${f(versions)}',
+          '  versions ${versions == null ? 'narrow rows' : f(versions)}',
         );
 
         for (final (name, g) in [
           ('releases', releases),
-          ('versions', versions),
+          if (versions != null) ('versions', versions),
         ]) {
           expect(g.row, closeTo(cve.row, 0.5), reason: '$name top row y');
           expect(g.word, closeTo(cve.word, 0.5), reason: '$name header word');

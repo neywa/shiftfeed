@@ -243,8 +243,14 @@ void main() {
       });
     }
 
-    for (final width in [760.0, kWideTableMinWidth]) {
-      for (final scale in [1.0, 1.3]) {
+    // 720 / 1.3 is left out: the screen never builds the table there
+    // (useOcpVersionsTable), and 10.20.147 doesn't fit at that size.
+    for (final (width, scale) in [
+      (760.0, 1.0),
+      (760.0, 1.3),
+      (kWideTableMinWidth, 1.0),
+    ]) {
+      {
         testWidgets('LATEST STABLE at ${width.toInt()}dp @ $scale', (
           tester,
         ) async {
@@ -474,7 +480,7 @@ void main() {
             find.byType(OcpVersionsTableHeader),
           );
           expect(headerSpans.map((s) => s.$1), [
-            'OPENSHIFT',
+            'VERSION',
             'LATEST STABLE',
             'PHASE',
             'EUS',
@@ -513,13 +519,62 @@ void main() {
     });
   });
 
-  testWidgets('wide: the cell is the bare version', (tester) async {
+  testWidgets('wide: the cell reads "OpenShift 4.14", once', (tester) async {
     setSurface(tester, 1280);
+    final handle = tester.ensureSemantics();
     await tester.pumpWidget(_column(760, [_row(_versions['4.14 non-EUS']!)]));
-    expect(
-      tester.widget<Text>(find.byKey(const ValueKey('ocp-row-version'))).data,
-      '4.14',
+    final cell = tester.widget<Text>(
+      find.byKey(const ValueKey('ocp-row-version')),
     );
+    expect(cell.textSpan!.toPlainText(), 'OpenShift 4.14');
+    expect(cell.maxLines, 1);
+    expect(cell.softWrap, isFalse);
+    final label = tester.getSemantics(find.byType(OcpVersionRow)).label;
+    expect(
+      RegExp('OpenShift 4\\.14').allMatches(label).length,
+      1,
+      reason: label,
+    );
+    expect(RegExp('OpenShift').allMatches(label).length, 1, reason: label);
+    handle.dispose();
+  });
+
+  testWidgets('useOcpVersionsTable: 760dp of own width above scale 1.0', (
+    tester,
+  ) async {
+    setSurface(tester, 1280);
+    final got = <String, bool>{};
+    for (final (width, scale) in [
+      (760.0, 1.0),
+      (760.0, 1.3),
+      (kWideTableMinWidth, 1.0),
+      (kWideTableMinWidth, 1.3),
+      (759.0, 1.1),
+      (760.0, 1.31),
+    ]) {
+      await tester.pumpWidget(
+        MediaQuery(
+          data: MediaQueryData(
+            size: const Size(1280, 800),
+            textScaler: TextScaler.linear(scale),
+          ),
+          child: Builder(
+            builder: (context) {
+              got['$width @ $scale'] = useOcpVersionsTable(context, width);
+              return const SizedBox();
+            },
+          ),
+        ),
+      );
+    }
+    expect(got, {
+      '760.0 @ 1.0': true,
+      '760.0 @ 1.3': true,
+      '720.0 @ 1.0': true,
+      '720.0 @ 1.3': false,
+      '759.0 @ 1.1': false,
+      '760.0 @ 1.31': false,
+    });
   });
 
   testWidgets('the header is one header node, each word read once', (
@@ -531,7 +586,7 @@ void main() {
     final node = tester.getSemantics(find.byType(OcpVersionsTableHeader));
     expect(node.flagsCollection.isHeader, isTrue);
     final label = node.label;
-    for (final w in ['OPENSHIFT', 'PHASE', 'UPDATED']) {
+    for (final w in ['VERSION', 'PHASE', 'UPDATED']) {
       expect(RegExp('\\b$w\\b').allMatches(label).length, 1, reason: label);
     }
     handle.dispose();
