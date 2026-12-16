@@ -132,10 +132,6 @@ List<_Span> _paintedSpans(WidgetTester tester, Finder of) {
   return out;
 }
 
-bool _isMono(TextStyle s) =>
-    s.fontFamily == kFontMono &&
-    s.fontSize == 12 &&
-    s.fontWeight == FontWeight.w600;
 bool _isSans(TextStyle s) =>
     s.fontFamily == kFontSans &&
     s.fontSize == 14 &&
@@ -469,7 +465,7 @@ void main() {
         expect(rowSpans, isNotEmpty);
         for (final (text, st) in rowSpans) {
           expect(
-            _isMono(st) || _isSans(st) || _isBadge(st),
+            st.fontFamily != kFontMono && (_isSans(st) || _isBadge(st)),
             isTrue,
             reason: '"$text": ${st.fontFamily} ${st.fontSize} ${st.fontWeight}',
           );
@@ -526,7 +522,16 @@ void main() {
     final cell = tester.widget<Text>(
       find.byKey(const ValueKey('ocp-row-version')),
     );
-    expect(cell.textSpan!.toPlainText(), 'OpenShift 4.14');
+    expect(cell.data, 'OpenShift 4.14');
+    expect(cell.textSpan, isNull);
+    final style = cell.style!;
+    expect(style.fontFamily, kFontSans);
+    expect(style.fontSize, 14);
+    expect(style.fontWeight, FontWeight.w600);
+    expect(
+      style.color,
+      textPrimaryOf(tester.element(find.byType(OcpVersionRow))),
+    );
     expect(cell.maxLines, 1);
     expect(cell.softWrap, isFalse);
     final label = tester.getSemantics(find.byType(OcpVersionRow)).label;

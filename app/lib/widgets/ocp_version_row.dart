@@ -25,33 +25,23 @@ Widget _strut(String text, TextStyle style) => SizedBox(
   child: _reserve(Text(text, softWrap: false, style: style)),
 );
 
-/// The version and latest-stable cells: the CVE id's mono 12 w600.
-TextStyle _monoStyle(BuildContext context) =>
-    AppTextStyles.technicalLabel.copyWith(color: textPrimaryOf(context));
-
-/// The wide row's version cell: "OpenShift" in the date style (Sans 14
-/// w600, secondary), a space, then [minor] in [_monoStyle]. One paragraph,
-/// so the space is a real glyph, both spans share a baseline and a screen
-/// reader reads "OpenShift 5.0" once. One line, never wrapped or
-/// ellipsised.
-Widget _productCell(BuildContext context, String minor, {Key? key}) =>
-    Text.rich(
-      TextSpan(
-        children: [
-          TextSpan(text: 'OpenShift ', style: ReleaseRow.dateStyle(context)),
-          TextSpan(text: minor, style: _monoStyle(context)),
-        ],
-      ),
-      key: key,
-      maxLines: 1,
-      softWrap: false,
-    );
+/// The wide row's version cell, "OpenShift 5.0": one Text in the
+/// release/CVE title style (Plex Sans 14 w600, primary). One line, never
+/// wrapped or ellipsised; read once by a screen reader.
+Widget _productCell(BuildContext context, String minor, {Key? key}) => Text(
+  'OpenShift $minor',
+  key: key,
+  maxLines: 1,
+  softWrap: false,
+  style: ReleaseRow.titleStyle(context),
+);
 
 /// The own width the Versions table needs above text scale 1.0.
 ///
-/// The "OpenShift 10.20" version column is 109.0dp at text scale 1.0 and
-/// 140.6 at 1.3. That leaves LATEST STABLE 201.6 / 95.9dp at 760 own width
-/// and 161.6 / 55.9 at 720, and "10.20.147" needs 66.6 / 86.0. So only
+/// The "OpenShift 10.20" version column (Sans 14 w600) is 111.2dp at text
+/// scale 1.0 and 143.4 at 1.3. That leaves LATEST STABLE 199.4 / 93.2dp at
+/// 760 own width and 159.4 / 53.2 at 720, and "10.20.147" (same style)
+/// needs 69.7 / 89.9. So only
 /// 720 / 1.3 (in fact anything under 760 above 1.0) is too tight, and
 /// there the screen uses its two-line rows ([useOcpVersionsTable]).
 const double kOcpTableMinWidthLargeText = 760;
@@ -128,7 +118,7 @@ class OcpVersionRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final mono = _monoStyle(context);
+    final title = ReleaseRow.titleStyle(context);
     final dateStyle = ReleaseRow.dateStyle(context);
     final showEus = ocpShowsEusBadge(version.lifecycle, phase);
     final ends = ocpSupportEndsOf(version.lifecycle);
@@ -192,7 +182,7 @@ class OcpVersionRow extends StatelessWidget {
                       maxLines: 1,
                       softWrap: false,
                       overflow: TextOverflow.ellipsis,
-                      style: mono,
+                      style: title,
                     ),
                     phase: phaseBadge,
                     eus: eusBadge,
@@ -203,7 +193,7 @@ class OcpVersionRow extends StatelessWidget {
                   )
                 : _buildNarrow(
                     context,
-                    mono: mono,
+                    title: title,
                     dateStyle: dateStyle,
                     phaseBadge: phaseBadge,
                     eusBadge: eusBadge,
@@ -220,7 +210,7 @@ class OcpVersionRow extends StatelessWidget {
 
   Widget _buildNarrow(
     BuildContext context, {
-    required TextStyle mono,
+    required TextStyle title,
     required TextStyle dateStyle,
     required Widget phaseBadge,
     required Widget? eusBadge,
@@ -241,9 +231,10 @@ class OcpVersionRow extends StatelessWidget {
                 runSpacing: 6,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  // The date strut makes the first run as tall as the date
-                  // on the right (Sans 14 is taller than mono 12). A Stack,
-                  // not a Row, so the version never gets unbounded width.
+                  // The date strut keeps the first run at least as tall as
+                  // the date on the right, whatever the two styles' line
+                  // heights. A Stack, not a Row, so the version never gets
+                  // unbounded width.
                   Stack(
                     alignment: AlignmentDirectional.centerStart,
                     children: [
@@ -251,7 +242,7 @@ class OcpVersionRow extends StatelessWidget {
                       Text(
                         version.minorVersion,
                         key: const ValueKey('ocp-row-version'),
-                        style: mono,
+                        style: title,
                       ),
                     ],
                   ),
@@ -272,7 +263,7 @@ class OcpVersionRow extends StatelessWidget {
                     Stack(
                       clipBehavior: Clip.none,
                       children: [
-                        Text('0', style: mono, softWrap: false),
+                        Text('0', style: title, softWrap: false),
                         Text('0', style: dateStyle, softWrap: false),
                         CveBadge(label: '0', color: textSecondaryOf(context)),
                       ],
@@ -297,7 +288,7 @@ class OcpVersionRow extends StatelessWidget {
               TextSpan(
                 children: [
                   TextSpan(text: 'Latest stable ', style: dateStyle),
-                  TextSpan(text: version.latestStable, style: mono),
+                  TextSpan(text: version.latestStable, style: title),
                 ],
               ),
               key: const ValueKey('ocp-row-latest'),
