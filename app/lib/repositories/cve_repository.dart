@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/cve_fix_status.dart';
+import '../models/cve_id_query.dart';
 import '../models/cve_record.dart';
 import '../models/cve_severity.dart';
 import 'article_repository.dart' show RepoException;
@@ -38,12 +39,18 @@ class CveFilters {
   /// When true, CVEs whose only exposure is RHCOS are left out.
   final bool hideNodeOsOnly;
 
+  /// Part of a CVE id (`2026-12`), matched anywhere in `cve_id`. Only ever
+  /// a [CveIdQuery.parse]d valid term: digits and hyphens, so it needs no
+  /// LIKE escaping. Null (or empty) means no id search.
+  final String? idTerm;
+
   const CveFilters({
     this.severities = const {},
     this.families = const {},
     this.components = const {},
     this.fixStatuses = const {},
     this.hideNodeOsOnly = false,
+    this.idTerm,
   });
 }
 
@@ -135,6 +142,14 @@ class CveRepository {
       }
       if (filters.hideNodeOsOnly) {
         query = query.eq('node_os_only', false);
+      }
+      final idTerm = filters.idTerm;
+      if (idTerm != null && idTerm.isNotEmpty) {
+        assert(
+          kCveIdTermPattern.hasMatch(idTerm),
+          'idTerm must be a parsed CveIdQuery term, got "$idTerm"',
+        );
+        query = query.ilike('cve_id', '%$idTerm%');
       }
 
       final ordered = switch (sort) {

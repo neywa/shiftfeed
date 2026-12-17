@@ -493,7 +493,8 @@ void main() {
     });
   });
 
-  testWidgets('search and the view toggle act on the feed only', (
+  testWidgets('search acts on the feed and CVEs; the view toggle on the '
+      'feed only', (
     tester,
   ) async {
     await pumpHome(tester);
@@ -521,10 +522,17 @@ void main() {
 
     for (final section in _sections) {
       await nav(tester, section);
-      expect(search(tester).enabled, isFalse, reason: section);
-      // The query stays, its clear button doesn't.
-      expect(search(tester).controller!.text, 'istio');
-      expect(find.byTooltip('Clear search'), findsNothing, reason: section);
+      if (section == 'CVE Alerts') {
+        // A CVE number search with its own (empty) text, not the feed's.
+        expect(search(tester).enabled, isNot(false), reason: section);
+        expect(search(tester).controller!.text, isEmpty);
+        expect(find.byTooltip('Clear search'), findsNothing, reason: section);
+      } else {
+        expect(search(tester).enabled, isFalse, reason: section);
+        // The query stays, its clear button doesn't.
+        expect(search(tester).controller!.text, 'istio');
+        expect(find.byTooltip('Clear search'), findsNothing, reason: section);
+      }
       await tester.tap(gridIcon, warnIfMissed: false);
       await tester.pumpAndSettle();
       expect(layout(tester).mode, ViewMode.list, reason: section);
