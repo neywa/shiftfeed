@@ -12,6 +12,15 @@ persisted ``{operator_key: latest_version}`` record, the same way
 Only the **version** is compared. The page churns constantly on
 support-end dates; a date-only edit must emit nothing.
 
+Versions only **move forwards**. Red Hat has served this page in two
+alternating copies (old and current): on 2026-12-17 the stale copy announced
+four downgrades as new GAs and moved ``operator_versions`` backwards, and the
+next run re-announced the older GAs at the top of the feed. So a page version
+that is not strictly newer than the stored one (numeric tuple compare, see
+``_version_key`` / ``_is_newer``) emits nothing and writes nothing. When
+either version doesn't parse as dotted integers (``"2.x"``), no order is
+guessed: the old string-inequality rule applies and the fallback is logged.
+
 These articles are **deliberately push-silent**: they are tagged
 ``layered-release``, not ``release``, so they never satisfy the topic-push
 condition at ``main.py:142`` (``"release" in a.tags``). The intent is to
@@ -127,6 +136,35 @@ def _clean_version(raw: str | None) -> str | None:
         return None
     match = _VERSION_RE.match(raw.strip())
     return match.group(1) if match else None
+
+
+def _version_key(version: str) -> tuple[int, ...] | None:
+    """A cleaned version as a comparable tuple of ints, or None.
+
+    ``"1.14"`` -> ``(1, 14)``, ``"7"`` -> ``(7,)``. Any dot-separated part
+    that isn't all ASCII digits (``"2.x"``, ``"0.140.x"``) gives None:
+    callers must not guess an order for those.
+    """
+    parts = version.split(".")
+    if not all(p.isascii() and p.isdigit() for p in parts):
+        return None
+    return tuple(int(p) for p in parts)
+
+
+def _is_newer(new: tuple[int, ...], stored: tuple[int, ...]) -> bool:
+    """True when ``new`` is strictly newer than ``stored``.
+
+    Trailing zeros are dropped first, so a re-spelling ("1.10" vs "1.10.0")
+    counts as the same version rather than an upgrade.
+    """
+
+    def _trim(key: tuple[int, ...]) -> tuple[int, ...]:
+        trimmed = list(key)
+        while trimmed and trimmed[-1] == 0:
+            trimmed.pop()
+        return tuple(trimmed)
+
+    return _trim(new) > _trim(stored)
 
 
 def _cell_texts(element) -> list[str]:
@@ -420,6 +458,7 @@ def fetch_operator_lifecycles(
 
     known = {} if seed_only else _load_known_versions(supabase_client)
     new_articles: list[Article] = []
+    ignored_older = 0
 
     for release in releases:
         try:
@@ -430,6 +469,25 @@ def fetch_operator_lifecycles(
             previous = known.get(release.key)
             if previous == release.version:
                 continue
+
+            if previous is not None:
+                new_key = _version_key(release.version)
+                stored_key = _version_key(previous)
+                if new_key is not None and stored_key is not None:
+                    if not _is_newer(new_key, stored_key):
+                        # The page has been served stale; state only moves
+                        # forwards. See the module docstring.
+                        ignored_older += 1
+                        print(
+                            f"  ↓ Ignored older version on page: {release.name} "
+                            f"{previous} → {release.version} (keeping {previous})"
+                        )
+                        continue
+                else:
+                    print(
+                        f"  ? Compared by string (unparseable version): "
+                        f"{release.name} {previous} → {release.version}"
+                    )
 
             _save_version(supabase_client, release)
             new_articles.append(_article_from_release(release))
@@ -442,5 +500,8 @@ def fetch_operator_lifecycles(
                 "Failed to process operator release %r", release.key
             )
 
-    print(f"Operator life cycles: {len(new_articles)} new articles")
+    print(
+        f"Operator life cycles: {len(new_articles)} new articles, "
+        f"{ignored_older} older versions ignored"
+    )
     return new_articles

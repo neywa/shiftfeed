@@ -310,6 +310,132 @@ def test_missing_sections_abort_cleanly(stub_page) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Versions only move forwards
+#
+# Red Hat served the page in two alternating copies. On 2026-12-17 the stale
+# one announced four downgrades as new GAs and moved state backwards; the next
+# run re-upserted the older GAs' urls with published_at=now. A version that
+# isn't strictly newer than the stored one must emit and write nothing.
+# ---------------------------------------------------------------------------
+
+GITOPS = "redHatOpenshiftGitops-Agnostic"
+_GITOPS_TOGGLE = "<span>1.21</span>"
+
+
+def _gitops_page(html: str, version: str) -> bytes:
+    """The fixture with GitOps' authoritative toggle version replaced."""
+    assert html.count(_GITOPS_TOGGLE) == 1, "GitOps toggle must be unique"
+    return html.replace(_GITOPS_TOGGLE, f"<span>{version}</span>").encode()
+
+
+def test_older_version_on_page_is_ignored(fixture_html, stub_page, capsys) -> None:
+    stub_page(_gitops_page(fixture_html, "1.13"))
+    client = FakeSupabase({**FIXTURE_STATE, GITOPS: "1.14"})
+
+    articles = fetch_operator_lifecycles(client)
+
+    assert articles == []
+    assert client.upserts == []
+    out = capsys.readouterr().out
+    assert (
+        "↓ Ignored older version on page: Red Hat OpenShift GitOps "
+        "1.14 → 1.13 (keeping 1.14)"
+    ) in out
+    assert "Operator life cycles: 0 new articles, 1 older versions ignored" in out
+
+
+def test_newer_version_on_page_is_announced(fixture_html, stub_page) -> None:
+    stub_page(_gitops_page(fixture_html, "1.14"))
+    client = FakeSupabase({**FIXTURE_STATE, GITOPS: "1.13"})
+
+    articles = fetch_operator_lifecycles(client)
+
+    assert len(articles) == 1
+    assert articles[0].url.endswith("-1-14")
+    assert client.written == {GITOPS: "1.14"}
+
+
+def test_stale_page_flap_emits_nothing(fixture_html, stub_page) -> None:
+    """The 2026-12-17 incident: stale copy, then current copy, against the
+    current stored version. Neither run may emit or write."""
+    client = FakeSupabase({**FIXTURE_STATE, GITOPS: "1.14"})
+
+    stub_page(_gitops_page(fixture_html, "1.13"))
+    stale_run = fetch_operator_lifecycles(client)
+    stub_page(_gitops_page(fixture_html, "1.14"))
+    current_run = fetch_operator_lifecycles(client)
+
+    assert stale_run + current_run == []
+    assert client.upserts == []
+
+
+@pytest.mark.parametrize(
+    "stored,page,expected_articles",
+    [("1.9", "1.10", 1), ("1.10", "1.9", 0)],
+)
+def test_versions_compare_numerically_not_lexically(
+    fixture_html, stub_page, stored, page, expected_articles
+) -> None:
+    stub_page(_gitops_page(fixture_html, page))
+    client = FakeSupabase({**FIXTURE_STATE, GITOPS: stored})
+
+    articles = fetch_operator_lifecycles(client)
+
+    assert len(articles) == expected_articles
+    assert client.written == ({GITOPS: page} if expected_articles else {})
+
+
+def test_unparseable_stored_version_falls_back_to_string_compare(
+    fixture_html, stub_page, capsys
+) -> None:
+    """No order is guessed for "2.x": a difference is still announced."""
+    stub_page(fixture_html.encode())
+    client = FakeSupabase({**FIXTURE_STATE, GITOPS: "2.x"})
+
+    articles = fetch_operator_lifecycles(client)
+
+    assert len(articles) == 1
+    assert client.written == {GITOPS: "1.21"}
+    assert "Compared by string (unparseable version)" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "raw,expected",
+    [
+        ("1.14", (1, 14)),
+        ("26.6", (26, 6)),
+        ("7", (7,)),
+        ("1.10.0", (1, 10, 0)),
+        # The live page's oddities, through _clean_version first.
+        ("2.x", None),
+        ("0.140.x", None),
+        ("0.1 Tech Preview", (0, 1)),
+        ("5.8 (For Tracing, service mesh and kiali)", (5, 8)),
+    ],
+)
+def test_version_key(raw, expected) -> None:
+    cleaned = operator_lifecycles._clean_version(raw)
+    assert operator_lifecycles._version_key(cleaned) == expected
+
+
+def test_version_key_rejects_non_ascii_digits() -> None:
+    assert operator_lifecycles._version_key("1.١") is None  # Arabic-Indic 1
+    assert operator_lifecycles._version_key("") is None
+
+
+def test_every_fixture_version_has_a_key(fixture_html) -> None:
+    for release in parse_operators(fixture_html):
+        assert operator_lifecycles._version_key(release.version) is not None
+
+
+def test_respelling_is_not_newer() -> None:
+    is_newer = operator_lifecycles._is_newer
+    assert not is_newer((1, 10, 0), (1, 10))
+    assert not is_newer((1, 10), (1, 10, 0))
+    assert is_newer((1, 10, 1), (1, 10))
+
+
+# ---------------------------------------------------------------------------
 # Article shape
 # ---------------------------------------------------------------------------
 
