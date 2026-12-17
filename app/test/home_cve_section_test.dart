@@ -73,6 +73,9 @@ class _FakeHttp extends http.BaseClient {
   final List<Uri> requests = [];
   bool failList = false;
 
+  /// A CVE number search (`cve_id=ilike.…`) finds nothing.
+  bool searchEmpty = false;
+
   Iterable<Uri> get _cves =>
       requests.where((u) => u.pathSegments.last == 'cve_records');
   List<Uri> get listRequests => [
@@ -87,7 +90,8 @@ class _FakeHttp extends http.BaseClient {
   );
   List<String> get detailRequests => [
     for (final u in _cves)
-      if (u.queryParameters['cve_id'] case final String id)
+      if (u.queryParameters['cve_id'] case final String id
+          when id.startsWith('eq.'))
         id.replaceFirst('eq.', ''),
   ];
 
@@ -99,7 +103,12 @@ class _FakeHttp extends http.BaseClient {
     var rows = <Map<String, dynamic>>[];
     if (url.pathSegments.last == 'cve_records') {
       final id = url.queryParameters['cve_id'];
-      if (id != null) {
+      if (id != null && id.startsWith('ilike.')) {
+        // A CVE number search on the list.
+        rows = searchEmpty
+            ? []
+            : [_row('CVE-2026-1201'), _row('CVE-2026-1202')];
+      } else if (id != null) {
         rows = [_row(id.replaceFirst('eq.', ''))];
       } else if (url.queryParameters['limit'] == '4') {
         // The sidebar's ids are deliberately not on the list's first page.
@@ -177,6 +186,7 @@ void main() {
   setUp(() {
     fake.requests.clear();
     fake.failList = false;
+    fake.searchEmpty = false;
     platformCalls = [];
   });
 
@@ -439,6 +449,183 @@ void main() {
     expect(sidebar, hasLength(1));
     expect(sidebar.single.queryParameters['limit'], '3');
     expect(sidebar.single.queryParameters['source'], 'neq.OCP Versions');
+  });
+
+  group('header search', () {
+    Finder field(String mode) =>
+        find.byKey(ValueKey('desktop-search-$mode'));
+    TextField tf(WidgetTester tester, String mode) =>
+        tester.widget<TextField>(field(mode));
+    const cveHint = 'Search CVE number, e.g. 2026-1234';
+    const feedHint = 'Search articles or #tag...';
+
+    /// Types into the CVE field. The first pump builds the frame in which
+    /// CveScreen sees the new searchQuery and starts its debounce.
+    Future<void> searchCves(WidgetTester tester, String text) async {
+      await tester.enterText(field('cves'), text);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a. enabled on the feed and CVEs, each with its hint; '
+        'disabled on Releases', (tester) async {
+      await pumpHome(tester);
+      expect(tf(tester, 'feed').enabled, isTrue);
+      expect(tf(tester, 'feed').decoration!.hintText, feedHint);
+
+      await nav(tester, 'CVE Alerts');
+      expect(field('feed'), findsNothing);
+      expect(tf(tester, 'cves').enabled, isTrue);
+      expect(tf(tester, 'cves').decoration!.hintText, cveHint);
+
+      await nav(tester, 'Releases');
+      expect(field('cves'), findsNothing);
+      expect(tf(tester, 'feed').enabled, isFalse);
+    });
+
+    testWidgets('b. typing on CVEs makes one cve_id ilike request after '
+        '300 ms, and no article search', (tester) async {
+      await pumpHome(tester);
+      await nav(tester, 'CVE Alerts');
+      fake.requests.clear();
+
+      await tester.enterText(field('cves'), '2026-12');
+      // This frame hands CveScreen the new searchQuery; its debounce
+      // starts here.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 299));
+      expect(fake.listRequests, isEmpty, reason: 'nothing before 300 ms');
+      await tester.pump(const Duration(milliseconds: 1));
+      await tester.pumpAndSettle();
+      expect(fake.listRequests, hasLength(1));
+      expect(
+        fake.listRequests.single.queryParameters['cve_id'],
+        'ilike.%2026-12%',
+      );
+      expect(fake.articleRequests, isEmpty);
+      expect(find.text('CVE-2026-1201').hitTestable(), findsOneWidget);
+    });
+
+    testWidgets('c. feed text and CVE text are independent across '
+        'section switches', (tester) async {
+      await pumpHome(tester);
+      await tester.enterText(field('feed'), 'kube');
+      // Past the feed search's 400 ms debounce.
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
+
+      await nav(tester, 'CVE Alerts');
+      expect(tf(tester, 'cves').controller!.text, isEmpty);
+      await searchCves(tester, '2026-12');
+
+      await nav(tester, 'All News');
+      expect(tf(tester, 'feed').controller!.text, 'kube');
+      await nav(tester, 'CVE Alerts');
+      expect(tf(tester, 'cves').controller!.text, '2026-12');
+      // Clicked again while current: pops to the list, keeps the text.
+      await nav(tester, 'CVE Alerts');
+      expect(tf(tester, 'cves').controller!.text, '2026-12');
+      expect(find.text('CVE-2026-1201').hitTestable(), findsOneWidget);
+    });
+
+    testWidgets('d. a detail disables the field and keeps its text; Back '
+        're-enables it over the searched list', (tester) async {
+      await pumpHome(tester);
+      await nav(tester, 'CVE Alerts');
+      await searchCves(tester, '2026-12');
+      final requests = fake.listRequests.length;
+
+      await tester.tap(find.text('CVE-2026-1201').hitTestable());
+      await tester.pumpAndSettle();
+      expect(detail, findsOneWidget);
+      expect(tf(tester, 'cves').enabled, isFalse);
+      expect(tf(tester, 'cves').controller!.text, '2026-12');
+
+      await tester.tap(headerBack);
+      await tester.pumpAndSettle();
+      expect(detail, findsNothing);
+      expect(tf(tester, 'cves').enabled, isTrue);
+      expect(tf(tester, 'cves').controller!.text, '2026-12');
+      expect(find.text('CVE-2026-1201').hitTestable(), findsOneWidget);
+      expect(fake.listRequests, hasLength(requests), reason: 'no reload');
+    });
+
+    testWidgets('d2. a LATEST CVES row keeps the search under the detail', (
+      tester,
+    ) async {
+      await pumpHome(tester);
+      await nav(tester, 'CVE Alerts');
+      await searchCves(tester, '2026-12');
+      await nav(tester, 'All News');
+
+      await tester.tap(find.text('CVE-2026-9003').hitTestable());
+      await tester.pumpAndSettle();
+      expect(detailOf('CVE-2026-9003'), findsOneWidget);
+      expect(tf(tester, 'cves').enabled, isFalse);
+      expect(tf(tester, 'cves').controller!.text, '2026-12');
+
+      await back(tester);
+      expect(list, findsOneWidget);
+      expect(tf(tester, 'cves').enabled, isTrue);
+      expect(find.text('CVE-2026-1201').hitTestable(), findsOneWidget);
+      expect(
+        fake.listRequests.last.queryParameters['cve_id'],
+        'ilike.%2026-12%',
+      );
+    });
+
+    testWidgets('e. no match offers Clear search, which empties the header '
+        'field and refetches without cve_id', (tester) async {
+      fake.searchEmpty = true;
+      await pumpHome(tester);
+      await nav(tester, 'CVE Alerts');
+      await searchCves(tester, '9999');
+      expect(find.text('No CVEs match "9999"'), findsOneWidget);
+
+      final requests = fake.listRequests.length;
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Clear search'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      expect(tf(tester, 'cves').controller!.text, isEmpty);
+      expect(fake.listRequests, hasLength(requests + 1));
+      expect(
+        fake.listRequests.last.queryParameters.containsKey('cve_id'),
+        isFalse,
+      );
+      expect(find.text('CVE-2026-1001').hitTestable(), findsOneWidget);
+    });
+
+    testWidgets('f. mobile: one back closes only the CVE search; the next '
+        'is not swallowed by the feed search left open', (tester) async {
+      await pumpHome(tester, width: 384);
+      await tester.tap(find.byTooltip('Search').hitTestable());
+      await tester.pumpAndSettle();
+      expect(find.text(feedHint), findsOneWidget, reason: 'feed search open');
+
+      await tester.tap(find.text('CVEs').hitTestable().last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Search').hitTestable());
+      await tester.pumpAndSettle();
+      final cveField = find.byKey(const ValueKey('cve-search-field'));
+      expect(cveField.hitTestable(), findsOneWidget);
+
+      await back(tester);
+      expect(cveField, findsNothing, reason: 'the CVE search closed');
+      expect(find.byType(MainAppBar).hitTestable(), findsOneWidget);
+      expect(exits(), 0);
+
+      await back(tester);
+      expect(exits(), 1, reason: 'not swallowed by the feed search');
+
+      // The feed search was never closed by a back on another tab.
+      await tester.tap(find.text('Feed').hitTestable().last);
+      await tester.pumpAndSettle();
+      // (Not hitTestable: the EditableText sits over its hint.)
+      expect(find.text(feedHint), findsOneWidget);
+      expect(find.byKey(const ValueKey('cve-search-field')), findsNothing);
+    });
   });
 
   group('settings section', () {

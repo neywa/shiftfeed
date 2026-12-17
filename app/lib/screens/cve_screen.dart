@@ -95,6 +95,12 @@ class CveScreen extends StatefulWidget {
   /// Mobile leaves it null and searches through its own app bar.
   final String? searchQuery;
 
+  /// Clears an outside-driven [searchQuery] at its source (the desktop
+  /// header band's field). Non-null shows the no-match state's "Clear
+  /// search" button for an outside query; null hides it, since the screen
+  /// can't clear text it doesn't own. Mobile leaves it null.
+  final VoidCallback? onClearSearch;
+
   const CveScreen({
     super.key,
     this.isActive = true,
@@ -102,6 +108,7 @@ class CveScreen extends StatefulWidget {
     this.isTab = false,
     this.repository,
     this.searchQuery,
+    this.onClearSearch,
     @visibleForTesting this.now = DateTime.now,
   });
 
@@ -832,11 +839,20 @@ class _CveScreenState extends State<CveScreen> {
       icon = Icons.search;
       message =
           'No CVEs match "${_query.term}"${filtered ? ' with these filters' : ''}';
+      final onClearOutside = widget.onClearSearch;
       buttons = [
-        // Driven from outside, the screen doesn't own the text to clear.
-        if (widget.searchQuery == null)
+        // Driven from outside, the screen doesn't own the text: it clears
+        // through onClearSearch, or offers no button without one.
+        if (widget.searchQuery == null || onClearOutside != null)
           OutlinedButton.icon(
-            onPressed: _clearSearch,
+            onPressed: widget.searchQuery == null
+                ? _clearSearch
+                : () {
+                    onClearOutside!();
+                    // At once, like the mobile Clear, not after the
+                    // debounce the searchQuery change would take.
+                    _onSearchChanged('', immediate: true);
+                  },
             icon: const Icon(Icons.clear, size: 16),
             label: const Text('Clear search'),
             style: buttonStyle,

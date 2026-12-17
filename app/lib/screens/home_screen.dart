@@ -122,6 +122,11 @@ class _HomeScreenState extends State<HomeScreen> {
   final ScrollController _scrollController = ScrollController();
   final TextEditingController _searchController = TextEditingController();
 
+  /// The desktop header band's text on the CVE section: a CVE number search
+  /// (see CveScreen.searchQuery), independent of the feed's text.
+  final TextEditingController _cveSearchController = TextEditingController();
+  String _cveSearchQuery = '';
+
   List<Article> _articles = [];
   List<Article> _filteredArticles = [];
   List<String> _sources = [];
@@ -350,6 +355,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
     _searchController.dispose();
+    _cveSearchController.dispose();
     _searchDebounce?.cancel();
     _statusTimer?.cancel();
     _lifecycle?.dispose();
@@ -781,10 +787,17 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _buildMobile(BuildContext context) {
     final isFeed = _bottomNavIndex == NavTab.feed.index;
+    // The feed's search holds back only on the feed tab. A feed search left
+    // open there must neither block a back on another tab nor be closed by
+    // one (the CVE tab's own search bar has its own PopScope, and every
+    // PopScope on the route hears a blocked back).
+    final feedSearchOpen = isFeed && (_showSearchBar || _isSearchMode);
     return PopScope(
-      canPop: !_showSearchBar && !_isSearchMode,
+      canPop: !feedSearchOpen,
       onPopInvokedWithResult: (didPop, result) {
-        if (!didPop && (_showSearchBar || _isSearchMode)) {
+        if (!didPop &&
+            _bottomNavIndex == NavTab.feed.index &&
+            (_showSearchBar || _isSearchMode)) {
           _exitSearch();
         }
       },
@@ -1158,6 +1171,13 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  /// Clears the CVE section's search: the header field and the query the
+  /// CVE list is driven by. Also the list's own "Clear search" button.
+  void _clearCveSearch() {
+    _cveSearchController.clear();
+    setState(() => _cveSearchQuery = '');
+  }
+
   void _clearSearch() {
     _searchController.clear();
     _onSearchChanged('');
@@ -1235,6 +1255,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 child: CveScreen(
                   isActive: isActive,
                   refreshToken: _refreshTokens[section] ?? 0,
+                  searchQuery: _cveSearchQuery,
+                  onClearSearch: _clearCveSearch,
                 ),
               ),
             ],
@@ -1801,6 +1823,13 @@ class _HomeScreenState extends State<HomeScreen> {
   /// section's nested Navigator has a page open.
   Widget _buildDesktopTopBar() {
     final onFeed = _desktopSection == DesktopSection.feed;
+    final onCves = _desktopSection == DesktopSection.cves;
+    // Search acts on the feed and on the CVE list. On CVEs only while the
+    // list is showing: not over a detail or a sheet (the refresh rule).
+    final cveNestedOpen =
+        _nestedNavigatorKey(DesktopSection.cves)?.currentState?.canPop() ??
+        false;
+    final searchEnabled = onFeed || (onCves && !cveNestedOpen);
     final backTarget = _desktopBackTarget();
     return _DesktopHeaderBox(
       key: const ValueKey('desktop-header-band'),
@@ -1828,27 +1857,48 @@ class _HomeScreenState extends State<HomeScreen> {
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: TextField(
-                  controller: _searchController,
-                  enabled: onFeed,
-                  onChanged: _onSearchChanged,
+                  // Per mode, so swapping controllers never reuses the
+                  // other mode's EditableText state.
+                  key: ValueKey(
+                    onCves ? 'desktop-search-cves' : 'desktop-search-feed',
+                  ),
+                  controller: onCves ? _cveSearchController : _searchController,
+                  enabled: searchEnabled,
+                  onChanged: onCves
+                      ? (v) => setState(() => _cveSearchQuery = v)
+                      : _onSearchChanged,
                   // The explicit colour would hide the disabled greying.
                   style: TextStyle(
                     fontSize: 13,
-                    color: onFeed
+                    color: searchEnabled
                         ? _textPrimary
                         : Theme.of(context).disabledColor,
                   ),
                   cursorColor: kRed,
                   textAlignVertical: TextAlignVertical.center,
                   decoration: InputDecoration(
-                    hintText: 'Search articles or #tag...',
+                    hintText: onCves
+                        ? 'Search CVE number, e.g. 2026-1234'
+                        : 'Search articles or #tag...',
                     hintStyle: TextStyle(color: _textMuted, fontSize: 13),
                     prefixIcon: Icon(
                       Icons.search,
                       color: _textMuted,
                       size: 18,
                     ),
-                    suffixIcon: !onFeed || _searchQuery.isEmpty
+                    suffixIcon: onCves
+                        ? (!searchEnabled || _cveSearchQuery.isEmpty
+                              ? null
+                              : IconButton(
+                                  icon: Icon(
+                                    Icons.clear,
+                                    size: 16,
+                                    color: _textMuted,
+                                  ),
+                                  onPressed: _clearCveSearch,
+                                  tooltip: 'Clear search',
+                                ))
+                        : !onFeed || _searchQuery.isEmpty
                         ? null
                         : IconButton(
                             icon: Icon(
