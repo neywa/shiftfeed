@@ -77,6 +77,7 @@ const _filterColumns = [
   'components',
   'fix_status',
   'node_os_only',
+  'cve_id',
 ];
 
 void main() {
@@ -237,6 +238,41 @@ void main() {
       expect(p['families'], 'ov.{"OpenShift GitOps"}');
       expect(p['node_os_only'], 'eq.false');
       expect(p['order'], 'last_fix_date.desc.nullslast,cve_id.asc.nullslast');
+    });
+  });
+
+  group('fetchCveRecords id search', () {
+    test('idTerm sends cve_id ilike, anywhere in the id', () async {
+      final p = await recordsParams(
+        filters: const CveFilters(idTerm: '2026-12'),
+      );
+      // ignore: avoid_print
+      print('cve_id param as sent: ${p['cve_id']}');
+      expect(p['cve_id'], 'ilike.%2026-12%');
+    });
+
+    test('idTerm is ANDed with a severity filter and the sort', () async {
+      final p = await recordsParams(
+        sort: CveSort.number,
+        filters: const CveFilters(
+          severities: {CveSeverity.high},
+          idTerm: '1234',
+        ),
+      );
+      expect(p['cve_id'], 'ilike.%1234%');
+      expect(p['severity'], 'in.("high","important")');
+      expect(
+        p['order'],
+        'cve_year.desc.nullslast,cve_seq.desc.nullslast,'
+        'cve_id.asc.nullslast',
+      );
+    });
+
+    test('a null or empty idTerm sends no cve_id param', () async {
+      expect((await recordsParams()).containsKey('cve_id'), isFalse);
+      fake.requests.clear();
+      final p = await recordsParams(filters: const CveFilters(idTerm: ''));
+      expect(p.containsKey('cve_id'), isFalse);
     });
   });
 

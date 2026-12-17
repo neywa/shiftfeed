@@ -49,6 +49,9 @@ class RecordsCall {
   final CveSort sort;
   final int offset;
   RecordsCall(this.filters, this.sort, this.offset);
+
+  /// The CVE number search term sent, if any.
+  String? get idTerm => filters.idTerm;
 }
 
 /// A [CveRepository] that never touches Supabase. Every call is recorded;

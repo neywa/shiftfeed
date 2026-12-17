@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
+import '../models/cve_id_query.dart';
 import '../models/cve_record.dart';
 import '../models/cve_severity.dart';
 import '../repositories/cve_repository.dart';
@@ -85,12 +88,20 @@ class CveScreen extends StatefulWidget {
   /// Clock for the stale check ([kSectionStaleAfter]); a test seam.
   final DateTime Function() now;
 
+  /// A CVE number search driven from outside (the desktop shell's search
+  /// field). Changes are parsed and debounced like the screen's own field.
+  /// When non-null the screen shows no search UI of its own: no search
+  /// app bar, and no "Clear search" button, since it doesn't own the text.
+  /// Mobile leaves it null and searches through its own app bar.
+  final String? searchQuery;
+
   const CveScreen({
     super.key,
     this.isActive = true,
     this.refreshToken = 0,
     this.isTab = false,
     this.repository,
+    this.searchQuery,
     @visibleForTesting this.now = DateTime.now,
   });
 
@@ -135,15 +146,36 @@ class _CveScreenState extends State<CveScreen> {
   /// launch.
   bool _filtersExpanded = false;
 
+  /// The same delay as the component search's.
+  static const Duration _searchDebounceDelay = Duration(milliseconds: 300);
+
+  /// Mobile's search app bar: open or not, and its text. The State is kept
+  /// alive in the IndexedStack, so a search left open on another tab is
+  /// still there on return.
+  bool _searchOpen = false;
+  final TextEditingController _searchController = TextEditingController();
+  final FocusNode _searchFocus = FocusNode();
+  Timer? _searchDebounce;
+
+  /// The search [_load] applies. It changes only after the debounce (or at
+  /// once for an explicit clear), never per keystroke. Not a filter:
+  /// [_hasAnyFilter] and the FILTERS count ignore it.
+  CveIdQuery _query = const CveIdQuery.empty();
+
   @override
   void initState() {
     super.initState();
     _scrollController.addListener(_onScroll);
+    // Driven from outside: the first load already carries the search.
+    _query = CveIdQuery.parse(widget.searchQuery ?? '');
     _load();
   }
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
+    _searchController.dispose();
+    _searchFocus.dispose();
     _scrollController.dispose();
     _controlsScrollController.dispose();
     super.dispose();
@@ -153,7 +185,51 @@ class _CveScreenState extends State<CveScreen> {
   void didUpdateWidget(CveScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!oldWidget.isActive && widget.isActive) _reloadOnRevisit();
+    // A hidden tab keeps its State and its focus: drop the keyboard rather
+    // than leave it up over another tab. The text stays.
+    if (oldWidget.isActive && !widget.isActive) _searchFocus.unfocus();
     if (oldWidget.refreshToken != widget.refreshToken) _refreshNow();
+    if (oldWidget.searchQuery != widget.searchQuery) {
+      _onSearchChanged(widget.searchQuery ?? '');
+    }
+  }
+
+  /// Every search text change comes through here. After
+  /// [_searchDebounceDelay] (at once when [immediate]: the Clear buttons
+  /// and closing the bar) the text is parsed, and [_load] runs only if the
+  /// parsed query differs from the applied one, so a trailing space or a
+  /// burst of keystrokes costs no extra request.
+  void _onSearchChanged(String raw, {bool immediate = false}) {
+    _searchDebounce?.cancel();
+    void apply() {
+      if (!mounted) return;
+      final next = CveIdQuery.parse(raw);
+      if (next == _query) return;
+      setState(() => _query = next);
+      _load();
+    }
+
+    if (immediate) {
+      apply();
+    } else {
+      _searchDebounce = Timer(_searchDebounceDelay, apply);
+    }
+  }
+
+  void _openSearch() => setState(() => _searchOpen = true);
+
+  /// Back arrow or system back: clear the text and reload without it.
+  void _closeSearch() {
+    _searchController.clear();
+    setState(() => _searchOpen = false);
+    _onSearchChanged('', immediate: true);
+  }
+
+  /// The empty state's "Clear search": empties the field, keeps the bar.
+  void _clearSearch() {
+    _searchController.clear();
+    setState(() {});
+    _onSearchChanged('', immediate: true);
   }
 
   /// The shell's refresh button: reload page one now. After the frame, as
@@ -191,6 +267,7 @@ class _CveScreenState extends State<CveScreen> {
     components: _selection.components,
     fixStatuses: _selection.fixStatuses,
     hideNodeOsOnly: _selection.hideNodeOsOnly,
+    idTerm: _query.isValid ? _query.term : null,
   );
 
   bool get _hasAnyFilter => _severities.isNotEmpty || !_selection.isEmpty;
@@ -207,6 +284,18 @@ class _CveScreenState extends State<CveScreen> {
   /// change comes through here, which is what resets pagination.
   Future<void> _load() async {
     final gen = ++_loadGen;
+    if (_query.isInvalid) {
+      // Not a CVE number: no request, the hint state instead of rows. The
+      // bumped generation drops any request still in flight.
+      setState(() {
+        _records = [];
+        _isLoading = false;
+        _loadFailed = false;
+        _isLoadingMore = false;
+        _hasMore = false;
+      });
+      return;
+    }
     setState(() {
       _isLoading = true;
       _loadFailed = false;
@@ -379,15 +468,20 @@ class _CveScreenState extends State<CveScreen> {
   Widget build(BuildContext context) {
     final bg = bgOf(context);
 
-    return Scaffold(
+    final scaffold = Scaffold(
       backgroundColor: bg,
-      appBar: widget.isTab
-          // Nothing here responds to search or the card view mode, so both
-          // stay greyed out. The control block is in the scrolling body,
+      appBar: widget.isTab && _searchOpen
+          ? _buildSearchAppBar()
+          : widget.isTab
+          // Search opens the CVE number search bar; the card view mode
+          // means nothing here, so it stays greyed out. The control block is in the scrolling body,
           // not in MainAppBar.bottom, so bottomHeight stays 0. Moving it
           // into the app bar would need a measured bottomHeight (see
           // FilterPill.heightOf); cve_controls_layout_test pins this.
-          ? MainAppBar(leadingActions: _buildAppBarActions())
+          ? MainAppBar(
+              onSearch: widget.searchQuery == null ? _openSearch : null,
+              leadingActions: _buildAppBarActions(),
+            )
           : DesktopSectionScope.maybeOf(context) != null
           // In a desktop section the shell's header band is the only bar.
           ? null
@@ -420,6 +514,68 @@ class _CveScreenState extends State<CveScreen> {
             ),
           ),
         ],
+      ),
+    );
+    if (!widget.isTab) return scaffold;
+    // System back closes an open search first. Only while this tab is the
+    // visible one: the IndexedStack keeps this State mounted on other
+    // tabs, and a hidden tab must never block back.
+    return PopScope(
+      canPop: !(_searchOpen && widget.isActive),
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _searchOpen) _closeSearch();
+      },
+      child: scaffold,
+    );
+  }
+
+  /// Mobile's CVE number search bar, in place of [MainAppBar] while open.
+  /// Modelled on the feed's. Its bottom is exactly the 1dp red rule, so its
+  /// height is MainAppBar's for this tab (kToolbarHeight + 1, no
+  /// bottomHeight) and the list below doesn't move when it opens.
+  PreferredSizeWidget _buildSearchAppBar() {
+    final secondary = textSecondaryOf(context);
+    return AppBar(
+      automaticallyImplyLeading: false,
+      backgroundColor: bgOf(context),
+      leading: IconButton(
+        icon: Icon(Icons.arrow_back, color: secondary),
+        onPressed: _closeSearch,
+        tooltip: 'Close search',
+      ),
+      titleSpacing: 0,
+      title: TextField(
+        key: const ValueKey('cve-search-field'),
+        controller: _searchController,
+        focusNode: _searchFocus,
+        autofocus: true,
+        onChanged: (raw) {
+          // Rebuild for the Clear button; the query waits for the debounce.
+          setState(() {});
+          _onSearchChanged(raw);
+        },
+        textInputAction: TextInputAction.search,
+        style: TextStyle(color: textPrimaryOf(context), fontSize: 15),
+        cursorColor: kRed,
+        decoration: InputDecoration(
+          hintText: 'Search CVE number, e.g. 2026-1234',
+          hintStyle: TextStyle(color: textMutedOf(context), fontSize: 15),
+          border: InputBorder.none,
+          isDense: true,
+        ),
+      ),
+      actions: [
+        if (_searchController.text.isNotEmpty)
+          IconButton(
+            icon: Icon(Icons.clear, color: secondary, size: 20),
+            onPressed: _clearSearch,
+            tooltip: 'Clear',
+          ),
+        const SizedBox(width: 4),
+      ],
+      bottom: PreferredSize(
+        preferredSize: const Size.fromHeight(1),
+        child: Container(height: 1, color: kRed),
       ),
     );
   }
@@ -649,43 +805,83 @@ class _CveScreenState extends State<CveScreen> {
     );
   }
 
+  /// The empty state, or the search hint in its place. In order: a query
+  /// that is not a CVE number (no request was made), a search with no
+  /// match, then the unchanged no-search states.
   Widget _buildEmpty() {
     final filtered = _hasAnyFilter;
     final buttonStyle = OutlinedButton.styleFrom(
       foregroundColor: kRed,
       side: BorderSide(color: kRed.withValues(alpha: 0.5)),
     );
+    final clearFilters = OutlinedButton.icon(
+      onPressed: _clearFilters,
+      icon: const Icon(Icons.clear, size: 16),
+      label: const Text('Clear filters'),
+      style: buttonStyle,
+    );
+
+    final IconData icon;
+    final String message;
+    final List<Widget> buttons;
+    if (_query.isInvalid) {
+      icon = Icons.search;
+      message = 'Search by CVE number, e.g. 2026-1234';
+      buttons = const [];
+    } else if (_query.isValid) {
+      icon = Icons.search;
+      message =
+          'No CVEs match "${_query.term}"${filtered ? ' with these filters' : ''}';
+      buttons = [
+        // Driven from outside, the screen doesn't own the text to clear.
+        if (widget.searchQuery == null)
+          OutlinedButton.icon(
+            onPressed: _clearSearch,
+            icon: const Icon(Icons.clear, size: 16),
+            label: const Text('Clear search'),
+            style: buttonStyle,
+          ),
+        if (filtered) clearFilters,
+      ];
+    } else if (filtered) {
+      icon = Icons.filter_alt_off;
+      message = 'No CVEs match these filters';
+      buttons = [clearFilters];
+    } else {
+      icon = Icons.shield_outlined;
+      message = 'No CVEs tracked yet';
+      buttons = [
+        OutlinedButton.icon(
+          onPressed: _load,
+          icon: const Icon(Icons.refresh, size: 16),
+          label: const Text('Retry'),
+          style: buttonStyle,
+        ),
+      ];
+    }
+
     return Center(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 48),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
-              filtered ? Icons.filter_alt_off : Icons.shield_outlined,
-              size: 48,
-              color: textMutedOf(context),
-            ),
+            Icon(icon, size: 48, color: textMutedOf(context)),
             const SizedBox(height: 16),
             Text(
-              filtered ? 'No CVEs match these filters' : 'No CVEs tracked yet',
+              message,
               textAlign: TextAlign.center,
               style: TextStyle(color: textSecondaryOf(context)),
             ),
             const SizedBox(height: 16),
-            if (filtered)
-              OutlinedButton.icon(
-                onPressed: _clearFilters,
-                icon: const Icon(Icons.clear, size: 16),
-                label: const Text('Clear filters'),
-                style: buttonStyle,
-              )
-            else
-              OutlinedButton.icon(
-                onPressed: _load,
-                icon: const Icon(Icons.refresh, size: 16),
-                label: const Text('Retry'),
-                style: buttonStyle,
+            if (buttons.isNotEmpty)
+              // A Wrap, so two buttons stack rather than overflow on a
+              // phone at large text scales.
+              Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 8,
+                runSpacing: 8,
+                children: buttons,
               ),
           ],
         ),
