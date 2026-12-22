@@ -10,7 +10,6 @@ import '../widgets/cve_record_row.dart'
 import '../widgets/error_state.dart';
 import '../widgets/filter_pill.dart';
 import '../widgets/offline_banner.dart';
-import 'desktop_scroll_link.dart';
 import 'desktop_sections.dart';
 
 /// The feed's release green (also a private constant in home_screen,
@@ -154,13 +153,7 @@ class _ReleasesScreenState extends State<ReleasesScreen> {
       _loadFailed = false;
       _isLoadingMore = false;
     });
-    // A program's scroll: on desktop the right panel must not follow it.
-    if (_scrollController.hasClients) {
-      DesktopScrollLink.runWithoutFollowing(
-        context,
-        () => _scrollController.jumpTo(0),
-      );
-    }
+    if (_scrollController.hasClients) _scrollController.jumpTo(0);
     try {
       final rows = await _repository.fetchReleases(
         limit: _pageSize,
@@ -316,14 +309,10 @@ class _ReleasesScreenState extends State<ReleasesScreen> {
     // so its scrolled-under tint would be a false cue. The notifications
     // stop here, above the app bar's observer and below the
     // RefreshIndicator and scrollbar, which still see them.
-    // Inside a desktop section (no app bar) they go on up, because the
-    // shell's one-scroll link (DesktopScrollLink) finds the centre and makes
-    // the right panel follow it through them.
-    final swallow = DesktopSectionScope.maybeOf(context) == null;
     return NotificationListener<ScrollMetricsNotification>(
-      onNotification: (_) => swallow,
+      onNotification: (_) => true,
       child: NotificationListener<ScrollNotification>(
-        onNotification: (_) => swallow,
+        onNotification: (_) => true,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

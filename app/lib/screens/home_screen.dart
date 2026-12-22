@@ -37,7 +37,6 @@ import '../widgets/sidebar_section_header.dart';
 import '../widgets/source_icon.dart';
 import 'bookmarks_screen.dart';
 import 'cve_screen.dart';
-import 'desktop_scroll_link.dart';
 import 'desktop_sections.dart';
 import 'nav_tabs.dart';
 import 'releases_screen.dart';
@@ -192,29 +191,6 @@ class _HomeScreenState extends State<HomeScreen> {
   late final _CanPopObserver _settingsObserver = _CanPopObserver(
     _onNestedStackChanged,
   );
-
-  /// The desktop shell's one-scroll link (see [DesktopScrollLink]): the
-  /// right panel follows the centre and the wheel over the side panels moves
-  /// the centre. Built with the first desktop layout; never on mobile.
-  DesktopScrollLink? _scrollLink;
-
-  DesktopScrollLink get _desktopScrollLink => _scrollLink ??= DesktopScrollLink(
-        current: () => _desktopSection,
-        blocked: _sidePanelsBlocked,
-      );
-
-  /// True while the current section's nested Navigator has a bottom sheet
-  /// (any non-page route) on top: the wheel over the side panels then moves
-  /// nothing.
-  bool _sidePanelsBlocked() {
-    final top = _nestedObserver(_desktopSection)?.top;
-    return top != null && top is! PageRoute;
-  }
-
-  /// A program's scroll of a centre list: on desktop the right panel must
-  /// not follow it (see [DesktopScrollLink.withoutFollowing]).
-  T _withoutFollowing<T>(T Function() fn) =>
-      _scrollLink == null ? fn() : _scrollLink!.withoutFollowing(fn);
 
   bool _isSearchMode = false;
   List<Article> _searchResults = [];
@@ -387,7 +363,6 @@ class _HomeScreenState extends State<HomeScreen> {
     _searchDebounce?.cancel();
     _statusTimer?.cancel();
     _lifecycle?.dispose();
-    _scrollLink?.dispose();
     EntitlementService.instance.removeListener(_onEntitlementChanged);
     super.dispose();
   }
@@ -700,12 +675,10 @@ class _HomeScreenState extends State<HomeScreen> {
     );
     _onSearchChanged(tagQuery);
     if (_scrollController.hasClients) {
-      _withoutFollowing(
-        () => _scrollController.animateTo(
-          0,
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.easeOut,
-        ),
+      _scrollController.animateTo(
+        0,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOut,
       );
     }
   }
@@ -1242,7 +1215,6 @@ class _HomeScreenState extends State<HomeScreen> {
                           current: _desktopSection,
                           builder: _buildDesktopSection,
                           onBack: _onDesktopBack,
-                          scrollLink: _desktopScrollLink,
                         ),
                       ),
                     ],
@@ -1473,10 +1445,6 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildLeftSidebar() {
-    // With a sheet open in the section, the sources don't scroll either.
-    final sourcesPhysics = _sidePanelsBlocked()
-        ? const NeverScrollableScrollPhysics()
-        : null;
     return Container(
       width: 240,
       decoration: BoxDecoration(
@@ -1517,106 +1485,91 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
           ),
-          // Everything below the title block: a wheel here that the sources
-          // list can't use moves the centre (see DesktopScrollLink). The
-          // title block, like the header band, scrolls nothing.
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            child: Column(
+              children: [
+                _navItem(
+                  icon: Icons.grid_view_rounded,
+                  label: 'All News',
+                  selected: _desktopSection == DesktopSection.feed &&
+                      _selectedSource == null,
+                  onTap: () => _showFeedFor(null),
+                ),
+                _sectionNavItem(
+                  icon: Icons.verified_outlined,
+                  label: 'OCP Versions',
+                  section: DesktopSection.versions,
+                ),
+                _sectionNavItem(
+                  icon: Icons.shield_outlined,
+                  label: 'CVE Alerts',
+                  section: DesktopSection.cves,
+                ),
+                _sectionNavItem(
+                  icon: Icons.new_releases_outlined,
+                  label: 'Releases',
+                  section: DesktopSection.releases,
+                ),
+                _sectionNavItem(
+                  icon: Icons.bookmark_outline,
+                  label: 'Saved',
+                  section: DesktopSection.saved,
+                ),
+                _sectionNavItem(
+                  icon: Icons.add_link_outlined,
+                  label: 'Submit a Link',
+                  section: DesktopSection.submit,
+                ),
+                _sectionNavItem(
+                  icon: Icons.settings_outlined,
+                  label: 'Settings',
+                  section: DesktopSection.settings,
+                ),
+              ],
+            ),
+          ),
+          Divider(color: _border, height: 1),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                'SOURCES',
+                style: AppTextStyles.sectionLabel.copyWith(color: _textMuted),
+              ),
+            ),
+          ),
           Expanded(
-            child: Listener(
-              behavior: HitTestBehavior.translucent,
-              onPointerSignal: _desktopScrollLink.onWheel,
-              child: Column(
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                    child: Column(
-                      children: [
-                        _navItem(
-                          icon: Icons.grid_view_rounded,
-                          label: 'All News',
-                          selected: _desktopSection == DesktopSection.feed &&
-                              _selectedSource == null,
-                          onTap: () => _showFeedFor(null),
-                        ),
-                        _sectionNavItem(
-                          icon: Icons.verified_outlined,
-                          label: 'OCP Versions',
-                          section: DesktopSection.versions,
-                        ),
-                        _sectionNavItem(
-                          icon: Icons.shield_outlined,
-                          label: 'CVE Alerts',
-                          section: DesktopSection.cves,
-                        ),
-                        _sectionNavItem(
-                          icon: Icons.new_releases_outlined,
-                          label: 'Releases',
-                          section: DesktopSection.releases,
-                        ),
-                        _sectionNavItem(
-                          icon: Icons.bookmark_outline,
-                          label: 'Saved',
-                          section: DesktopSection.saved,
-                        ),
-                        _sectionNavItem(
-                          icon: Icons.add_link_outlined,
-                          label: 'Submit a Link',
-                          section: DesktopSection.submit,
-                        ),
-                        _sectionNavItem(
-                          icon: Icons.settings_outlined,
-                          label: 'Settings',
-                          section: DesktopSection.settings,
-                        ),
-                      ],
-                    ),
-                  ),
-                  Divider(color: _border, height: 1),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        'SOURCES',
-                        style: AppTextStyles.sectionLabel.copyWith(color: _textMuted),
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    // Where LINKS goes depends on the room below the SOURCES heading.
-                    child: LayoutBuilder(
-                      builder: (context, constraints) {
-                        if (constraints.maxHeight >= kLeftPanelLinksPinMinHeight) {
-                          // Pinned at the bottom; the sources scroll above it.
-                          return Column(
-                            children: [
-                              Expanded(
-                                child: ListView(
-                                  padding: EdgeInsets.zero,
-                                  physics: sourcesPhysics,
-                                  children: [
-                                    for (final s in _sources) _sourceItem(s),
-                                  ],
-                                ),
-                              ),
-                              const LeftPanelLinks(),
-                            ],
-                          );
-                        }
-                        // A short window: LINKS is the list's last item, so it never
-                        // squeezes the sources or overflows.
-                        return ListView(
+            // Where LINKS goes depends on the room below the SOURCES heading.
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                if (constraints.maxHeight >= kLeftPanelLinksPinMinHeight) {
+                  // Pinned at the bottom; the sources scroll above it.
+                  return Column(
+                    children: [
+                      Expanded(
+                        child: ListView(
                           padding: EdgeInsets.zero,
-                          physics: sourcesPhysics,
                           children: [
                             for (final s in _sources) _sourceItem(s),
-                            const LeftPanelLinks(),
                           ],
-                        );
-                      },
-                    ),
-                  ),
-                ],
-              ),
+                        ),
+                      ),
+                      const LeftPanelLinks(),
+                    ],
+                  );
+                }
+                // A short window: LINKS is the list's last item, so it never
+                // squeezes the sources or overflows.
+                return ListView(
+                  padding: EdgeInsets.zero,
+                  children: [
+                    for (final s in _sources) _sourceItem(s),
+                    const LeftPanelLinks(),
+                  ],
+                );
+              },
             ),
           ),
         ],
@@ -2076,7 +2029,6 @@ class _HomeScreenState extends State<HomeScreen> {
     final topSources = sortedSources.take(4).toList();
     final maxCount = _stableSourceCounts.values
         .fold(0, (a, b) => a > b ? a : b);
-    final link = _desktopScrollLink;
 
     return Container(
       key: const ValueKey('desktop-right-sidebar'),
@@ -2085,141 +2037,119 @@ class _HomeScreenState extends State<HomeScreen> {
         color: _surface,
         border: Border(left: BorderSide(color: _border)),
       ),
-      // The panel follows the centre and the wheel over it moves the centre
-      // (see DesktopScrollLink). The outer Listener catches the wheel below
-      // short content; the inner one sits inside the scroll view, so it
-      // registers before the panel's own Scrollable, which therefore never
-      // scrolls by wheel. Touch drags still move the panel alone. No
-      // scrollbar of its own: its position is the centre's.
-      child: Listener(
-        behavior: HitTestBehavior.translucent,
-        onPointerSignal: link.onWheel,
-        child: ScrollConfiguration(
-          behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
-          child: SingleChildScrollView(
-            controller: link.panelController,
-            child: Listener(
-              behavior: HitTestBehavior.translucent,
-              onPointerSignal: link.onWheel,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 81, 20, 20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    LatestOcpReleasesSidebar(
-                      versions: _displayedOcpVersions,
-                      onViewAll: () => _showSection(DesktopSection.versions),
-                      onCopy: _copyVersionSummary,
-                    ),
-                    // The desktop/web entry point to the CVE catalogue: the
-                    // counterpart of the mobile bottom-nav tab. Hidden when empty.
-                    LatestCvesSidebar(
-                      records: _latestCves,
-                      onViewAll: () => _showSection(DesktopSection.cves),
-                      onOpen: _openCveDetail,
-                    ),
-                    LatestReleasesSidebar(
-                      articles: _latestReleases,
-                      onViewAll: () => _showSection(DesktopSection.releases),
-                      onOpen: (article) => _onArticleTap(article, desktop: true),
-                    ),
-                    Text(
-                      "THIS WEEK'S TOP SOURCES",
-                      style: AppTextStyles.sectionLabel.copyWith(color: _textMuted),
-                    ),
-                    const SizedBox(height: 16),
-                    if (_stableSourceCounts.isEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 8),
-                        child: Text(
-                          'Loading...',
-                          style: AppTextStyles.caption.copyWith(color: _textMuted),
-                        ),
-                      )
-                    else
-                      ...[
-                        for (final entry in topSources) ...[
-                          _topSourceRow(entry.key, entry.value, maxCount),
-                          const SizedBox(height: 12),
-                        ],
-                      ],
-                    const SizedBox(height: 12),
-                    Divider(color: _border),
-                    const SizedBox(height: 24),
-                    Text(
-                      'POPULAR TAGS',
-                      style: AppTextStyles.sectionLabel.copyWith(color: _textMuted),
-                    ),
-                    const SizedBox(height: 16),
-                    if (_topTags.isEmpty)
-                      Text(
-                        'Loading...',
-                        style: AppTextStyles.caption.copyWith(color: _textMuted),
-                      )
-                    else
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: _topTags.map((tag) {
-                          final isSelected = _searchQuery == '#$tag';
-                          return GestureDetector(
-                            onTap: () {
-                              _showSection(DesktopSection.feed);
-                              final tagQuery = '#$tag';
-                              _searchController.text = tagQuery;
-                              _onSearchChanged(tagQuery);
-                              if (_scrollController.hasClients) {
-                                _withoutFollowing(
-                                  () => _scrollController.animateTo(
-                                    0,
-                                    duration: const Duration(milliseconds: 300),
-                                    curve: Curves.easeOut,
-                                  ),
-                                );
-                              }
-                            },
-                            child: MouseRegion(
-                              cursor: SystemMouseCursors.click,
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 5,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: isSelected
-                                      ? kRed.withValues(alpha: 0.15)
-                                      : _surface2,
-                                  border: Border.all(
-                                    color: isSelected ? kRed : _border,
-                                    width: isSelected ? 1 : 0.5,
-                                  ),
-                                  borderRadius: BorderRadius.circular(4),
-                                ),
-                                child: Text(
-                                  '#$tag',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: isSelected ? kRed : _textSecondary,
-                                    letterSpacing: 0.5,
-                                    fontWeight: isSelected
-                                        ? FontWeight.w600
-                                        : FontWeight.normal,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          );
-                        }).toList(),
-                      ),
-                    const SizedBox(height: 24),
-                    Divider(color: _border),
-                    const SizedBox(height: 24),
-                    _systemStatusCard(),
-                  ],
-                ),
-              ),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 81, 20, 20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            LatestOcpReleasesSidebar(
+              versions: _displayedOcpVersions,
+              onViewAll: () => _showSection(DesktopSection.versions),
+              onCopy: _copyVersionSummary,
             ),
-          ),
+            // The desktop/web entry point to the CVE catalogue: the
+            // counterpart of the mobile bottom-nav tab. Hidden when empty.
+            LatestCvesSidebar(
+              records: _latestCves,
+              onViewAll: () => _showSection(DesktopSection.cves),
+              onOpen: _openCveDetail,
+            ),
+            LatestReleasesSidebar(
+              articles: _latestReleases,
+              onViewAll: () => _showSection(DesktopSection.releases),
+              onOpen: (article) => _onArticleTap(article, desktop: true),
+            ),
+            Text(
+              "THIS WEEK'S TOP SOURCES",
+              style: AppTextStyles.sectionLabel.copyWith(color: _textMuted),
+            ),
+            const SizedBox(height: 16),
+            if (_stableSourceCounts.isEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  'Loading...',
+                  style: AppTextStyles.caption.copyWith(color: _textMuted),
+                ),
+              )
+            else
+              ...[
+                for (final entry in topSources) ...[
+                  _topSourceRow(entry.key, entry.value, maxCount),
+                  const SizedBox(height: 12),
+                ],
+              ],
+            const SizedBox(height: 12),
+            Divider(color: _border),
+            const SizedBox(height: 24),
+            Text(
+              'POPULAR TAGS',
+              style: AppTextStyles.sectionLabel.copyWith(color: _textMuted),
+            ),
+            const SizedBox(height: 16),
+            if (_topTags.isEmpty)
+              Text(
+                'Loading...',
+                style: AppTextStyles.caption.copyWith(color: _textMuted),
+              )
+            else
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: _topTags.map((tag) {
+                  final isSelected = _searchQuery == '#$tag';
+                  return GestureDetector(
+                    onTap: () {
+                      _showSection(DesktopSection.feed);
+                      final tagQuery = '#$tag';
+                      _searchController.text = tagQuery;
+                      _onSearchChanged(tagQuery);
+                      if (_scrollController.hasClients) {
+                        _scrollController.animateTo(
+                          0,
+                          duration: const Duration(milliseconds: 300),
+                          curve: Curves.easeOut,
+                        );
+                      }
+                    },
+                    child: MouseRegion(
+                      cursor: SystemMouseCursors.click,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: isSelected
+                              ? kRed.withValues(alpha: 0.15)
+                              : _surface2,
+                          border: Border.all(
+                            color: isSelected ? kRed : _border,
+                            width: isSelected ? 1 : 0.5,
+                          ),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          '#$tag',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: isSelected ? kRed : _textSecondary,
+                            letterSpacing: 0.5,
+                            fontWeight: isSelected
+                                ? FontWeight.w600
+                                : FontWeight.normal,
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                }).toList(),
+              ),
+            const SizedBox(height: 24),
+            Divider(color: _border),
+            const SizedBox(height: 24),
+            _systemStatusCard(),
+          ],
         ),
       ),
     );
