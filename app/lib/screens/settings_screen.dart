@@ -149,8 +149,7 @@ class SettingsScreen extends StatelessWidget {
     );
 
     return Scaffold(
-      // Nothing here responds to search or the card view mode, so both stay
-      // greyed out.
+      // Nothing here responds to search, so it stays greyed out.
       appBar: isTab
           ? const MainAppBar()
           : DesktopSectionScope.maybeOf(context) != null

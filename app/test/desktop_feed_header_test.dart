@@ -6,7 +6,7 @@
 //   tables' y, at text scale 1.0 and 1.3;
 // - the divider doesn't move between the feed's own states (loading, rows,
 //   empty, error, searching, search results, search empty);
-// - the grid and the list clip at the divider when scrolled;
+// - the list clips at the divider when scrolled;
 // - LATEST is selected and TOP says "Coming soon".
 //
 // Supabase runs against a fake HTTP client, as in desktop_header_test.dart.

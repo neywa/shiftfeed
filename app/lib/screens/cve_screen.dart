@@ -480,11 +480,11 @@ class _CveScreenState extends State<CveScreen> {
       appBar: widget.isTab && _searchOpen
           ? _buildSearchAppBar()
           : widget.isTab
-          // Search opens the CVE number search bar; the card view mode
-          // means nothing here, so it stays greyed out. The control block is in the scrolling body,
-          // not in MainAppBar.bottom, so bottomHeight stays 0. Moving it
-          // into the app bar would need a measured bottomHeight (see
-          // FilterPill.heightOf); cve_controls_layout_test pins this.
+          // Search opens the CVE number search bar. The control block is in
+          // the scrolling body, not in MainAppBar.bottom, so bottomHeight
+          // stays 0. Moving it into the app bar would need a measured
+          // bottomHeight (see FilterPill.heightOf); cve_controls_layout_test
+          // pins this.
           ? MainAppBar(
               onSearch: widget.searchQuery == null ? _openSearch : null,
               leadingActions: _buildAppBarActions(),

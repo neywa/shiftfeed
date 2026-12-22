@@ -1,14 +1,14 @@
 // The desktop shell's header band, in the real HomeScreen:
 // - it sits above the centre column on every section, as tall as the left
 //   sidebar's title block, so the two dividers share one row;
-// - search and the view toggle work on the feed only;
+// - search works on the feed and CVEs only;
 // - refresh reloads Versions, CVEs and Releases, and is disabled on Saved,
 //   Submit and Settings, and while a CVE detail is open;
 // - it is the only bar: no section, CVE detail, About or CVE notifications
 //   shows an AppBar or title, and each starts right under the band;
 // - a sub-page on a nested Navigator puts a Back arrow at the band's left,
 //   never over a bottom sheet;
-// - the feed grid clips its cards to its own viewport.
+// - the feed list clips its cards to its own viewport.
 //
 // Supabase runs against a fake HTTP client, as in home_cve_section_test.dart.
 import 'dart:convert';

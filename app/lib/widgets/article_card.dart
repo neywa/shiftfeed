@@ -223,9 +223,9 @@ class ArticleCard extends StatelessWidget {
     );
   }
 
-  // The save button. Lives in the footer row, right-aligned. Capped to the 20dp source-icon height: `constraints`
-  // alone isn't enough because IconButton's ButtonStyle enforces a 48dp tap
-  // target, so shrinkWrap it too.
+  // The save button. Lives in the footer row, right-aligned. Capped to the
+  // 20dp source-icon height: `constraints` alone isn't enough because
+  // IconButton's ButtonStyle enforces a 48dp tap target, so shrinkWrap it too.
   Widget _buildBookmarkButton(Color muted,
       {AlignmentGeometry alignment = Alignment.center}) {
     return IconButton(
