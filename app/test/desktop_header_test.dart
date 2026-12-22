@@ -13,7 +13,10 @@
 // Supabase runs against a fake HTTP client, as in home_cve_section_test.dart.
 import 'dart:convert';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:provider/provider.dart';
@@ -29,6 +32,7 @@ import 'package:shiftfeed/screens/settings_screen.dart';
 import 'package:shiftfeed/screens/submit_screen.dart';
 import 'package:shiftfeed/screens/versions_screen.dart';
 import 'package:shiftfeed/services/entitlement_service.dart';
+import 'package:shiftfeed/theme/app_theme.dart';
 import 'package:shiftfeed/theme/theme_notifier.dart';
 import 'package:shiftfeed/widgets/article_card.dart';
 import 'package:shiftfeed/widgets/brand_title.dart';
@@ -145,8 +149,12 @@ void main() {
 
   setUp(fake.requests.clear);
 
-  Future<void> pumpHome(WidgetTester tester, {double textScale = 1.0}) async {
-    setSurface(tester, 1280, heightDp: 800);
+  Future<void> pumpHome(
+    WidgetTester tester, {
+    double textScale = 1.0,
+    double width = 1280,
+  }) async {
+    setSurface(tester, width, heightDp: 800);
     await tester.pumpWidget(
       MultiProvider(
         providers: [
@@ -249,6 +257,9 @@ void main() {
   );
   TextField search(WidgetTester tester) => tester.widget<TextField>(
     find.descendant(of: band, matching: find.byType(TextField)),
+  );
+  EditableText editable(WidgetTester tester) => tester.widget<EditableText>(
+    find.descendant(of: band, matching: find.byType(EditableText)),
   );
 
   group('one header row', () {
@@ -509,16 +520,190 @@ void main() {
         expect(search(tester).controller!.text, isEmpty);
         expect(find.byTooltip('Clear search'), findsNothing, reason: section);
       } else {
+        // Its own field, saying so, never the feed's text.
         expect(search(tester).enabled, isFalse, reason: section);
-        // The query stays, its clear button doesn't.
-        expect(search(tester).controller!.text, 'istio');
+        expect(
+          search(tester).key,
+          const ValueKey('desktop-search-none'),
+          reason: section,
+        );
+        expect(
+          search(tester).decoration!.hintText,
+          'No search on this screen',
+          reason: section,
+        );
+        expect(editable(tester).controller.text, isEmpty, reason: section);
+        expect(find.text('istio'), findsNothing, reason: section);
         expect(find.byTooltip('Clear search'), findsNothing, reason: section);
       }
     }
 
+    // The feed's text and query were kept underneath.
     await nav(tester, 'All News');
     expect(search(tester).enabled, isNot(false));
+    expect(search(tester).controller!.text, 'istio');
     expect(find.byTooltip('Clear search'), findsOneWidget);
+  });
+
+  group('search field states', () {
+    final box = find.byKey(const ValueKey('desktop-search-box'));
+    final icon = find.byKey(const ValueKey('desktop-search-icon'));
+    Finder text() =>
+        find.descendant(of: band, matching: find.byType(EditableText));
+    Color borderColour(WidgetTester t) =>
+        ((t.widget<Container>(box).foregroundDecoration! as BoxDecoration)
+                    .border!
+                as Border)
+            .top
+            .color;
+
+    testWidgets('the field, icon and text stay put across Ready, Searching '
+        'and No search here', (tester) async {
+      await pumpHome(tester);
+      final ready = (
+        tester.getRect(box),
+        tester.getRect(icon),
+        tester.getRect(text()).left,
+        bandBottom(tester),
+      );
+
+      await tester.tap(searchField());
+      await tester.enterText(searchField(), 'istio');
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
+      expect(borderColour(tester), kRed, reason: 'Searching');
+      final searching = (
+        tester.getRect(box),
+        tester.getRect(icon),
+        tester.getRect(text()).left,
+        bandBottom(tester),
+      );
+
+      await nav(tester, 'Releases');
+      expect(search(tester).enabled, isFalse);
+      final none = (
+        tester.getRect(box),
+        tester.getRect(icon),
+        tester.getRect(text()).left,
+        bandBottom(tester),
+      );
+      debugPrint(
+        'search field: box ${ready.$1}, icon ${ready.$2}, '
+        'text left ${ready.$3}, band bottom ${ready.$4}',
+      );
+      expect(searching, ready);
+      expect(none, ready);
+      expect(ready.$1.height, 40);
+    });
+
+    // WCAG ratios from the theme constants: the hint is read text, the
+    // enabled borders are UI marks.
+    test('contrast: hints >= 4.5, Ready and Searching borders >= 3', () {
+      for (final light in [false, true]) {
+        final name = light ? 'light' : 'dark';
+        final bg = light ? kLightBg : kBg;
+        final surface = light ? kLightSurface : kSurface;
+        final secondary = light ? kLightTextSecondary : kTextSecondary;
+        final hintEnabled = contrast(secondary, surface);
+        final hintDisabled = contrast(secondary, bg);
+        final readyBorder = contrast(secondary, bg);
+        final redBorder = contrast(kRed, bg);
+        debugPrint(
+          '$name: hint enabled ${hintEnabled.toStringAsFixed(2)}, '
+          'hint disabled ${hintDisabled.toStringAsFixed(2)}, '
+          'Ready border ${readyBorder.toStringAsFixed(2)}, '
+          'kRed border ${redBorder.toStringAsFixed(2)}',
+        );
+        expect(hintEnabled, greaterThanOrEqualTo(4.5), reason: name);
+        expect(hintDisabled, greaterThanOrEqualTo(4.5), reason: name);
+        expect(readyBorder, greaterThanOrEqualTo(3), reason: name);
+        expect(redBorder, greaterThanOrEqualTo(3), reason: name);
+      }
+    });
+
+    testWidgets('disabled: the basic cursor, enabled: the text cursor', (
+      tester,
+    ) async {
+      await pumpHome(tester);
+      final gesture = await tester.createGesture(
+        kind: PointerDeviceKind.mouse,
+        pointer: 1,
+      );
+      await gesture.addPointer(location: tester.getCenter(text()));
+      addTearDown(gesture.removePointer);
+      await tester.pump();
+      expect(
+        RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+        SystemMouseCursors.text,
+      );
+
+      await nav(tester, 'Releases');
+      await gesture.moveTo(tester.getCenter(text()));
+      await tester.pump();
+      expect(
+        RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+        SystemMouseCursors.basic,
+      );
+    });
+
+    /// Tabs from no focus until [target]'s node gets focus or the
+    /// traversal comes round again. True when it got focus.
+    Future<bool> tabReaches(WidgetTester tester, FocusNode target) async {
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pump();
+      final seen = <FocusNode>{};
+      for (var i = 0; i < 200; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        final node = FocusManager.instance.primaryFocus;
+        if (node == target) return true;
+        if (node == null || !seen.add(node)) return false;
+      }
+      return false;
+    }
+
+    testWidgets('Tab reaches the field on the feed and skips it elsewhere', (
+      tester,
+    ) async {
+      await pumpHome(tester);
+      expect(await tabReaches(tester, editable(tester).focusNode), isTrue);
+      await tester.pumpAndSettle();
+
+      await nav(tester, 'Releases');
+      expect(await tabReaches(tester, editable(tester).focusNode), isFalse);
+    });
+
+    for (final width in [900.0, 1240.0, 1280.0]) {
+      for (final scale in [1.0, 1.3]) {
+        testWidgets('no overflow at $width, text scale $scale; the hint is '
+            'one line', (tester) async {
+          await pumpHome(tester, width: width, textScale: scale);
+          for (final section in ['All News', 'CVE Alerts', 'Releases']) {
+            await nav(tester, section);
+            expect(tester.takeException(), isNull, reason: section);
+            final hint = search(tester).decoration!.hintText!;
+            final paragraph = tester.renderObject<RenderParagraph>(
+              find.descendant(of: band, matching: find.text(hint)),
+            );
+            final why = '$section at $width / $scale';
+            expect(
+              paragraph.size.height,
+              lessThan(2 * 13 * scale),
+              reason: '$why: one line',
+            );
+            expect(
+              paragraph.text.style?.overflow ?? paragraph.overflow,
+              TextOverflow.ellipsis,
+              reason: why,
+            );
+            debugPrint(
+              '$why: hint width ${paragraph.size.width}, '
+              'ellipsised ${paragraph.didExceedMaxLines}',
+            );
+          }
+        });
+      }
+    }
   });
 
   testWidgets('the band holds no view-mode switch', (tester) async {

@@ -194,6 +194,7 @@ void main() {
     double width = 1280,
     double height = 800,
     double textScale = 1.0,
+    ThemeData? theme,
   }) async {
     setSurface(tester, width, heightDp: height);
     final messenger = tester.binding.defaultBinaryMessenger;
@@ -211,7 +212,7 @@ void main() {
             create: (_) => ThemeNotifier(initial: ThemeMode.dark),
           ),
         ],
-        child: host(const HomeScreen(), textScale: textScale),
+        child: host(const HomeScreen(), textScale: textScale, theme: theme),
       ),
     );
     await tester.pumpAndSettle();
@@ -454,6 +455,8 @@ void main() {
         tester.widget<TextField>(field(mode));
     const cveHint = 'Search CVE number, e.g. 2026-1234';
     const feedHint = 'Search articles or #tag...';
+    const noneHint = 'No search on this screen';
+    const cveBackHint = 'Go back to the list to search';
 
     /// Types into the CVE field. The first pump builds the frame in which
     /// CveScreen sees the new searchQuery and starts its debounce.
@@ -477,7 +480,10 @@ void main() {
 
       await nav(tester, 'Releases');
       expect(field('cves'), findsNothing);
-      expect(tf(tester, 'feed').enabled, isFalse);
+      // Its own field, not a disabled feed field.
+      expect(field('feed'), findsNothing);
+      expect(tf(tester, 'none').enabled, isFalse);
+      expect(tf(tester, 'none').decoration!.hintText, noneHint);
     });
 
     testWidgets('b. typing on CVEs makes one cve_id ilike request after '
@@ -591,6 +597,221 @@ void main() {
         isFalse,
       );
       expect(find.text('CVE-2026-1001').hitTestable(), findsOneWidget);
+    });
+
+    // The four looks. Every colour is a theme helper's or kRed.
+    final box = find.byKey(const ValueKey('desktop-search-box'));
+    BoxDecoration fillOf(WidgetTester t) =>
+        t.widget<Container>(box).decoration! as BoxDecoration;
+    BorderSide sideOf(WidgetTester t) =>
+        ((t.widget<Container>(box).foregroundDecoration! as BoxDecoration)
+                    .border!
+                as Border)
+            .top;
+    Color? iconOf(WidgetTester t) =>
+        t.widget<Icon>(find.byKey(const ValueKey('desktop-search-icon'))).color;
+    bool isRed(WidgetTester t) => sideOf(t).color == kRed;
+    Future<void> unfocus(WidgetTester t) async {
+      FocusManager.instance.primaryFocus?.unfocus();
+      await t.pumpAndSettle();
+    }
+
+    for (final light in [false, true]) {
+      final name = light ? 'light' : 'dark';
+      final surface = light ? kLightSurface : kSurface;
+      final bg = light ? kLightBg : kBg;
+      final secondary = light ? kLightTextSecondary : kTextSecondary;
+      final primary = light ? kLightTextPrimary : kTextPrimary;
+      final muted = light ? kLightTextMuted : kTextMuted;
+      final hairline = light ? kLightBorder : kBorder;
+
+      /// [mode]'s field looks enabled: Ready, or Searching when [red].
+      void expectEnabled(WidgetTester t, String mode, String hint, bool red) {
+        final why = '$name $mode red=$red';
+        expect(tf(t, mode).enabled, isTrue, reason: why);
+        expect(fillOf(t).color, surface, reason: why);
+        expect(sideOf(t).color, red ? kRed : secondary, reason: why);
+        expect(sideOf(t).width, red ? 2 : 1, reason: why);
+        expect(iconOf(t), secondary, reason: why);
+        expect(tf(t, mode).decoration!.hintText, hint, reason: why);
+        expect(tf(t, mode).decoration!.hintStyle!.color, secondary);
+        expect(tf(t, mode).style!.color, primary, reason: why);
+      }
+
+      /// [mode]'s field looks disabled (states 3 and 4).
+      void expectDisabled(WidgetTester t, String mode, String hint) {
+        final why = '$name $mode disabled';
+        expect(tf(t, mode).enabled, isFalse, reason: why);
+        expect(fillOf(t).color, bg, reason: why);
+        expect(sideOf(t).color, hairline, reason: why);
+        expect(sideOf(t).width, 1, reason: why);
+        expect(iconOf(t), muted, reason: why);
+        expect(tf(t, mode).decoration!.hintText, hint, reason: why);
+        expect(tf(t, mode).decoration!.hintStyle!.color, secondary);
+        expect(tf(t, mode).style!.color, secondary, reason: why);
+        expect(find.byTooltip('Clear search'), findsNothing, reason: why);
+      }
+
+      testWidgets('g. $name: Ready on the feed and CVEs, No search here '
+          'everywhere else', (tester) async {
+        await pumpHome(tester, theme: light ? lightTheme() : appTheme());
+        expectEnabled(tester, 'feed', feedHint, false);
+        await nav(tester, 'CVE Alerts');
+        expectEnabled(tester, 'cves', cveHint, false);
+        for (final section in [
+          'OCP Versions',
+          'Releases',
+          'Saved',
+          'Submit a Link',
+          'Settings',
+        ]) {
+          await nav(tester, section);
+          expectDisabled(tester, 'none', noneHint);
+          expect(tf(tester, 'none').controller?.text ?? '', isEmpty);
+        }
+      });
+
+      testWidgets('h. $name: red on focus, kept with text after unfocus, '
+          'gone after clear and unfocus', (tester) async {
+        await pumpHome(tester, theme: light ? lightTheme() : appTheme());
+        await tester.tap(field('feed'));
+        await tester.pump();
+        expectEnabled(tester, 'feed', feedHint, true);
+        await unfocus(tester);
+        expectEnabled(tester, 'feed', feedHint, false);
+
+        await tester.enterText(field('feed'), 'kube');
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.pumpAndSettle();
+        expectEnabled(tester, 'feed', feedHint, true);
+        await unfocus(tester);
+        expectEnabled(tester, 'feed', feedHint, true);
+        expect(find.byTooltip('Clear search'), findsOneWidget);
+        // The clear button is textSecondaryOf.
+        expect(
+          tester
+              .widget<Icon>(
+                find.descendant(
+                  of: find.byTooltip('Clear search'),
+                  matching: find.byIcon(Icons.clear),
+                ),
+              )
+              .color,
+          secondary,
+        );
+
+        await tester.tap(find.byTooltip('Clear search'));
+        await tester.pumpAndSettle();
+        await unfocus(tester);
+        expect(tf(tester, 'feed').controller!.text, isEmpty);
+        expectEnabled(tester, 'feed', feedHint, false);
+      });
+
+      testWidgets('i. $name: a CVE detail over a typed search is grey with '
+          'the text kept; Back makes it red again', (tester) async {
+        await pumpHome(tester, theme: light ? lightTheme() : appTheme());
+        await nav(tester, 'CVE Alerts');
+        await tester.tap(field('cves'));
+        await tester.pump();
+        expectEnabled(tester, 'cves', cveHint, true);
+        await searchCves(tester, '2026-12');
+
+        await tester.tap(find.text('CVE-2026-1201').hitTestable());
+        await tester.pumpAndSettle();
+        expect(detail, findsOneWidget);
+        expectDisabled(tester, 'cves', cveBackHint);
+        expect(isRed(tester), isFalse);
+        expect(tf(tester, 'cves').controller!.text, '2026-12');
+
+        await tester.tap(headerBack);
+        await tester.pumpAndSettle();
+        expectEnabled(tester, 'cves', cveHint, true);
+      });
+
+      testWidgets('j. $name: a CVE detail with no search says go back', (
+        tester,
+      ) async {
+        await pumpHome(tester, theme: light ? lightTheme() : appTheme());
+        await nav(tester, 'CVE Alerts');
+        await openRow(tester);
+        expectDisabled(tester, 'cves', cveBackHint);
+      });
+    }
+
+    testWidgets('k. focus does not follow a section switch', (tester) async {
+      await pumpHome(tester);
+      for (final section in ['CVE Alerts', 'Releases']) {
+        await nav(tester, 'All News');
+        await tester.tap(field('feed'));
+        await tester.pump();
+        expect(tf(tester, 'feed').focusNode!.hasFocus, isTrue);
+        expect(isRed(tester), isTrue);
+
+        await nav(tester, section);
+        final mode = section == 'CVE Alerts' ? 'cves' : 'none';
+        expect(tf(tester, mode).focusNode!.hasFocus, isFalse, reason: section);
+        expect(
+          tester
+              .widget<EditableText>(
+                find.descendant(
+                  of: field(mode),
+                  matching: find.byType(EditableText),
+                ),
+              )
+              .focusNode
+              .hasFocus,
+          isFalse,
+          reason: section,
+        );
+        expect(isRed(tester), isFalse, reason: section);
+      }
+    });
+
+    testWidgets('l. the feed text and query survive Releases', (tester) async {
+      await pumpHome(tester);
+      await tester.enterText(field('feed'), 'kube');
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
+      int searches() =>
+          fake.articleRequests.where((u) => '$u'.contains('kube')).length;
+      final before = searches();
+      expect(before, greaterThan(0), reason: 'the feed searched');
+
+      await nav(tester, 'Releases');
+      expect(find.text('kube'), findsNothing, reason: 'not shown here');
+      await nav(tester, 'All News');
+      expect(tf(tester, 'feed').controller!.text, 'kube');
+      expect(find.byTooltip('Clear search'), findsOneWidget);
+      expect(isRed(tester), isTrue);
+      expect(searches(), before, reason: 'the query was kept, not re-run');
+    });
+
+    testWidgets('m. clearing within the debounce sends no search', (
+      tester,
+    ) async {
+      await pumpHome(tester);
+      int searches() =>
+          fake.articleRequests.where((u) => '$u'.contains('kube')).length;
+
+      await tester.enterText(field('feed'), 'kube');
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.tap(find.byTooltip('Clear search'));
+      await tester.pump();
+      // Past the feed search's 400 ms debounce.
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
+
+      expect(searches(), 0, reason: 'the cancelled search never ran');
+      expect(tf(tester, 'feed').controller!.text, isEmpty);
+      // The normal feed: a count of articles, not of results.
+      expect(
+        tester
+            .widget<Text>(find.byKey(const ValueKey('feed-header-count')))
+            .data,
+        endsWith('ARTICLES'),
+      );
+      await unfocus(tester);
+      expect(isRed(tester), isFalse);
     });
 
     testWidgets('f. mobile: one back closes only the CVE search; the next '
