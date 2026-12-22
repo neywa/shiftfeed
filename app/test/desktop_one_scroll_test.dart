@@ -59,6 +59,9 @@ Map<String, dynamic> _article(int i) => {
 /// which never finishes under the test clock.
 class _FakeHttp extends http.BaseClient {
   final List<Uri> requests = [];
+
+  /// The sources list (`fetchSources`, the `article_sources` view) gets 40
+  /// sources, more than the left panel can show.
   bool manySources = false;
 
   List<Uri> get feedPages => [
@@ -89,14 +92,19 @@ class _FakeHttp extends http.BaseClient {
       rows = offset == 0
           ? [for (var i = 0; i < 30; i++) _article(i)]
           : [for (var i = 0; i < 5; i++) _article(offset + i)];
-      if (manySources &&
-          url.queryParameters['select'] == 'source' &&
-          !url.queryParameters.containsKey('published_at')) {
-        rows = [
-          for (var i = 0; i < 40; i++)
-            {'source': 'Source ${i.toString().padLeft(2, '0')}'},
-        ];
-      }
+    }
+    if (table == 'article_sources') {
+      // The sources list (`fetchSources`). By default the two sources of
+      // the article rows above.
+      rows = manySources
+          ? [
+              for (var i = 0; i < 40; i++)
+                {'source': 'Source ${i.toString().padLeft(2, '0')}'},
+            ]
+          : [
+              {'source': 'Istio Blog'},
+              {'source': 'Tekton Blog'},
+            ];
     }
     if (table == 'cve_family_facets') {
       // The real ten families, so the expanded controls outgrow their cap.

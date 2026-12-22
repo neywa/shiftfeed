@@ -32,6 +32,14 @@ _DART_ARTICLE_REPOSITORY = (
     / "article_repository.dart"
 )
 
+_SQL_ARTICLE_SOURCES = (
+    Path(__file__).resolve().parents[2]
+    / "app"
+    / "lib"
+    / "sql"
+    / "phase12_article_sources.sql"
+)
+
 
 def _row(n: int, **overrides) -> dict:
     row = {
@@ -261,11 +269,14 @@ class TestMarkAnnounced:
 class TestDartFeedExclusionContract:
     """Pins the app's feed exclusion prefix against CVE_URL.
 
-    The app hides these announcement articles from its feed by url prefix
-    (`kRedHatCvePageUrlPrefix` in article_repository.dart). app/ and scraper/
-    never import from each other, so this parses the Dart source: if CVE_URL
-    changes alone, every new CVE article would reappear in the feed. Same
-    technique as TestDartContract in test_cve_severity.py.
+    The app hides these announcement articles from its feed by url prefix,
+    in two places: `kRedHatCvePageUrlPrefix` in article_repository.dart (the
+    feed reads) and the `article_sources` view in
+    app/lib/sql/phase12_article_sources.sql (the sources list). app/ and
+    scraper/ never import from each other, so this parses the Dart and SQL
+    source: if CVE_URL changes alone, every new CVE article would reappear in
+    the feed or its source in the sources list. Same technique as
+    TestDartContract in test_cve_severity.py.
     """
 
     def _dart_prefix(self) -> str:
@@ -285,3 +296,47 @@ class TestDartFeedExclusionContract:
     def test_announced_articles_fall_under_the_prefix(self):
         article = article_from_record(_row(1))
         assert article.url.startswith(self._dart_prefix())
+
+    @staticmethod
+    def _sql_without_comments() -> str:
+        # The header comment quotes both the prefix and the flag, so every
+        # check reads the statements only, never the prose.
+        return "\n".join(
+            line
+            for line in _SQL_ARTICLE_SOURCES.read_text().splitlines()
+            if not line.lstrip().startswith("--")
+        )
+
+    def _sql_prefix(self) -> str:
+        src = self._sql_without_comments()
+        m = re.search(r"\burl\s+not\s+like\s+'([^'%]+)%'", src)
+        assert m is not None, (
+            "`url not like '<prefix>%'` not found in "
+            f"{_SQL_ARTICLE_SOURCES}; fix this parser, don't delete it"
+        )
+        return m.group(1)
+
+    def test_sql_view_prefix_matches_cve_url(self):
+        assert self._sql_prefix() == announce.CVE_URL.format("")
+
+    def test_sql_view_is_security_invoker(self):
+        # Without it the view runs as its owner, bypasses the articles RLS
+        # policies and shows every user's custom feed names to everyone.
+        # Checked on the create statement itself (up to its `as`), not
+        # anywhere in the file.
+        src = self._sql_without_comments()
+        m = re.search(
+            r"create\s+or\s+replace\s+view\s+public\.article_sources\b"
+            r"(.*?)\bas\b",
+            src,
+            re.IGNORECASE | re.DOTALL,
+        )
+        assert m is not None, (
+            "`create or replace view public.article_sources ... as` not "
+            f"found in {_SQL_ARTICLE_SOURCES}; fix this parser, don't delete it"
+        )
+        assert re.search(
+            r"with\s*\(\s*security_invoker\s*=\s*true\s*\)",
+            m.group(1),
+            re.IGNORECASE,
+        ), f"article_sources is not security_invoker: {m.group(0)!r}"

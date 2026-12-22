@@ -30,9 +30,11 @@ class RepoException implements Exception {
 /// rows under it (see [ArticleRepository.fetchArticles]).
 ///
 /// Mirrors `CVE_URL` in scraper/sources/vex/announce.py, the url every VEX
-/// announcement (and every retired Hydra row) carries.
-/// `TestDartFeedExclusionContract` in scraper/tests/test_vex_announce.py
-/// parses this literal and fails if the two drift.
+/// announcement (and every retired Hydra row) carries. The same prefix is
+/// also written into the `article_sources` view
+/// (app/lib/sql/phase12_article_sources.sql), which [ArticleRepository.fetchSources]
+/// reads. `TestDartFeedExclusionContract` in scraper/tests/test_vex_announce.py
+/// parses this literal and the SQL file, and fails if any of the three drift.
 const String kRedHatCvePageUrlPrefix = 'https://access.redhat.com/security/cve/';
 
 class ArticleRepository {
@@ -98,8 +100,11 @@ class ArticleRepository {
   // The feed also excludes Red Hat CVE pages (url prefix
   // [kRedHatCvePageUrlPrefix]) via `_excludeRedHatCvePages`. Those CVEs live
   // in `cve_records` and are shown on the CVE screen; their `articles` rows
-  // still exist for the push / alert-rule / digest path. The same exclusion
-  // applies to search, the source list and counts, and the top tags.
+  // still exist for the push / alert-rule / digest path. The same
+  // `_excludeRedHatCvePages` filter applies to search, the source counts and
+  // the top tags. The source list is the exception: it reads the
+  // `article_sources` view, which does the exclusion in SQL (see
+  // [fetchSources]).
   Future<List<Article>> fetchArticles({
     int limit = 50,
     int offset = 0,
@@ -400,10 +405,23 @@ class ArticleRepository {
     }
   }
 
+  /// Every source of the visible feed, sorted, without duplicates.
+  ///
+  /// Reads the `article_sources` view (app/lib/sql/phase12_article_sources.sql),
+  /// one row per distinct (source, submitted_by), not `articles`: PostgREST
+  /// returns at most 1000 rows, and a `select source` over every article
+  /// lost sources past that cap.
+  ///
+  /// - `_visibleToCurrentUser` still applies, which is why the view keeps
+  ///   `submitted_by`.
+  /// - No `_excludeRedHatCvePages`: the view has no url column, and already
+  ///   leaves the Red Hat CVE pages out.
+  /// - A source can come back twice (a public row and the user's own), so
+  ///   duplicates are still removed here.
   Future<List<String>> fetchSources() async {
     try {
-      final response = await _excludeRedHatCvePages(
-        _visibleToCurrentUser(_client.from('articles').select('source')),
+      final response = await _visibleToCurrentUser(
+        _client.from('article_sources').select('source'),
       );
       final sources = (response as List)
           .map((row) => (row as Map<String, dynamic>)['source'] as String)
