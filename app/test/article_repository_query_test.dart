@@ -9,6 +9,10 @@
 // per-CVE pages (`url=not.like.<prefix>%`, see kRedHatCvePageUrlPrefix) AND
 // still sends the `_visibleToCurrentUser` filter. fetchArticlesByUrls is the
 // exception, so a saved CVE page still opens on the Saved screen.
+//
+// fetchSources is the other exception: it reads the `article_sources` view
+// (phase12), which does the CVE-page exclusion in SQL and has no url
+// column, so it sends the visibility filter only.
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -20,12 +24,16 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 class _FakeHttp extends http.BaseClient {
   final List<Uri> requests = [];
 
+  /// The JSON body and status every request gets.
+  String body = '[]';
+  int status = 200;
+
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     requests.add(request.url);
     return http.StreamedResponse(
-      Stream.value(utf8.encode('[]')),
-      200,
+      Stream.value(utf8.encode(body)),
+      status,
       headers: {'content-type': 'application/json; charset=utf-8'},
       request: request,
     );
@@ -130,11 +138,6 @@ void main() {
       expectFeedFilters();
     });
 
-    test('fetchSources', () async {
-      await repo.fetchSources();
-      expectFeedFilters();
-    });
-
     test('fetchReleases, page 2', () async {
       await repo.fetchReleases(offset: 30);
       // ignore: avoid_print
@@ -183,6 +186,46 @@ void main() {
       ]);
       expect(fake.articlesParam('source'), isEmpty);
       expect(fake.articlesParam('or'), isEmpty);
+    });
+  });
+
+  group('fetchSources reads the article_sources view', () {
+    test('one request, to article_sources, visibility only', () async {
+      await repo.fetchSources();
+      // ignore: avoid_print
+      print('fetchSources requests: ${fake.requests}');
+      expect(fake.requests, hasLength(1));
+      final req = fake.requests.single;
+      expect(req.pathSegments.last, 'article_sources');
+      expect(req.queryParametersAll['select'], ['source']);
+      expect(req.queryParametersAll['submitted_by'], ['is.null']);
+      // The view has no url column: the CVE-page exclusion is in its SQL.
+      expect(req.queryParameters.containsKey('url'), isFalse);
+      expect(
+        fake.requests.where((u) => u.pathSegments.last == 'articles'),
+        isEmpty,
+      );
+    });
+
+    test('duplicates collapse and the result is sorted', () async {
+      // A source can come back twice: a public row and the user's own.
+      fake.body = jsonEncode([
+        {'source': 'Red Hat Blog'},
+        {'source': 'Aqua Security'},
+        {'source': 'Red Hat Blog'},
+        {'source': 'Azure Red Hat OpenShift'},
+      ]);
+      expect(await repo.fetchSources(), [
+        'Aqua Security',
+        'Azure Red Hat OpenShift',
+        'Red Hat Blog',
+      ]);
+    });
+
+    test('an error gives an empty list', () async {
+      fake.status = 400;
+      fake.body = jsonEncode({'message': 'relation does not exist'});
+      expect(await repo.fetchSources(), isEmpty);
     });
   });
 

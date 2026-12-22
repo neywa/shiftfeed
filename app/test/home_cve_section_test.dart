@@ -75,8 +75,8 @@ class _FakeHttp extends http.BaseClient {
   /// A CVE number search (`cve_id=ilike.…`) finds nothing.
   bool searchEmpty = false;
 
-  /// The left panel's sources list (`fetchSources`: `select=source`, no
-  /// date filter) gets 40 sources, more than the panel can show.
+  /// The left panel's sources list (`fetchSources`, the `article_sources`
+  /// view) gets 40 sources, more than the panel can show.
   bool manySources = false;
 
   Iterable<Uri> get _cves =>
@@ -128,14 +128,19 @@ class _FakeHttp extends http.BaseClient {
       // One short of the feed's page, so it never asks for a second one.
       // Enough to scroll, and under the 10 kB limit above.
       rows = [for (var i = 0; i < 29; i++) _article(i)];
-      if (manySources &&
-          url.queryParameters['select'] == 'source' &&
-          !url.queryParameters.containsKey('published_at')) {
-        rows = [
-          for (var i = 0; i < 40; i++)
-            {'source': 'Source ${i.toString().padLeft(2, '0')}'},
-        ];
-      }
+    }
+    if (url.pathSegments.last == 'article_sources') {
+      // The sources list (`fetchSources`). By default the two sources of
+      // the article rows above.
+      rows = manySources
+          ? [
+              for (var i = 0; i < 40; i++)
+                {'source': 'Source ${i.toString().padLeft(2, '0')}'},
+            ]
+          : [
+              {'source': 'Istio Blog'},
+              {'source': 'Tekton Blog'},
+            ];
     }
     if (url.pathSegments.last == 'ocp_versions') {
       // So the mobile Versions tab has cards to measure.
