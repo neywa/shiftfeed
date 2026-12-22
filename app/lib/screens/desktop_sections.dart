@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'desktop_scroll_link.dart';
+
 /// What the desktop shell's centre column can show. Picked from the left
 /// nav and from the right sidebar's VIEW ALL headers.
 ///
@@ -40,11 +42,19 @@ class DesktopSectionStack extends StatefulWidget {
   /// hidden sections are still mounted, so one press would act twice.
   final VoidCallback onBack;
 
+  /// The shell's one-scroll link (see [DesktopScrollLink]). With one, each
+  /// section's scroll notifications are reported to it per section, a wheel
+  /// over a part of a section that can't scroll is forwarded to the centre,
+  /// and the screens find it through [DesktopScrollLinkScope]. Null builds
+  /// the stack as before.
+  final DesktopScrollLink? scrollLink;
+
   const DesktopSectionStack({
     super.key,
     required this.current,
     required this.builder,
     required this.onBack,
+    this.scrollLink,
   });
 
   @override
@@ -63,7 +73,7 @@ class _DesktopSectionStackState extends State<DesktopSectionStack> {
   @override
   Widget build(BuildContext context) {
     final onFeed = widget.current == DesktopSection.feed;
-    return PopScope(
+    final stack = PopScope(
       canPop: onFeed,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop && !onFeed) widget.onBack();
@@ -84,14 +94,39 @@ class _DesktopSectionStackState extends State<DesktopSectionStack> {
                 // semantics, but leaves them reachable with the Tab key.
                 ExcludeFocus(
                   excluding: section != widget.current,
-                  child: _visited.contains(section)
-                      ? widget.builder(section)
-                      : const SizedBox.shrink(),
+                  child: _withLink(
+                    section,
+                    _visited.contains(section)
+                        ? widget.builder(section)
+                        : const SizedBox.shrink(),
+                  ),
                 ),
             ],
           ),
         ),
       ),
+    );
+    final link = widget.scrollLink;
+    if (link == null) return stack;
+    // The fallback for a wheel no scroll view under the pointer can use:
+    // the CVE controls at their end, the fixed column headings, a short
+    // centre. Scroll views that can move register first and win.
+    return DesktopScrollLinkScope(
+      link: link,
+      child: Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerSignal: link.onWheel,
+        child: stack,
+      ),
+    );
+  }
+
+  Widget _withLink(DesktopSection section, Widget child) {
+    final link = widget.scrollLink;
+    if (link == null) return child;
+    return NotificationListener<Notification>(
+      onNotification: (n) => link.onSectionNotification(section, n),
+      child: child,
     );
   }
 }
