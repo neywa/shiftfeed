@@ -786,6 +786,34 @@ void main() {
       expect(searches(), before, reason: 'the query was kept, not re-run');
     });
 
+    testWidgets('m. clearing within the debounce sends no search', (
+      tester,
+    ) async {
+      await pumpHome(tester);
+      int searches() =>
+          fake.articleRequests.where((u) => '$u'.contains('kube')).length;
+
+      await tester.enterText(field('feed'), 'kube');
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.tap(find.byTooltip('Clear search'));
+      await tester.pump();
+      // Past the feed search's 400 ms debounce.
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
+
+      expect(searches(), 0, reason: 'the cancelled search never ran');
+      expect(tf(tester, 'feed').controller!.text, isEmpty);
+      // The normal feed: a count of articles, not of results.
+      expect(
+        tester
+            .widget<Text>(find.byKey(const ValueKey('feed-header-count')))
+            .data,
+        endsWith('ARTICLES'),
+      );
+      await unfocus(tester);
+      expect(isRed(tester), isFalse);
+    });
+
     testWidgets('f. mobile: one back closes only the CVE search; the next '
         'is not swallowed by the feed search left open', (tester) async {
       await pumpHome(tester, width: 384);

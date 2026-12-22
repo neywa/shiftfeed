@@ -590,6 +590,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _onSearchChanged(String value) {
+    _searchDebounce?.cancel();
     setState(() => _searchQuery = value);
 
     if (value.isEmpty) {
@@ -602,7 +603,6 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
 
-    _searchDebounce?.cancel();
     _searchDebounce = Timer(const Duration(milliseconds: 400), () {
       _performSearch(value);
     });
