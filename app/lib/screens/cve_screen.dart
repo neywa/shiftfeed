@@ -14,7 +14,6 @@ import '../widgets/error_state.dart';
 import '../widgets/filter_pill.dart';
 import '../widgets/main_app_bar.dart';
 import '../widgets/offline_banner.dart';
-import 'desktop_scroll_link.dart';
 import 'desktop_sections.dart';
 
 /// The widest the pushed detail page's content is drawn, in dp. Advisory
@@ -309,13 +308,7 @@ class _CveScreenState extends State<CveScreen> {
       _loadFailed = false;
       _isLoadingMore = false;
     });
-    // A program's scroll: on desktop the right panel must not follow it.
-    if (_scrollController.hasClients) {
-      DesktopScrollLink.runWithoutFollowing(
-        context,
-        () => _scrollController.jumpTo(0),
-      );
-    }
+    if (_scrollController.hasClients) _scrollController.jumpTo(0);
     try {
       final rows = await _repository.fetchCveRecords(
         filters: _filters,
@@ -713,17 +706,14 @@ class _CveScreenState extends State<CveScreen> {
     // RefreshIndicator and the Scrollbars sit below, so they still get them,
     // and paging reads _scrollController, not notifications. Mobile lets
     // them through: its controls do scroll under the app bar.
-    // Only outside the desktop shell: a CveScreen outside a section at a
-    // desktop width (standalone, as cve_screen_layout_test pumps it) still
-    // wears its AppBar. Inside a section (DesktopSectionScope) there is no
-    // app bar, and the notifications go on up, because the shell's
-    // one-scroll link (DesktopScrollLink) finds the centre and makes the
-    // right panel follow it through them.
-    final swallow = DesktopSectionScope.maybeOf(context) == null;
+    // Inside the desktop shell there is no app bar (DesktopSectionScope), so
+    // this is inert there. It stays because a CveScreen outside a section
+    // at a desktop width (standalone, as cve_screen_layout_test pumps it)
+    // still wears its AppBar.
     return NotificationListener<ScrollMetricsNotification>(
-      onNotification: (_) => swallow,
+      onNotification: (_) => true,
       child: NotificationListener<ScrollNotification>(
-        onNotification: (_) => swallow,
+        onNotification: (_) => true,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
