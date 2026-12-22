@@ -27,6 +27,7 @@ import '../widgets/article_card.dart';
 import '../widgets/brand_title.dart';
 import '../widgets/cve_record_row.dart'
     show CveBadge, CveSeverityLetter, cveHeaderStyle;
+import '../widgets/desktop_search_field.dart';
 import '../widgets/error_state.dart';
 import '../widgets/filter_pill.dart';
 import '../widgets/main_app_bar.dart';
@@ -1810,8 +1811,10 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// The centre column's header band, on every section, and the only bar on
   /// desktop: the sections drop their AppBars inside [DesktopSectionScope].
-  /// Search acts on the feed and the CVE list only, so elsewhere it is
-  /// disabled, not dropped. A Back arrow leads the row while the current
+  /// Search acts on the feed and the CVE list only. Elsewhere it is
+  /// disabled, not dropped, in its own [DesktopSearchMode.none] field that
+  /// says so (the feed's text stays underneath); see [DesktopSearchField]
+  /// for the four states. A Back arrow leads the row while the current
   /// section's nested Navigator has a page open.
   Widget _buildDesktopTopBar() {
     final onFeed = _desktopSection == DesktopSection.feed;
@@ -1822,6 +1825,11 @@ class _HomeScreenState extends State<HomeScreen> {
         _nestedNavigatorKey(DesktopSection.cves)?.currentState?.canPop() ??
         false;
     final searchEnabled = onFeed || (onCves && !cveNestedOpen);
+    final searchMode = onFeed
+        ? DesktopSearchMode.feed
+        : onCves
+        ? DesktopSearchMode.cves
+        : DesktopSearchMode.none;
     final backTarget = _desktopBackTarget();
     return _DesktopHeaderBox(
       key: const ValueKey('desktop-header-band'),
@@ -1841,71 +1849,36 @@ class _HomeScreenState extends State<HomeScreen> {
               const SizedBox(width: 8),
             ],
             Expanded(
-              child: Container(
+              child: DesktopSearchField(
+                // Per mode: a section switch builds a new, unfocused field.
+                key: ValueKey('desktop-search-field-${searchMode.name}'),
+                mode: searchMode,
+                enabled: searchEnabled,
                 height: _kDesktopSearchHeight,
-                decoration: BoxDecoration(
-                  color: _surface,
-                  border: Border.all(color: _border),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: TextField(
-                  // Per mode, so swapping controllers never reuses the
-                  // other mode's EditableText state.
-                  key: ValueKey(
-                    onCves ? 'desktop-search-cves' : 'desktop-search-feed',
-                  ),
-                  controller: onCves ? _cveSearchController : _searchController,
-                  enabled: searchEnabled,
-                  onChanged: onCves
-                      ? (v) => setState(() => _cveSearchQuery = v)
-                      : _onSearchChanged,
-                  // The explicit colour would hide the disabled greying.
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: searchEnabled
-                        ? _textPrimary
-                        : Theme.of(context).disabledColor,
-                  ),
-                  cursorColor: kRed,
-                  textAlignVertical: TextAlignVertical.center,
-                  decoration: InputDecoration(
-                    hintText: onCves
+                controller: switch (searchMode) {
+                  DesktopSearchMode.feed => _searchController,
+                  DesktopSearchMode.cves => _cveSearchController,
+                  DesktopSearchMode.none => null,
+                },
+                onChanged: switch (searchMode) {
+                  DesktopSearchMode.feed => _onSearchChanged,
+                  DesktopSearchMode.cves =>
+                    (v) => setState(() => _cveSearchQuery = v),
+                  DesktopSearchMode.none => null,
+                },
+                onClear: switch (searchMode) {
+                  DesktopSearchMode.feed => _clearSearch,
+                  DesktopSearchMode.cves => _clearCveSearch,
+                  DesktopSearchMode.none => null,
+                },
+                hint: switch (searchMode) {
+                  DesktopSearchMode.feed => 'Search articles or #tag...',
+                  DesktopSearchMode.cves =>
+                    searchEnabled
                         ? 'Search CVE number, e.g. 2026-1234'
-                        : 'Search articles or #tag...',
-                    hintStyle: TextStyle(color: _textMuted, fontSize: 13),
-                    prefixIcon: Icon(
-                      Icons.search,
-                      color: _textMuted,
-                      size: 18,
-                    ),
-                    suffixIcon: onCves
-                        ? (!searchEnabled || _cveSearchQuery.isEmpty
-                              ? null
-                              : IconButton(
-                                  icon: Icon(
-                                    Icons.clear,
-                                    size: 16,
-                                    color: _textMuted,
-                                  ),
-                                  onPressed: _clearCveSearch,
-                                  tooltip: 'Clear search',
-                                ))
-                        : !onFeed || _searchQuery.isEmpty
-                        ? null
-                        : IconButton(
-                            icon: Icon(
-                              Icons.clear,
-                              size: 16,
-                              color: _textMuted,
-                            ),
-                            onPressed: _clearSearch,
-                            tooltip: 'Clear search',
-                          ),
-                    border: InputBorder.none,
-                    isCollapsed: true,
-                    contentPadding: const EdgeInsets.symmetric(vertical: 10),
-                  ),
-                ),
+                        : 'Go back to the list to search',
+                  DesktopSearchMode.none => 'No search on this screen',
+                },
               ),
             ),
             const SizedBox(width: 16),
