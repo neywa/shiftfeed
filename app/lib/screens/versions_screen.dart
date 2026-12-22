@@ -172,8 +172,7 @@ class _VersionsScreenState extends State<VersionsScreen> {
     return Scaffold(
       backgroundColor: bg,
       appBar: widget.isTab
-          // Nothing here responds to search or the card view mode, so both
-          // stay greyed out.
+          // Nothing here responds to search, so it stays greyed out.
           ? const MainAppBar()
           : DesktopSectionScope.maybeOf(context) != null
           // In a desktop section the shell's header band is the only bar.

@@ -6,7 +6,7 @@
 //   tables' y, at text scale 1.0 and 1.3;
 // - the divider doesn't move between the feed's own states (loading, rows,
 //   empty, error, searching, search results, search empty);
-// - the grid and the list clip at the divider when scrolled;
+// - the list clips at the divider when scrolled;
 // - LATEST is selected and TOP says "Coming soon".
 //
 // Supabase runs against a fake HTTP client, as in desktop_header_test.dart.
@@ -24,7 +24,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shiftfeed/screens/desktop_sections.dart';
 import 'package:shiftfeed/screens/home_screen.dart';
 import 'package:shiftfeed/screens/releases_screen.dart';
-import 'package:shiftfeed/theme/layout_notifier.dart';
 import 'package:shiftfeed/theme/theme_notifier.dart';
 import 'package:shiftfeed/widgets/article_card.dart';
 import 'package:shiftfeed/widgets/cve_record_row.dart';
@@ -153,14 +152,12 @@ void main() {
     WidgetTester tester, {
     double textScale = 1.0,
     double width = 1280,
-    ViewMode mode = ViewMode.grid,
     bool settle = true,
   }) async {
     setSurface(tester, width, heightDp: 800);
     await tester.pumpWidget(
       MultiProvider(
         providers: [
-          ChangeNotifierProvider(create: (_) => LayoutNotifier(initial: mode)),
           ChangeNotifierProvider(
             create: (_) => ThemeNotifier(initial: ThemeMode.dark),
           ),
@@ -356,45 +353,41 @@ void main() {
     });
   });
 
-  for (final mode in ViewMode.values) {
-    testWidgets('the ${mode.name} clips its cards at the divider', (
-      tester,
-    ) async {
-      await pumpHome(tester, mode: mode);
-      final view = find.descendant(
-        of: find.byType(DesktopSectionStack),
-        matching: find.byType(mode == ViewMode.grid ? GridView : ListView),
-      );
-      expect(view, findsOneWidget);
-      final dividerBottom = tester.getRect(dividerOf(feedHeader)).bottom;
+  testWidgets('the list clips its cards at the divider', (tester) async {
+    await pumpHome(tester);
+    final view = find.descendant(
+      of: find.byType(DesktopSectionStack),
+      matching: find.byType(ListView),
+    );
+    expect(view, findsOneWidget);
+    final dividerBottom = tester.getRect(dividerOf(feedHeader)).bottom;
 
-      // The cards start one _gap under the divider.
-      final first = tester.getRect(find.byType(ArticleCard).first);
-      expect(first.top - dividerBottom, closeTo(8, 0.01));
-      final viewRect = tester.getRect(view);
-      expect(first.left - viewRect.left, 12);
-      expect(viewRect.right - first.right, greaterThanOrEqualTo(12 - 0.01));
+    // The cards start one _gap under the divider.
+    final first = tester.getRect(find.byType(ArticleCard).first);
+    expect(first.top - dividerBottom, closeTo(8, 0.01));
+    final viewRect = tester.getRect(view);
+    expect(first.left - viewRect.left, 12);
+    expect(viewRect.right - first.right, greaterThanOrEqualTo(12 - 0.01));
 
-      await tester.drag(view, const Offset(0, -300));
-      await tester.pumpAndSettle();
+    await tester.drag(view, const Offset(0, -300));
+    await tester.pumpAndSettle();
 
-      // Some card now lies partly above the divider, so the clip is what
-      // keeps it off the fixed area.
-      final cards = find.byType(ArticleCard);
-      final above = [
-        for (var i = 0; i < cards.evaluate().length; i++)
-          tester.getRect(cards.at(i)),
-      ].where((r) => r.top < dividerBottom);
-      expect(above, isNotEmpty, reason: 'nothing scrolled above the divider');
+    // Some card now lies partly above the divider, so the clip is what
+    // keeps it off the fixed area.
+    final cards = find.byType(ArticleCard);
+    final above = [
+      for (var i = 0; i < cards.evaluate().length; i++)
+        tester.getRect(cards.at(i)),
+    ].where((r) => r.top < dividerBottom);
+    expect(above, isNotEmpty, reason: 'nothing scrolled above the divider');
 
-      final viewport = tester.renderObject<RenderViewportBase>(
-        find.descendant(of: view, matching: find.byType(Viewport)),
-      );
-      expect(viewport.clipBehavior, isNot(Clip.none));
-      final clipTop = viewport.localToGlobal(Offset.zero).dy;
-      expect(clipTop, greaterThanOrEqualTo(dividerBottom - 0.01));
-    });
-  }
+    final viewport = tester.renderObject<RenderViewportBase>(
+      find.descendant(of: view, matching: find.byType(Viewport)),
+    );
+    expect(viewport.clipBehavior, isNot(Clip.none));
+    final clipTop = viewport.localToGlobal(Offset.zero).dy;
+    expect(clipTop, greaterThanOrEqualTo(dividerBottom - 0.01));
+  });
 
   testWidgets('LATEST is selected and TOP says Coming soon', (tester) async {
     await pumpHome(tester);
@@ -405,9 +398,7 @@ void main() {
     expect(find.text('LATEST'), findsOneWidget);
 
     // The pill row is exactly one pill high, one _gap under the band.
-    final fixed = tester.getRect(
-      find.byKey(const ValueKey('feed-fixed-area')),
-    );
+    final fixed = tester.getRect(find.byKey(const ValueKey('feed-fixed-area')));
     final line = tester.getRect(feedHeader);
     expect(
       line.top - fixed.top,

@@ -17,7 +17,6 @@ import 'services/entitlement_service.dart';
 import 'services/notification_service.dart';
 import 'services/user_service.dart';
 import 'theme/app_theme.dart';
-import 'theme/layout_notifier.dart';
 import 'theme/theme_notifier.dart';
 
 // RevenueCat publishable SDK keys — safe to ship in source (mobile SDK keys
@@ -55,9 +54,8 @@ Future<void> main() async {
   await Supabase.initialize(url: url, anonKey: anonKey);
 
   // Load persisted UI prefs before runApp so the first frame already
-  // reflects the user's saved theme + layout — no flash of defaults.
+  // reflects the user's saved theme — no flash of defaults.
   final initialThemeMode = await ThemeNotifier.loadInitial();
-  final initialViewMode = await LayoutNotifier.loadInitial();
 
   // Connectivity service is process-wide; init once here so the first
   // frame already knows the online state and the offline banner doesn't
@@ -111,9 +109,6 @@ Future<void> main() async {
       providers: [
         ChangeNotifierProvider<ThemeNotifier>(
           create: (_) => ThemeNotifier(initial: initialThemeMode),
-        ),
-        ChangeNotifierProvider<LayoutNotifier>(
-          create: (_) => LayoutNotifier(initial: initialViewMode),
         ),
         ChangeNotifierProvider<ConnectivityNotifier>.value(
           value: ConnectivityNotifier.instance,

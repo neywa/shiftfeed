@@ -13,39 +13,34 @@ const _kCriticalRed = Color(0xFFFF0000);
 const _kModerateAmber = Color(0xFFFFAA00);
 
 const _kTitleSize = 15.0;
-const _kSummarySize = 13.0;
 const _kTagSize = 11.0;
 
 // The header's source icon and the gap to its right, reused both to lay out the
-// header and to indent the full card's body text under the source *name*.
+// header and to indent the body text under the source *name*.
 const _kSourceIconSize = 20.0;
 const _kSourceIconGap = 8.0;
 
-// Full-card body text (title/summary/tags) aligns under the source *name*, not
-// the source icon: the name's left edge sits icon width + header gap to the
-// right of the icon's left edge. Compact keeps everything flush left.
+// The body text (title and footer) aligns under the source *name*, not the
+// source icon: the name's left edge sits icon width + header gap to the right
+// of the icon's left edge.
 const _kSourceNameIndent = _kSourceIconSize + _kSourceIconGap;
 
-// The full card keeps generous line spacing (its title can wrap to two lines).
-// The compact card trims the title's line box down to roughly the glyph box: a
-// height below the font's natural 1.3em means the glyphs overflow their box
-// slightly, which is safe there (one line, no clipping) and is what keeps its
-// 8dp gaps from going negative.
-const _kTitleHeightFull = 1.5;
-const _kTitleHeightCompact = 1.0;
-const _kSummaryHeight = 1.5;
+// The title's line box is trimmed down to roughly the glyph box: a height below
+// the font's natural 1.3em means the glyphs overflow their box slightly, which
+// is safe here (one line, no clipping) and is what keeps the 8dp gaps from
+// going negative.
+const _kTitleHeight = 1.0;
 
-// Both cards space their contents optically: the gap is measured to the glyphs,
+// The card spaces its contents optically: the gap is measured to the glyphs,
 // not to the line boxes. A line box carries a blank strip above the glyphs and
 // another below the baseline, so each gap subtracts the strips of its
-// neighbours. The compact card uses 8dp, the full card 16dp.
-const _kGapCompact = 8.0;
-const _kGapFull = 16.0;
+// neighbours.
+const _kGap = 8.0;
 
-// Exception to the compact card's 8dp rhythm: the gap between the title and the
-// footer (tags) is opened to 16dp so the tags read as a distinct block rather
-// than crowding the title. Every other compact gap stays at _kGapCompact.
-const _kCompactTitleToFooterGap = 16.0;
+// Exception to the 8dp rhythm: the gap between the title and the footer (tags)
+// is opened to 16dp so the tags read as a distinct block rather than crowding
+// the title. Every other gap stays at _kGap.
+const _kTitleToFooterGap = 16.0;
 
 // The ink strips inside a line box — see theme/text_metrics.dart, which the
 // Settings screen shares.
@@ -59,7 +54,6 @@ const _kTagInkBottom = 3.56;
 class ArticleCard extends StatelessWidget {
   final Article article;
   final VoidCallback onTap;
-  final bool compact;
   final bool showBookmarkButton;
   final bool isBookmarked;
   final VoidCallback? onBookmarkToggle;
@@ -69,7 +63,6 @@ class ArticleCard extends StatelessWidget {
     super.key,
     required this.article,
     required this.onTap,
-    this.compact = false,
     this.showBookmarkButton = false,
     this.isBookmarked = false,
     this.onBookmarkToggle,
@@ -230,10 +223,9 @@ class ArticleCard extends StatelessWidget {
     );
   }
 
-  // The save button. Lives in the footer row of both the compact and full
-  // cards, right-aligned. Capped to the 20dp source-icon height: `constraints`
-  // alone isn't enough because IconButton's ButtonStyle enforces a 48dp tap
-  // target, so shrinkWrap it too.
+  // The save button. Lives in the footer row, right-aligned. Capped to the
+  // 20dp source-icon height: `constraints` alone isn't enough because
+  // IconButton's ButtonStyle enforces a 48dp tap target, so shrinkWrap it too.
   Widget _buildBookmarkButton(Color muted,
       {AlignmentGeometry alignment = Alignment.center}) {
     return IconButton(
@@ -270,59 +262,30 @@ class ArticleCard extends StatelessWidget {
     final titleColor = theme.colorScheme.onSurface;
 
     final when = article.publishedAt ?? article.createdAt;
-    final maxTags = compact ? 2 : 3;
-    final visibleTags = article.tags.take(maxTags).toList();
-    final hasSummary = !compact &&
-        article.summary != null &&
-        article.summary!.isNotEmpty;
-    final titleMaxLines = compact ? 1 : 2;
+    final visibleTags = article.tags.take(2).toList();
     final badge = _buildBadge();
     final hasTags = visibleTags.isNotEmpty;
-    // Both cards move the badge, tags and bookmark into a single footer row
-    // below the body. The header keeps only icon · name · time.
+    // The badge, tags and bookmark sit in a single footer row below the
+    // title. The header keeps only icon · name · time.
     final hasFooter = badge != null || hasTags || showBookmarkButton;
 
-    // Every gap below is `gap` of *visible* space: the nominal value minus the
-    // blank strips inside the line boxes on either side of it. The source icon
-    // and the card edges are real boxes, so they contribute no strip.
-    final gap = compact ? _kGapCompact : _kGapFull;
-    final titleHeight = compact ? _kTitleHeightCompact : _kTitleHeightFull;
-    final titleInkTop = inkTop(_kTitleSize, titleHeight);
-    final titleInkBottom = inkBottom(_kTitleSize, titleHeight);
-    final summaryInkTop = inkTop(_kSummarySize, _kSummaryHeight);
-    final summaryInkBottom = inkBottom(_kSummarySize, _kSummaryHeight);
-    // The full card keeps the tag pill's 4dp padding (16dp of space can absorb
-    // it); the compact card drops it — see _TagPill.
-    final tagPadding = compact ? 0.0 : 4.0;
-    final tagInkTop = _kTagInkTop + tagPadding;
-    final tagInkBottom = _kTagInkBottom + tagPadding;
+    // Every gap below is visible space: the nominal value minus the blank
+    // strips inside the line boxes on either side of it. The source icon and
+    // the card edges are real boxes, so they contribute no strip.
+    final titleInkTop = inkTop(_kTitleSize, _kTitleHeight);
+    final titleInkBottom = inkBottom(_kTitleSize, _kTitleHeight);
 
-    // Both cards shift the body text right so it shares a left axis with the
-    // source name in the header (icon width + header gap to the right of the
-    // icon's left edge).
-    final textIndent = _kSourceNameIndent;
-
-    final topPad = gap;
-    final headerToTitle = gap - titleInkTop;
-    // Compact cards open the title→footer gap to 16dp (see the constant); every
-    // other gap on both cards uses the card's own nominal.
-    final titleToFooterGap = compact ? _kCompactTitleToFooterGap : gap;
-    final titleToNext = hasSummary
-        ? gap - titleInkBottom - summaryInkTop
-        : titleToFooterGap - titleInkBottom - tagInkTop;
-    final summaryToTags = gap - summaryInkBottom - tagInkTop;
-    // Whatever ends the card sets the bottom padding. Full cards end on the
-    // footer row: when it carries tags the tag pill's ink strip is the bottom
-    // edge (same as the old body tags row); when it's only the badge/bookmark
-    // box there is no ink strip, so the full nominal gap applies — as with the
-    // header icon box at the top.
-    final bottomPad = hasFooter
-        ? (hasTags ? gap - tagInkBottom : gap)
-        : hasTags
-            ? gap - tagInkBottom
-            : hasSummary
-                ? gap - summaryInkBottom
-                : gap - titleInkBottom;
+    final headerToTitle = _kGap - titleInkTop;
+    final titleToFooter = _kTitleToFooterGap - titleInkBottom - _kTagInkTop;
+    // Whatever ends the card sets the bottom padding. With tags, the tag's ink
+    // strip is the bottom edge. A footer of only the badge/bookmark box has no
+    // ink strip, so the full nominal gap applies, as with the header icon box
+    // at the top. Without a footer the title ends the card.
+    final bottomPad = hasTags
+        ? _kGap - _kTagInkBottom
+        : hasFooter
+            ? _kGap
+            : _kGap - titleInkBottom;
 
     return Material(
       color: theme.cardColor,
@@ -343,7 +306,7 @@ class ArticleCard extends StatelessWidget {
               Container(width: 3, color: _accentColor()),
               Expanded(
                 child: Padding(
-                  padding: EdgeInsets.fromLTRB(16, topPad, 16, bottomPad),
+                  padding: EdgeInsets.fromLTRB(16, _kGap, 16, bottomPad),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
@@ -364,9 +327,8 @@ class ArticleCard extends StatelessWidget {
                               ),
                             ),
                           ),
-                          // Both cards keep the first line to icon · name ·
-                          // time; the badge, tags and bookmark drop to the
-                          // footer row below the body.
+                          // The first line is icon · name · time; the badge,
+                          // tags and bookmark drop to the footer row below.
                           const SizedBox(width: 8),
                           Text(
                             timeago.format(when),
@@ -376,49 +338,34 @@ class ArticleCard extends StatelessWidget {
                       ),
                       SizedBox(height: headerToTitle),
                       Padding(
-                        padding: EdgeInsets.only(left: textIndent),
+                        padding: const EdgeInsets.only(
+                          left: _kSourceNameIndent,
+                        ),
                         child: Text(
                           article.title,
-                          maxLines: titleMaxLines,
+                          maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             color: titleColor,
                             fontSize: _kTitleSize,
                             fontWeight: FontWeight.w700,
-                            height: titleHeight,
+                            height: _kTitleHeight,
                             leadingDistribution: TextLeadingDistribution.even,
                           ),
                         ),
                       ),
-                      if (hasSummary) ...[
-                        SizedBox(height: titleToNext),
-                        Padding(
-                          padding: EdgeInsets.only(left: textIndent),
-                          child: Text(
-                            article.summary!,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: secondary,
-                              fontSize: _kSummarySize,
-                              height: _kSummaryHeight,
-                              leadingDistribution: TextLeadingDistribution.even,
-                            ),
-                          ),
-                        ),
-                      ],
                       // Footer row — badge + tags on the body text axis (left),
                       // save button pinned to the card's right edge.
                       if (hasFooter) ...[
-                        SizedBox(
-                          height: hasSummary ? summaryToTags : titleToNext,
-                        ),
+                        SizedBox(height: titleToFooter),
                         Row(
                           crossAxisAlignment: CrossAxisAlignment.center,
                           children: [
                             Expanded(
                               child: Padding(
-                                padding: EdgeInsets.only(left: textIndent),
+                                padding: const EdgeInsets.only(
+                                  left: _kSourceNameIndent,
+                                ),
                                 child: Wrap(
                                   spacing: 8,
                                   runSpacing: 8,
@@ -430,7 +377,6 @@ class ArticleCard extends StatelessWidget {
                                         tag: tag,
                                         color: _tagColor(tag),
                                         onTap: onTagTap,
-                                        compact: compact,
                                       ),
                                   ],
                                 ),
@@ -460,31 +406,26 @@ class _TagPill extends StatelessWidget {
   final String tag;
   final Color color;
   final ValueChanged<String>? onTap;
-  final bool compact;
 
   const _TagPill({
     required this.tag,
     required this.color,
     required this.onTap,
-    this.compact = false,
   });
 
   @override
   Widget build(BuildContext context) {
-    final label = Padding(
-      // The pill has no visible box, so any padding just reads as space around
-      // the glyphs — and horizontally it would shove the '#' off the card's
-      // text axis, which the icon, title and summary all sit on. So the pill's
-      // box *is* its glyph box: the Wrap owns the gap between tags, and in
-      // compact mode the card owns the vertical gaps (measured to the glyphs).
-      padding: EdgeInsets.symmetric(vertical: compact ? 0 : 4),
-      child: Text(
-        '#$tag',
-        style: TextStyle(
-          color: color,
-          fontSize: _kTagSize,
-          fontWeight: FontWeight.w600,
-        ),
+    // The pill has no visible box, so any padding would just read as space
+    // around the glyphs, and horizontally it would shove the '#' off the
+    // card's text axis, which the title sits on. So the pill's box *is* its
+    // text: the Wrap owns the gap between tags, and the card owns the vertical
+    // gaps (measured to the glyphs).
+    final label = Text(
+      '#$tag',
+      style: TextStyle(
+        color: color,
+        fontSize: _kTagSize,
+        fontWeight: FontWeight.w600,
       ),
     );
     if (onTap == null) return label;
