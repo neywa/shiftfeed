@@ -688,4 +688,57 @@ void main() {
       expect(opened, [(varied[1], desktop)]);
     });
   }
+
+  group('row icons', () {
+    final rows = [
+      release(
+        'OpenShift 4.20.49 is now stable',
+        tags: ['release', 'openshift', 'ocp-4.20', 'stable-channel', 'update'],
+        source: 'OCP Versions',
+      ),
+      release(
+        'Red Hat OpenShift GitOps 1.21 GA',
+        tags: ['layered-release', 'openshift', 'layered-product', 'gitops'],
+        source: 'Red Hat Operator Life Cycles',
+      ),
+      release('Istio 1.30.0 released'),
+      release('Something 2.0', tags: ['release'], source: 'Some Source'),
+    ];
+
+    for (final (width, wide) in [(1280.0, true), (384.0, false)]) {
+      testWidgets('OpenShift is layers, the rest the rocket (wide: $wide)', (
+        tester,
+      ) async {
+        setSurface(tester, width);
+        final repo = FakeReleasesRepository((_) async => rows);
+        await tester.pumpWidget(screen(repo));
+        await tester.pumpAndSettle();
+        expect(find.byType(ReleaseRow), findsNWidgets(4));
+        for (var i = 0; i < 4; i++) {
+          expect(
+            tester.widget<ReleaseRow>(find.byType(ReleaseRow).at(i)).wide,
+            wide,
+          );
+          // The project cell is the Row nearest the label; the column's
+          // reserve copies are siblings of it, not inside it.
+          final cell = find
+              .ancestor(
+                of: inRow(i, 'release-row-project'),
+                matching: find.byType(Row),
+              )
+              .first;
+          final icon = find.descendant(of: cell, matching: find.byType(Icon));
+          expect(icon, findsOneWidget, reason: 'row $i');
+          final w = tester.widget<Icon>(icon);
+          expect(
+            w.icon,
+            i == 0 ? kOcpReleaseIcon : kReleaseIcon,
+            reason: 'row $i',
+          );
+          expect(w.color, const Color(0xFF00AA44), reason: 'row $i');
+          expect(w.size, 12);
+        }
+      });
+    }
+  });
 }
