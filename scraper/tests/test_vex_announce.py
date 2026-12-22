@@ -297,8 +297,18 @@ class TestDartFeedExclusionContract:
         article = article_from_record(_row(1))
         assert article.url.startswith(self._dart_prefix())
 
+    @staticmethod
+    def _sql_without_comments() -> str:
+        # The header comment quotes both the prefix and the flag, so every
+        # check reads the statements only, never the prose.
+        return "\n".join(
+            line
+            for line in _SQL_ARTICLE_SOURCES.read_text().splitlines()
+            if not line.lstrip().startswith("--")
+        )
+
     def _sql_prefix(self) -> str:
-        src = _SQL_ARTICLE_SOURCES.read_text()
+        src = self._sql_without_comments()
         m = re.search(r"\burl\s+not\s+like\s+'([^'%]+)%'", src)
         assert m is not None, (
             "`url not like '<prefix>%'` not found in "
@@ -312,4 +322,21 @@ class TestDartFeedExclusionContract:
     def test_sql_view_is_security_invoker(self):
         # Without it the view runs as its owner, bypasses the articles RLS
         # policies and shows every user's custom feed names to everyone.
-        assert "security_invoker = true" in _SQL_ARTICLE_SOURCES.read_text()
+        # Checked on the create statement itself (up to its `as`), not
+        # anywhere in the file.
+        src = self._sql_without_comments()
+        m = re.search(
+            r"create\s+or\s+replace\s+view\s+public\.article_sources\b"
+            r"(.*?)\bas\b",
+            src,
+            re.IGNORECASE | re.DOTALL,
+        )
+        assert m is not None, (
+            "`create or replace view public.article_sources ... as` not "
+            f"found in {_SQL_ARTICLE_SOURCES}; fix this parser, don't delete it"
+        )
+        assert re.search(
+            r"with\s*\(\s*security_invoker\s*=\s*true\s*\)",
+            m.group(1),
+            re.IGNORECASE,
+        ), f"article_sources is not security_invoker: {m.group(0)!r}"
