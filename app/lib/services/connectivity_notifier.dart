@@ -12,8 +12,7 @@ import 'package:flutter/foundation.dart';
 /// the OS already knows there's no link.
 ///
 /// Singleton + [ChangeNotifier] so it composes with the existing
-/// `MultiProvider` setup in `main.dart` alongside `ThemeNotifier` /
-/// `LayoutNotifier`.
+/// `MultiProvider` setup in `main.dart` alongside `ThemeNotifier`.
 class ConnectivityNotifier extends ChangeNotifier {
   ConnectivityNotifier._();
   static final ConnectivityNotifier instance = ConnectivityNotifier._();

@@ -3,14 +3,13 @@
 // back handling and the stale-response drop.
 //
 // The screen is pumped as a tab (isTab: true), so it wears MainAppBar,
-// which needs the LayoutNotifier and ThemeNotifier providers.
+// which needs the ThemeNotifier provider.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shiftfeed/models/cve_record.dart';
 import 'package:shiftfeed/models/cve_severity.dart';
 import 'package:shiftfeed/screens/cve_screen.dart';
-import 'package:shiftfeed/theme/layout_notifier.dart';
 import 'package:shiftfeed/theme/theme_notifier.dart';
 import 'package:shiftfeed/widgets/filter_pill.dart';
 import 'package:shiftfeed/widgets/main_app_bar.dart';
@@ -22,9 +21,6 @@ const _filtersButton = ValueKey('cve-filters-button');
 
 Widget _providers(Widget child) => MultiProvider(
   providers: [
-    ChangeNotifierProvider(
-      create: (_) => LayoutNotifier(initial: ViewMode.grid),
-    ),
     ChangeNotifierProvider(
       create: (_) => ThemeNotifier(initial: ThemeMode.dark),
     ),

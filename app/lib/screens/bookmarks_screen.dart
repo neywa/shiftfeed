@@ -1,6 +1,5 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/article.dart';
@@ -9,7 +8,6 @@ import '../services/bookmark_article_cache.dart';
 import '../services/bookmark_service.dart';
 import '../services/entitlement_service.dart';
 import '../theme/app_theme.dart';
-import '../theme/layout_notifier.dart';
 import '../utils/open_article.dart';
 import '../widgets/article_card.dart';
 import '../widgets/error_state.dart';
@@ -249,9 +247,6 @@ class _BookmarksScreenState extends State<BookmarksScreen>
   Widget build(BuildContext context) {
     final secondary = textSecondaryOf(context);
     final muted = textMutedOf(context);
-    // Saved honours the app bar's view-mode toggle, same as the feed.
-    final compact = context.watch<LayoutNotifier>().mode == ViewMode.list;
-
     return StreamBuilder<List<String>>(
       stream: BookmarkService.instance.watchBookmarks(),
       initialData: const [],
@@ -271,9 +266,8 @@ class _BookmarksScreenState extends State<BookmarksScreen>
         return Scaffold(
           backgroundColor: bgOf(context),
           appBar: widget.isTab
-              // The cards here honour the view mode, so that toggle stays
-              // live; there is no search on this screen, so it greys out.
-              ? const MainAppBar(viewToggleEnabled: true)
+              // There is no search on this screen, so it greys out.
+              ? const MainAppBar()
               : DesktopSectionScope.maybeOf(context) != null
               // In a desktop section the shell's header band is the only bar.
               ? null
@@ -292,7 +286,7 @@ class _BookmarksScreenState extends State<BookmarksScreen>
             children: [
               const OfflineBanner(),
               Expanded(
-                child: _buildBody(urls, articles, secondary, muted, compact),
+                child: _buildBody(urls, articles, secondary, muted),
               ),
             ],
           ),
@@ -306,7 +300,6 @@ class _BookmarksScreenState extends State<BookmarksScreen>
     List<Article> articles,
     Color secondary,
     Color muted,
-    bool compact,
   ) {
     if (urls.isEmpty) {
       return Center(
@@ -380,7 +373,6 @@ class _BookmarksScreenState extends State<BookmarksScreen>
         Widget card = ArticleCard(
           article: article,
           onTap: () => _openArticle(article),
-          compact: compact,
           showBookmarkButton: true,
           isBookmarked: true,
           onBookmarkToggle: () => _removeWithUndo(context, article.url),

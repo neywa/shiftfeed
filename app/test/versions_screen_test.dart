@@ -14,7 +14,6 @@ import 'package:shiftfeed/repositories/article_repository.dart';
 import 'package:shiftfeed/screens/cve_screen.dart';
 import 'package:shiftfeed/screens/releases_screen.dart';
 import 'package:shiftfeed/screens/versions_screen.dart';
-import 'package:shiftfeed/theme/layout_notifier.dart';
 import 'package:shiftfeed/theme/theme_notifier.dart';
 import 'package:shiftfeed/widgets/cve_record_row.dart';
 import 'package:shiftfeed/widgets/filter_pill.dart';
@@ -411,9 +410,6 @@ void main() {
       await tester.pumpWidget(
         MultiProvider(
           providers: [
-            ChangeNotifierProvider(
-              create: (_) => LayoutNotifier(initial: ViewMode.grid),
-            ),
             ChangeNotifierProvider(
               create: (_) => ThemeNotifier(initial: ThemeMode.dark),
             ),

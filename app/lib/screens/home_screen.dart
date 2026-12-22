@@ -19,7 +19,6 @@ import '../repositories/cve_repository.dart';
 import '../services/bookmark_service.dart';
 import '../services/entitlement_service.dart';
 import '../theme/app_theme.dart';
-import '../theme/layout_notifier.dart';
 import '../theme/text_metrics.dart';
 import '../theme/theme_notifier.dart';
 import '../utils/favicons.dart';
@@ -182,12 +181,6 @@ class _HomeScreenState extends State<HomeScreen> {
   late final _CanPopObserver _settingsObserver = _CanPopObserver(
     _onNestedStackChanged,
   );
-
-  /// Layout mode is owned by [LayoutNotifier] (persisted across launches).
-  /// Reading via [context.watch] in build registers the home screen as a
-  /// dependent so toggling the notifier triggers a rebuild without a
-  /// local setState.
-  ViewMode get _viewMode => context.watch<LayoutNotifier>().mode;
 
   bool _isSearchMode = false;
   List<Article> _searchResults = [];
@@ -872,7 +865,6 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_showSearchBar) return _buildMobileSearchAppBar();
     return MainAppBar(
       onSearch: () => setState(() => _showSearchBar = true),
-      viewToggleEnabled: true,
       onBrandLongPress: kDebugMode ? _toggleDevPro : null,
       bottom: _buildMobileFilterChips(),
       // The chip row's 8px top/bottom padding, the chips themselves and the
@@ -1134,7 +1126,6 @@ class _HomeScreenState extends State<HomeScreen> {
           child: ArticleCard(
             article: article,
             onTap: () => _onArticleTap(article, desktop: false),
-            compact: _viewMode == ViewMode.list,
             showBookmarkButton: true,
             isBookmarked: _bookmarkStates[article.url] ?? false,
             onBookmarkToggle: () => _toggleBookmark(article),
@@ -1670,7 +1661,7 @@ class _HomeScreenState extends State<HomeScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _buildDesktopFeedFixedArea(),
-        Expanded(child: _buildDesktopGrid()),
+        Expanded(child: _buildDesktopFeedList()),
       ],
     );
   }
@@ -1680,7 +1671,7 @@ class _HomeScreenState extends State<HomeScreen> {
   /// [FilterPill.heightOf] high holding LATEST / TOP, then the header band
   /// ([_kFeedGap], the header line, [_kFeedGap], the divider). So the
   /// feed's divider sits at the same y as the CVE, releases and versions
-  /// dividers. Opaque; the grid below clips at it.
+  /// dividers. Opaque; the list below clips at it.
   Widget _buildDesktopFeedFixedArea() {
     return ColoredBox(
       key: const ValueKey('feed-fixed-area'),
@@ -1819,7 +1810,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// The centre column's header band, on every section, and the only bar on
   /// desktop: the sections drop their AppBars inside [DesktopSectionScope].
-  /// Search and the view toggle act on the feed only, so elsewhere they are
+  /// Search acts on the feed and the CVE list only, so elsewhere it is
   /// disabled, not dropped. A Back arrow leads the row while the current
   /// section's nested Navigator has a page open.
   Widget _buildDesktopTopBar() {
@@ -1928,13 +1919,6 @@ class _HomeScreenState extends State<HomeScreen> {
               onPressed: _openDigest,
               tooltip: 'AI Daily Briefing',
             ),
-            const SizedBox(width: 8),
-            _ViewToggle(
-              viewMode: _viewMode,
-              onChanged: onFeed
-                  ? (mode) => context.read<LayoutNotifier>().setMode(mode)
-                  : null,
-            ),
             const SizedBox(width: 4),
             IconButton(
               icon: Icon(Icons.notifications_none, color: _textSecondary),
@@ -1964,7 +1948,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildDesktopGrid() {
+  Widget _buildDesktopFeedList() {
     if (_isSearchMode && _isSearching) {
       return Center(
         child: Column(
@@ -2021,50 +2005,6 @@ class _HomeScreenState extends State<HomeScreen> {
     final listItemCount = _displayArticles.length +
         (showLoader ? 1 : 0) +
         (showFreeLimit ? 1 : 0);
-    final gridItemCount = _displayArticles.length + (showLoader ? 1 : 0);
-
-    if (_viewMode == ViewMode.grid) {
-      final grid = GridView.builder(
-        controller: _scrollController,
-        padding: const EdgeInsets.fromLTRB(
-          _kFeedHPad,
-          _kFeedGap,
-          _kFeedHPad,
-          20,
-        ),
-        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-          maxCrossAxisExtent: 500,
-          mainAxisExtent: 236,
-          crossAxisSpacing: 16,
-          mainAxisSpacing: 16,
-        ),
-        itemCount: gridItemCount,
-        itemBuilder: (context, index) {
-          if (index >= _displayArticles.length) {
-            return const Center(child: _PollingIndicator());
-          }
-          final article = _displayArticles[index];
-          return ArticleCard(
-            article: article,
-            onTap: () => _onArticleTap(article, desktop: true),
-            showBookmarkButton: true,
-            isBookmarked: _bookmarkStates[article.url] ?? false,
-            onBookmarkToggle: () => _toggleBookmark(article),
-            onTagTap: _onArticleTagTap,
-          );
-        },
-      );
-      if (!showFreeLimit) return grid;
-      return Column(
-        children: [
-          Expanded(child: grid),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: _buildFreeLimitTile(),
-          ),
-        ],
-      );
-    }
 
     return ListView.builder(
       controller: _scrollController,
@@ -2091,7 +2031,6 @@ class _HomeScreenState extends State<HomeScreen> {
           child: ArticleCard(
             article: article,
             onTap: () => _onArticleTap(article, desktop: true),
-            compact: true,
             showBookmarkButton: true,
             isBookmarked: _bookmarkStates[article.url] ?? false,
             onBookmarkToggle: () => _toggleBookmark(article),
@@ -2473,92 +2412,6 @@ class _DesktopHeaderBox extends StatelessWidget {
     );
   }
 }
-
-class _ViewToggle extends StatelessWidget {
-  final ViewMode viewMode;
-
-  /// Null disables both segments; the current mode still shows, greyed.
-  final ValueChanged<ViewMode>? onChanged;
-
-  const _ViewToggle({required this.viewMode, required this.onChanged});
-
-  @override
-  Widget build(BuildContext context) {
-    final border = borderOf(context);
-    return Container(
-      decoration: BoxDecoration(
-        border: Border.all(color: border),
-        borderRadius: BorderRadius.circular(6),
-        color: surfaceOf(context),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _ToggleBtn(
-            icon: Icons.grid_view_rounded,
-            selected: viewMode == ViewMode.grid,
-            onTap: onChanged == null ? null : () => onChanged!(ViewMode.grid),
-          ),
-          Container(width: 1, height: 28, color: border),
-          _ToggleBtn(
-            icon: Icons.view_list_rounded,
-            selected: viewMode == ViewMode.list,
-            onTap: onChanged == null ? null : () => onChanged!(ViewMode.list),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ToggleBtn extends StatelessWidget {
-  final IconData icon;
-  final bool selected;
-
-  /// Null when the toggle is disabled.
-  final VoidCallback? onTap;
-
-  const _ToggleBtn({
-    required this.icon,
-    required this.selected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final secondary = textSecondaryOf(context);
-    final Color iconColor;
-    final Color fill;
-    if (onTap == null) {
-      // Disabled: both icons greyed, the current mode still marked.
-      final muted = textMutedOf(context);
-      iconColor = muted;
-      fill = selected ? muted.withValues(alpha: 0.15) : Colors.transparent;
-    } else {
-      iconColor = selected ? kRed : secondary;
-      fill = selected ? kRed.withValues(alpha: 0.15) : Colors.transparent;
-    }
-    return Material(
-      color: fill,
-      child: InkWell(
-        onTap: onTap,
-        child: SizedBox(
-          width: 32,
-          height: 32,
-          child: Center(
-            child: Icon(
-              icon,
-              size: 16,
-              color: iconColor,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 
 /// The desktop right sidebar's "LATEST CVES" block: the four newest
 /// `cve_records` by publication date, from

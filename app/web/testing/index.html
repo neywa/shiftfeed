@@ -146,14 +146,14 @@
 <div class="progress-wrap">
   <div class="progress-labels">
     <span>Testing progress</span>
-    <span id="progress-text">0 / 46 test cases</span>
+    <span id="progress-text">0 / 59 test cases</span>
   </div>
   <div class="progress-bar"><div class="progress-fill" id="progress-fill"></div></div>
   <div class="stats-row">
     <span class="stat-chip stat-pass" id="stat-pass">✓ 0 passed</span>
     <span class="stat-chip stat-fail" id="stat-fail">✗ 0 failed</span>
     <span class="stat-chip stat-skip" id="stat-skip">— 0 skipped</span>
-    <span class="stat-chip stat-total" id="stat-total">46 remaining</span>
+    <span class="stat-chip stat-total" id="stat-total">59 remaining</span>
   </div>
 </div>
 
@@ -289,16 +289,6 @@
       <div class="expected">✓ App opens without crashing. Feed loads recent articles from multiple sources. Pull-to-refresh fetches new items with a loading indicator.</div>
       <div class="status-row"><span class="status-label">Result:</span><button class="status-btn pass" onclick="setStatus('T-FEED-01','pass',this)">✓ Pass</button><button class="status-btn fail" onclick="setStatus('T-FEED-01','fail',this)">✗ Fail</button><button class="status-btn skip" onclick="setStatus('T-FEED-01','skip',this)">— Skip</button></div>
       <div class="note-field" id="note-T-FEED-01"><textarea placeholder="Add a note (required for Fail)..." oninput="saveNote('T-FEED-01',this.value)"></textarea></div>
-    </div>
-  </div>
-  <div id="tc-T-FEED-02" class="test-case">
-    <div class="test-header"><span class="test-id">T-FEED-02</span><div class="test-title">Grid and list view toggle</div></div>
-    <div class="badges"><span class="badge badge-free">Free</span></div>
-    <div class="test-body">
-      <div class="label">Steps</div><ol><li>In the top app bar, tap the grid/list toggle icon.</li><li>Switch between grid and list.</li><li>Background the app and return.</li></ol>
-      <div class="expected">✓ Layout changes immediately. The chosen layout persists when returning to the app.</div>
-      <div class="status-row"><span class="status-label">Result:</span><button class="status-btn pass" onclick="setStatus('T-FEED-02','pass',this)">✓ Pass</button><button class="status-btn fail" onclick="setStatus('T-FEED-02','fail',this)">✗ Fail</button><button class="status-btn skip" onclick="setStatus('T-FEED-02','skip',this)">— Skip</button></div>
-      <div class="note-field" id="note-T-FEED-02"><textarea placeholder="Add a note (required for Fail)..." oninput="saveNote('T-FEED-02',this.value)"></textarea></div>
     </div>
   </div>
   <div id="tc-T-FEED-03" class="test-case">
@@ -1035,7 +1025,7 @@ const PROJECT_CODE = 'SFD';
 const TODAY = '20260508';
 
 const ALL_TESTS = [
-  'T-FEED-01','T-FEED-02','T-FEED-03','T-FEED-04','T-FEED-05','T-FEED-06','T-FEED-07',
+  'T-FEED-01','T-FEED-03','T-FEED-04','T-FEED-05','T-FEED-06','T-FEED-07',
   'T-SRCH-01','T-SRCH-02','T-SRCH-03','T-SRCH-04',
   'T-BM-01','T-BM-02','T-BM-03','T-BM-04','T-BM-05','T-BM-06','T-BM-07','T-BM-08','T-BM-09',
   'T-AI-01','T-AI-02','T-AI-03',
@@ -1052,7 +1042,6 @@ const ALL_TESTS = [
 
 const TEST_TITLES = {
   'T-FEED-01': 'App launches without crash and shows the feed',
-  'T-FEED-02': 'Grid and list view toggle',
   'T-FEED-03': 'Source filter chips',
   'T-FEED-04': 'Tag filter from article card',
   'T-FEED-05': 'Infinite scroll and free tier limit',

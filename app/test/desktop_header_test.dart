@@ -29,8 +29,8 @@ import 'package:shiftfeed/screens/settings_screen.dart';
 import 'package:shiftfeed/screens/submit_screen.dart';
 import 'package:shiftfeed/screens/versions_screen.dart';
 import 'package:shiftfeed/services/entitlement_service.dart';
-import 'package:shiftfeed/theme/layout_notifier.dart';
 import 'package:shiftfeed/theme/theme_notifier.dart';
+import 'package:shiftfeed/widgets/article_card.dart';
 import 'package:shiftfeed/widgets/brand_title.dart';
 import 'package:shiftfeed/widgets/cve_detail_view.dart';
 import 'package:shiftfeed/widgets/cve_record_row.dart';
@@ -151,9 +151,6 @@ void main() {
       MultiProvider(
         providers: [
           ChangeNotifierProvider(
-            create: (_) => LayoutNotifier(initial: ViewMode.grid),
-          ),
-          ChangeNotifierProvider(
             create: (_) => ThemeNotifier(initial: ThemeMode.dark),
           ),
         ],
@@ -253,8 +250,6 @@ void main() {
   TextField search(WidgetTester tester) => tester.widget<TextField>(
     find.descendant(of: band, matching: find.byType(TextField)),
   );
-  LayoutNotifier layout(WidgetTester tester) =>
-      tester.element(find.byType(HomeScreen)).read<LayoutNotifier>();
 
   group('one header row', () {
     for (final scale in [1.0, 1.3]) {
@@ -493,21 +488,10 @@ void main() {
     });
   });
 
-  testWidgets('search acts on the feed and CVEs; the view toggle on the '
-      'feed only', (
-    tester,
-  ) async {
+  testWidgets('search acts on the feed and CVEs', (tester) async {
     await pumpHome(tester);
-    final listIcon = find.descendant(
-      of: band,
-      matching: find.byIcon(Icons.view_list_rounded),
-    );
-    final gridIcon = find.descendant(
-      of: band,
-      matching: find.byIcon(Icons.grid_view_rounded),
-    );
 
-    // On the feed: both work.
+    // On the feed it works.
     expect(search(tester).enabled, isNot(false));
     await tester.enterText(
       find.descendant(of: band, matching: find.byType(TextField)),
@@ -516,9 +500,6 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pumpAndSettle();
     expect(search(tester).controller!.text, 'istio');
-    await tester.tap(listIcon);
-    await tester.pumpAndSettle();
-    expect(layout(tester).mode, ViewMode.list);
 
     for (final section in _sections) {
       await nav(tester, section);
@@ -533,17 +514,25 @@ void main() {
         expect(search(tester).controller!.text, 'istio');
         expect(find.byTooltip('Clear search'), findsNothing, reason: section);
       }
-      await tester.tap(gridIcon, warnIfMissed: false);
-      await tester.pumpAndSettle();
-      expect(layout(tester).mode, ViewMode.list, reason: section);
     }
 
     await nav(tester, 'All News');
     expect(search(tester).enabled, isNot(false));
     expect(find.byTooltip('Clear search'), findsOneWidget);
-    await tester.tap(gridIcon);
-    await tester.pumpAndSettle();
-    expect(layout(tester).mode, ViewMode.grid);
+  });
+
+  testWidgets('the band holds no view-mode switch', (tester) async {
+    await pumpHome(tester);
+    for (final section in ['All News', ..._sections]) {
+      await nav(tester, section);
+      for (final icon in [Icons.view_list_rounded, Icons.grid_view_rounded]) {
+        expect(
+          find.descendant(of: band, matching: find.byIcon(icon)),
+          findsNothing,
+          reason: section,
+        );
+      }
+    }
   });
 
   group('refresh', () {
@@ -634,9 +623,13 @@ void main() {
     });
   });
 
-  testWidgets('the feed grid clips its cards to its viewport', (tester) async {
+  testWidgets('the feed list clips its cards to its viewport', (tester) async {
     await pumpHome(tester);
-    final grid = tester.widget<GridView>(find.byType(GridView));
-    expect(grid.clipBehavior, isNot(Clip.none));
+    final feedList = find.ancestor(
+      of: find.byType(ArticleCard).first,
+      matching: find.byType(ListView),
+    );
+    expect(feedList, findsOneWidget);
+    expect(tester.widget<ListView>(feedList).clipBehavior, isNot(Clip.none));
   });
 }

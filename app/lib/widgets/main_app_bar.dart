@@ -5,18 +5,17 @@ import 'package:provider/provider.dart';
 import '../screens/digest_screen.dart';
 import '../services/entitlement_service.dart';
 import '../theme/app_theme.dart';
-import '../theme/layout_notifier.dart';
 import '../theme/theme_notifier.dart';
 import 'brand_title.dart';
 import 'paywall_sheet.dart';
 
-/// The app bar shared by all four bottom-nav tabs: the ShiftFeed wordmark,
-/// the same four actions in the same order, and the red rule underneath.
+/// The app bar shared by all the bottom-nav tabs: the ShiftFeed wordmark,
+/// the same three actions in the same order (search, AI Briefing, theme),
+/// and the red rule underneath.
 ///
-/// Actions that have nothing to act on for a given screen are greyed out
+/// An action that has nothing to act on for a given screen is greyed out
 /// rather than dropped, so the bar's shape never shifts between tabs:
-/// [onSearch] is null everywhere except the feed, and [viewToggleEnabled]
-/// is true only where a card list responds to it (feed and Saved).
+/// [onSearch] is null everywhere except the feed and the CVE tab.
 /// Leading inset of the wordmark. Chosen so the wordmark's left glyph axis
 /// lines up with the "ALL" chip's *text* in the feed filter bar below it —
 /// the chip row's 12px pad plus the [FilterPill]'s border and 14px inset,
@@ -29,15 +28,11 @@ class MainAppBar extends StatelessWidget implements PreferredSizeWidget {
   /// Opens the screen's search UI. Null greys the search icon out.
   final VoidCallback? onSearch;
 
-  /// Whether this screen renders [ArticleCard]s that honour [LayoutNotifier].
-  /// False greys the view-mode icon out.
-  final bool viewToggleEnabled;
-
   /// Long-press on the wordmark — the feed passes its debug-only dev-Pro
   /// toggle here.
   final VoidCallback? onBrandLongPress;
 
-  /// Screen-specific actions placed ahead of the shared four (the Saved
+  /// Screen-specific actions placed ahead of the shared three (the Saved
   /// screen's sync indicator).
   final List<Widget> leadingActions;
 
@@ -51,7 +46,6 @@ class MainAppBar extends StatelessWidget implements PreferredSizeWidget {
   const MainAppBar({
     super.key,
     this.onSearch,
-    this.viewToggleEnabled = false,
     this.onBrandLongPress,
     this.leadingActions = const [],
     this.bottom,
@@ -64,8 +58,6 @@ class MainAppBar extends StatelessWidget implements PreferredSizeWidget {
 
   @override
   Widget build(BuildContext context) {
-    final viewMode = context.watch<LayoutNotifier>().mode;
-
     return AppBar(
       automaticallyImplyLeading: false,
       titleSpacing: _kTitleSpacing,
@@ -77,23 +69,6 @@ class MainAppBar extends StatelessWidget implements PreferredSizeWidget {
           icon: Icons.search,
           tooltip: 'Search',
           onPressed: onSearch,
-        ),
-        _action(
-          context,
-          icon: viewMode == ViewMode.grid
-              ? Icons.view_list_rounded
-              : Icons.grid_view_rounded,
-          tooltip: 'View mode',
-          onPressed: viewToggleEnabled
-              ? () {
-                  final notifier = context.read<LayoutNotifier>();
-                  notifier.setMode(
-                    notifier.mode == ViewMode.grid
-                        ? ViewMode.list
-                        : ViewMode.grid,
-                  );
-                }
-              : null,
         ),
         IconButton(
           icon: Stack(
@@ -148,7 +123,7 @@ class MainAppBar extends StatelessWidget implements PreferredSizeWidget {
 
   /// A shared action whose disabled state is drawn explicitly: IconButton
   /// only falls back to the theme's disabled colour when the Icon carries no
-  /// colour of its own, and these all do.
+  /// colour of its own, and it does.
   Widget _action(
     BuildContext context, {
     required IconData icon,

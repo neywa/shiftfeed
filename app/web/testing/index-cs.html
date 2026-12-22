@@ -122,14 +122,14 @@
 <div class="progress-wrap">
   <div class="progress-labels">
     <span>Průběh testování</span>
-    <span id="progress-text">0 / 46 testovacích případů</span>
+    <span id="progress-text">0 / 59 testovacích případů</span>
   </div>
   <div class="progress-bar"><div class="progress-fill" id="progress-fill"></div></div>
   <div class="stats-row">
     <span class="stat-chip stat-pass" id="stat-pass">✓ 0 prošlo</span>
     <span class="stat-chip stat-fail" id="stat-fail">✗ 0 selhalo</span>
     <span class="stat-chip stat-skip" id="stat-skip">— 0 přeskočeno</span>
-    <span class="stat-chip stat-total" id="stat-total">46 zbývá</span>
+    <span class="stat-chip stat-total" id="stat-total">59 zbývá</span>
   </div>
 </div>
 
@@ -265,16 +265,6 @@
       <div class="expected">✓ Aplikace se otevře bez pádu. Přehled načte aktuální články z více zdrojů. Obnovení táhnutím stáhne nové položky s indikátorem načítání.</div>
       <div class="status-row"><span class="status-label">Výsledek:</span><button class="status-btn pass" onclick="setStatus('T-FEED-01','pass',this)">✓ Prošlo</button><button class="status-btn fail" onclick="setStatus('T-FEED-01','fail',this)">✗ Selhalo</button><button class="status-btn skip" onclick="setStatus('T-FEED-01','skip',this)">— Přeskočeno</button></div>
       <div class="note-field" id="note-T-FEED-01"><textarea placeholder="Přidejte poznámku (povinné pro Selhalo)..." oninput="saveNote('T-FEED-01',this.value)"></textarea></div>
-    </div>
-  </div>
-  <div id="tc-T-FEED-02" class="test-case">
-    <div class="test-header"><span class="test-id">T-FEED-02</span><div class="test-title">Přepínání mezi mřížkovým a seznamovým zobrazením</div></div>
-    <div class="badges"><span class="badge badge-free">Free</span></div>
-    <div class="test-body">
-      <div class="label">Kroky</div><ol><li>Klepněte na ikonu přepínání mřížka/seznam v horní liště.</li><li>Přepněte mezi mřížkou a seznamem.</li><li>Přesuňte aplikaci na pozadí a vraťte se.</li></ol>
-      <div class="expected">✓ Rozložení se okamžitě změní. Zvolené rozložení se zachová po návratu do aplikace.</div>
-      <div class="status-row"><span class="status-label">Výsledek:</span><button class="status-btn pass" onclick="setStatus('T-FEED-02','pass',this)">✓ Prošlo</button><button class="status-btn fail" onclick="setStatus('T-FEED-02','fail',this)">✗ Selhalo</button><button class="status-btn skip" onclick="setStatus('T-FEED-02','skip',this)">— Přeskočeno</button></div>
-      <div class="note-field" id="note-T-FEED-02"><textarea placeholder="Přidejte poznámku (povinné pro Selhalo)..." oninput="saveNote('T-FEED-02',this.value)"></textarea></div>
     </div>
   </div>
   <div id="tc-T-FEED-03" class="test-case">
@@ -1011,7 +1001,7 @@ const PROJECT_CODE = 'SFD';
 const TODAY = '20260508';
 
 const ALL_TESTS = [
-  'T-FEED-01','T-FEED-02','T-FEED-03','T-FEED-04','T-FEED-05','T-FEED-06','T-FEED-07',
+  'T-FEED-01','T-FEED-03','T-FEED-04','T-FEED-05','T-FEED-06','T-FEED-07',
   'T-SRCH-01','T-SRCH-02','T-SRCH-03','T-SRCH-04',
   'T-BM-01','T-BM-02','T-BM-03','T-BM-04','T-BM-05','T-BM-06','T-BM-07','T-BM-08','T-BM-09',
   'T-AI-01','T-AI-02','T-AI-03',
@@ -1028,7 +1018,6 @@ const ALL_TESTS = [
 
 const TEST_TITLES = {
   'T-FEED-01': 'Aplikace se spustí bez pádu a zobrazí přehled',
-  'T-FEED-02': 'Přepínání mezi mřížkovým a seznamovým zobrazením',
   'T-FEED-03': 'Filtrovací čipy podle zdroje',
   'T-FEED-04': 'Filtr podle štítku z karty článku',
   'T-FEED-05': 'Nekonečné rolování a limit Free úrovně',

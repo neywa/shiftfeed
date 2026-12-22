@@ -25,7 +25,6 @@ import 'package:shiftfeed/screens/settings_screen.dart';
 import 'package:shiftfeed/screens/submit_screen.dart';
 import 'package:shiftfeed/screens/versions_screen.dart';
 import 'package:shiftfeed/theme/app_theme.dart';
-import 'package:shiftfeed/theme/layout_notifier.dart';
 import 'package:shiftfeed/theme/theme_notifier.dart';
 import 'package:shiftfeed/widgets/article_card.dart';
 import 'package:shiftfeed/widgets/brand_title.dart';
@@ -208,9 +207,6 @@ void main() {
     await tester.pumpWidget(
       MultiProvider(
         providers: [
-          ChangeNotifierProvider(
-            create: (_) => LayoutNotifier(initial: ViewMode.grid),
-          ),
           ChangeNotifierProvider(
             create: (_) => ThemeNotifier(initial: ThemeMode.dark),
           ),
@@ -916,6 +912,29 @@ void main() {
       expect(find.byType(MainAppBar).hitTestable(), findsOneWidget);
     });
 
+    // There is no view mode: every tab's MainAppBar has the same three
+    // shared actions, search, AI Briefing and theme, in that order, and no
+    // 'View mode' action.
+    testWidgets('mobile: three shared actions and no View mode on any tab', (
+      tester,
+    ) async {
+      await pumpHome(tester, width: 384);
+      final bar = find.byType(MainAppBar).hitTestable();
+      for (final tab in ['Feed', 'Versions', 'CVEs', 'Saved', 'Settings']) {
+        await tester.tap(find.text(tab).hitTestable().last);
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('View mode'), findsNothing, reason: tab);
+        double x(Finder f) => tester
+            .getCenter(find.descendant(of: bar, matching: f))
+            .dx;
+        final search = x(find.byIcon(Icons.search));
+        final briefing = x(find.byTooltip('AI Briefing'));
+        final theme = x(find.byIcon(Icons.light_mode));
+        expect(search, lessThan(briefing), reason: tab);
+        expect(briefing, lessThan(theme), reason: tab);
+      }
+    });
+
     // FilterPill.heightOf once measured the ambient DefaultTextStyle. From
     // HomeScreen's context (above any Material) that gave 23.0 against a
     // rendered 28.0, so the feed's bottomHeight was 5dp short. AppBar
@@ -1202,16 +1221,30 @@ void main() {
       tester,
     ) async {
       await pumpHome(tester);
-      final grid = find.byType(GridView, skipOffstage: false);
+      // Scoped to the feed: other sections have lists too.
+      final feedList = find.descendant(
+        of: find
+            .ancestor(
+              of: find.byKey(
+                const ValueKey('feed-fixed-area'),
+                skipOffstage: false,
+              ),
+              matching: find.byType(Column, skipOffstage: false),
+            )
+            .first,
+        matching: find.byType(ListView, skipOffstage: false),
+        skipOffstage: false,
+      );
+      expect(feedList, findsOneWidget);
       ScrollController controller() =>
-          tester.widget<GridView>(grid).controller!;
+          tester.widget<ListView>(feedList).controller!;
       controller().jumpTo(600);
       await tester.pumpAndSettle();
-      final width = tester.getSize(grid).width;
+      final width = tester.getSize(feedList).width;
       expect(width, 760);
 
       await nav(tester, 'CVE Alerts');
-      expect(tester.getSize(grid).width, width);
+      expect(tester.getSize(feedList).width, width);
       await nav(tester, 'All News');
       expect(controller().offset, 600);
     });
