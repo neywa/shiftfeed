@@ -10,6 +10,7 @@ import '../services/notification_service.dart';
 import '../services/user_service.dart';
 import '../theme/app_theme.dart';
 import '../theme/text_metrics.dart';
+import '../utils/reading_links.dart';
 import '../widgets/auth_sheet.dart';
 import '../widgets/brand_title.dart';
 import '../widgets/main_app_bar.dart';
@@ -53,7 +54,15 @@ class SettingsScreen extends StatelessWidget {
   /// its Submit section) instead of pushing [SubmitScreen]. Null pushes.
   final VoidCallback? onSubmitLink;
 
-  const SettingsScreen({super.key, this.isTab = false, this.onSubmitLink});
+  /// Test seam: a Links row calls this instead of [launchUrl] when set.
+  final void Function(String url)? onOpenUrl;
+
+  const SettingsScreen({
+    super.key,
+    this.isTab = false,
+    this.onSubmitLink,
+    @visibleForTesting this.onOpenUrl,
+  });
 
   static const _sources = <_SourceItem>[
     _SourceItem('Red Hat Blog', Icons.rss_feed),
@@ -78,13 +87,15 @@ class SettingsScreen extends StatelessWidget {
   ];
 
   // App-identity links (Privacy Policy, Web, Source Code) live on the About
-  // screen; these are the reading links.
-  static const _links = <_LinkItem>[
-    _LinkItem('OpenShift Documentation', 'https://docs.openshift.com'),
-    _LinkItem('Red Hat Blog', 'https://www.redhat.com/en/blog'),
-  ];
+  // screen; the reading links are kReadingLinks, shared with the desktop
+  // left panel, which shows them instead of this screen there.
 
   Future<void> _open(String url) async {
+    final open = onOpenUrl;
+    if (open != null) {
+      open(url);
+      return;
+    }
     await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
   }
 
@@ -202,19 +213,22 @@ class SettingsScreen extends StatelessWidget {
               ],
             ),
           ),
-          sectionTitle('Links'),
-          card(
-            Column(
-              children: [
-                for (final link in _links)
-                  ListTile(
-                    leading: const Icon(Icons.open_in_browser),
-                    title: Text(link.label),
-                    onTap: () => _open(link.url),
-                  ),
-              ],
+          // On desktop the links are the left panel's LINKS block.
+          if (DesktopSectionScope.maybeOf(context) == null) ...[
+            sectionTitle('Links'),
+            card(
+              Column(
+                children: [
+                  for (final link in kReadingLinks)
+                    ListTile(
+                      leading: const Icon(Icons.open_in_browser),
+                      title: Text(link.label),
+                      onTap: () => _open(link.url),
+                    ),
+                ],
+              ),
             ),
-          ),
+          ],
           const SizedBox(height: _kCardGap),
           card(
             ListTile(
@@ -237,12 +251,6 @@ class _SourceItem {
   final String label;
   final IconData icon;
   const _SourceItem(this.label, this.icon);
-}
-
-class _LinkItem {
-  final String label;
-  final String url;
-  const _LinkItem(this.label, this.url);
 }
 
 class _AccountSection extends StatelessWidget {

@@ -1074,6 +1074,251 @@ void main() {
       expect(navItemRect(tester, 'Settings'), before);
     });
 
+    group('LINKS block', () {
+      const docsUrl =
+          'https://docs.redhat.com/en/documentation/openshift_container_platform';
+      final links = find.byKey(const ValueKey('left-panel-links'));
+      Finder linkRow(int i) => find.byKey(ValueKey('left-panel-link-$i'));
+
+      /// The left panel's one Scrollable: the sources list (and, in a short
+      /// window, LINKS at its end).
+      Finder panelViewport() => find.descendant(
+        of: find
+            .ancestor(of: find.text('SOURCES'), matching: find.byType(Column))
+            .first,
+        matching: find.byType(Scrollable),
+      );
+
+      Rect sourceRow(WidgetTester tester, String name) => tester.getRect(
+        find.ancestor(of: find.text(name), matching: find.byType(InkWell)).first,
+      );
+
+      testWidgets('shows on every section, lined up with SOURCES', (
+        tester,
+      ) async {
+        fake.manySources = true;
+        await pumpHome(tester);
+        for (final label in [
+          'All News',
+          'OCP Versions',
+          'CVE Alerts',
+          'Releases',
+          'Saved',
+          'Submit a Link',
+          'Settings',
+        ]) {
+          await nav(tester, label);
+          expect(links.hitTestable(), findsOneWidget, reason: label);
+          expect(find.text('LINKS').hitTestable(), findsOneWidget);
+        }
+        await nav(tester, 'All News');
+        final favicon = tester.getRect(
+          find
+              .descendant(
+                of: find
+                    .ancestor(
+                      of: find.text('Source 00'),
+                      matching: find.byType(InkWell),
+                    )
+                    .first,
+                matching: find.byType(Image),
+              )
+              .first,
+        );
+        final sourceLabel = tester.getRect(find.text('Source 00'));
+        for (final (icon, label) in [
+          (Icons.menu_book_outlined, 'OpenShift Documentation'),
+          (Icons.article_outlined, 'Red Hat Blog'),
+        ]) {
+          final iconRect = tester.getRect(
+            find.descendant(of: links, matching: find.byIcon(icon)),
+          );
+          final labelRect = tester.getRect(
+            find.descendant(of: links, matching: find.text(label)),
+          );
+          expect(iconRect.left, closeTo(favicon.left, 0.5), reason: label);
+          expect(iconRect.width, closeTo(favicon.width, 0.5), reason: label);
+          expect(
+            labelRect.left,
+            closeTo(sourceLabel.left, 0.5),
+            reason: label,
+          );
+        }
+      });
+
+      testWidgets('a link row changes no section, source or search', (
+        tester,
+      ) async {
+        fake.manySources = true;
+        await pumpHome(tester);
+        await nav(tester, 'Source 01');
+        final selected = tester.widget<Container>(
+          find
+              .ancestor(
+                of: find.text('Source 01'),
+                matching: find.byType(Container),
+              )
+              .first,
+        );
+        final requests = fake.articleRequests.length;
+        await tester.tap(
+          find.descendant(of: links, matching: find.text('Red Hat Blog')),
+        );
+        await tester.pumpAndSettle();
+        expect(feed, findsOneWidget, reason: 'still on the feed');
+        expect(
+          tester
+              .widget<Container>(
+                find
+                    .ancestor(
+                      of: find.text('Source 01'),
+                      matching: find.byType(Container),
+                    )
+                    .first,
+              )
+              .decoration,
+          selected.decoration,
+          reason: 'the source stays selected',
+        );
+        expect(fake.articleRequests.length, requests, reason: 'no reload');
+      });
+
+      testWidgets('1280x800: pinned at the bottom, sources scroll above it', (
+        tester,
+      ) async {
+        fake.manySources = true;
+        await pumpHome(tester);
+        final block = tester.getRect(links);
+        final view = tester.getRect(panelViewport());
+        expect(block.top, greaterThanOrEqualTo(0));
+        expect(block.bottom, closeTo(800, 0.5), reason: 'the panel bottom');
+        expect(view.bottom, closeTo(block.top, 0.5));
+        expect(
+          find.descendant(of: panelViewport(), matching: links),
+          findsNothing,
+          reason: 'pinned, not in the list',
+        );
+        for (var i = 0; i < 2; i++) {
+          expect(linkRow(i).hitTestable(), findsOneWidget);
+        }
+        var visible = 0;
+        for (var i = 0; i < 40; i++) {
+          final name = 'Source ${i.toString().padLeft(2, '0')}';
+          if (find.text(name).evaluate().isEmpty) continue;
+          final row = sourceRow(tester, name);
+          if (row.top >= view.top - 0.5 && row.bottom <= view.bottom + 0.5) {
+            visible++;
+          }
+        }
+        // ignore: avoid_print
+        print(
+          'LINKS block at 1280x800: ${block.height}dp tall; '
+          'sources viewport ${view.height}dp, $visible source rows fully '
+          'visible',
+        );
+
+        final last = find.text('Source 39');
+        await tester.scrollUntilVisible(last, 100, scrollable: panelViewport());
+        await tester.drag(panelViewport(), const Offset(0, -400));
+        await tester.pumpAndSettle();
+        final row = sourceRow(tester, 'Source 39');
+        expect(row.top, greaterThanOrEqualTo(view.top));
+        expect(row.bottom, lessThanOrEqualTo(tester.getRect(links).top + 0.5));
+        expect(tester.getRect(links), block, reason: 'LINKS never moves');
+      });
+
+      for (final scale in [1.0, 1.3]) {
+        testWidgets('900x600, text scale $scale: LINKS ends the sources list', (
+          tester,
+        ) async {
+          fake.manySources = true;
+          await pumpHome(tester, width: 900, height: 600, textScale: scale);
+          expect(tester.takeException(), isNull);
+          expect(
+            tester.getSize(panelViewport()).height,
+            lessThan(kLeftPanelLinksPinMinHeight),
+          );
+          await tester.scrollUntilVisible(
+            linkRow(1),
+            100,
+            scrollable: panelViewport(),
+          );
+          await tester.drag(panelViewport(), const Offset(0, -400));
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          expect(
+            find.descendant(of: panelViewport(), matching: links),
+            findsOneWidget,
+          );
+          final view = tester.getRect(panelViewport());
+          for (var i = 0; i < 2; i++) {
+            final row = tester.getRect(linkRow(i));
+            expect(linkRow(i).hitTestable(), findsOneWidget, reason: '$i');
+            expect(row.top, greaterThanOrEqualTo(view.top - 0.5));
+            expect(row.bottom, lessThanOrEqualTo(view.bottom + 0.5));
+          }
+        });
+      }
+
+      testWidgets('Settings has no Links card on desktop; About stays', (
+        tester,
+      ) async {
+        await pumpHome(tester);
+        await nav(tester, 'Settings');
+        Finder inSettings(String text) => find.descendant(
+          of: find.byType(SettingsScreen),
+          matching: find.text(text),
+          skipOffstage: false,
+        );
+        await tester.scrollUntilVisible(
+          inSettings('About'),
+          200,
+          scrollable: find
+              .descendant(
+                of: find.byType(SettingsScreen),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
+        await tester.pumpAndSettle();
+        expect(inSettings('Links'), findsNothing);
+        expect(inSettings('OpenShift Documentation'), findsNothing);
+        expect(
+          find.descendant(
+            of: find.byType(SettingsScreen),
+            matching: find.byIcon(Icons.open_in_browser),
+            skipOffstage: false,
+          ),
+          findsNothing,
+        );
+        expect(inSettings('About'), findsOneWidget);
+      });
+
+      testWidgets('mobile: Settings keeps both links, with the new docs url', (
+        tester,
+      ) async {
+        setSurface(tester, 400, heightDp: 800);
+        final opened = <String>[];
+        await tester.pumpWidget(
+          host(SettingsScreen(isTab: false, onOpenUrl: opened.add)),
+        );
+        await tester.pumpAndSettle();
+        final docs = find.text('OpenShift Documentation');
+        await tester.scrollUntilVisible(
+          docs,
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.ensureVisible(docs);
+        await tester.pumpAndSettle();
+        expect(find.text('Links'), findsOneWidget);
+        expect(find.byIcon(Icons.open_in_browser), findsNWidgets(2));
+        await tester.tap(docs);
+        await tester.pump();
+        expect(opened, [docsUrl]);
+      });
+    });
+
     testWidgets('its Submit a Link row switches to the Submit section', (
       tester,
     ) async {

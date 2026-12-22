@@ -30,6 +30,7 @@ import '../widgets/cve_record_row.dart'
 import '../widgets/desktop_search_field.dart';
 import '../widgets/error_state.dart';
 import '../widgets/filter_pill.dart';
+import '../widgets/left_panel_links.dart';
 import '../widgets/main_app_bar.dart';
 import '../widgets/offline_banner.dart';
 import '../widgets/paywall_sheet.dart';
@@ -107,6 +108,14 @@ const Color _kReleaseGreen = Color(0xFF00AA44);
 const Color _kSecurityOrange = Color(0xFFFF6600);
 const String _kOcpVersionsSource = 'OCP Versions';
 
+
+/// The least room below the left panel's SOURCES heading at which the LINKS
+/// block ([LeftPanelLinks]) is pinned at the bottom of the panel, with the
+/// sources scrolling above it. LINKS is ~110dp tall, so 240 leaves the
+/// sources ~130dp, three to four rows even at text scale 1.3. With less room
+/// a pinned block would squeeze the sources to nothing, or overflow, so LINKS
+/// becomes the last item of the scrolling sources list instead.
+const double kLeftPanelLinksPinMinHeight = 240;
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -1532,11 +1541,35 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
           Expanded(
-            child: ListView(
-              padding: EdgeInsets.zero,
-              children: [
-                for (final s in _sources) _sourceItem(s),
-              ],
+            // Where LINKS goes depends on the room below the SOURCES heading.
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                if (constraints.maxHeight >= kLeftPanelLinksPinMinHeight) {
+                  // Pinned at the bottom; the sources scroll above it.
+                  return Column(
+                    children: [
+                      Expanded(
+                        child: ListView(
+                          padding: EdgeInsets.zero,
+                          children: [
+                            for (final s in _sources) _sourceItem(s),
+                          ],
+                        ),
+                      ),
+                      const LeftPanelLinks(),
+                    ],
+                  );
+                }
+                // A short window: LINKS is the list's last item, so it never
+                // squeezes the sources or overflows.
+                return ListView(
+                  padding: EdgeInsets.zero,
+                  children: [
+                    for (final s in _sources) _sourceItem(s),
+                    const LeftPanelLinks(),
+                  ],
+                );
+              },
             ),
           ),
         ],
