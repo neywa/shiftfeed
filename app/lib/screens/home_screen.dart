@@ -21,7 +21,6 @@ import '../services/entitlement_service.dart';
 import '../theme/app_theme.dart';
 import '../theme/text_metrics.dart';
 import '../theme/theme_notifier.dart';
-import '../utils/favicons.dart';
 import '../utils/open_article.dart';
 import '../widgets/article_card.dart';
 import '../widgets/brand_title.dart';
@@ -35,6 +34,7 @@ import '../widgets/main_app_bar.dart';
 import '../widgets/offline_banner.dart';
 import '../widgets/paywall_sheet.dart';
 import '../widgets/sidebar_section_header.dart';
+import '../widgets/source_icon.dart';
 import 'bookmarks_screen.dart';
 import 'cve_screen.dart';
 import 'desktop_scroll_link.dart';
@@ -1696,20 +1696,7 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           child: Row(
             children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(3),
-                child: Image.asset(
-                  faviconAsset(source),
-                  width: 16,
-                  height: 16,
-                  fit: BoxFit.contain,
-                  errorBuilder: (_, __, ___) => Container(
-                    width: 16,
-                    height: 16,
-                    color: _border,
-                  ),
-                ),
-              ),
+              SourceIcon(source, size: 16, radius: 3),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(

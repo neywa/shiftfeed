@@ -33,6 +33,7 @@ import 'package:shiftfeed/widgets/cve_record_row.dart';
 import 'package:shiftfeed/widgets/filter_pill.dart';
 import 'package:shiftfeed/widgets/main_app_bar.dart';
 import 'package:shiftfeed/widgets/ocp_version_row.dart';
+import 'package:shiftfeed/widgets/source_icon.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'cve_test_support.dart';
@@ -1126,7 +1127,9 @@ void main() {
                       matching: find.byType(InkWell),
                     )
                     .first,
-                matching: find.byType(Image),
+                // 'Source 00' has no favicon entry: its icon is the
+                // neutral one, so find the SourceIcon, not an Image.
+                matching: find.byType(SourceIcon),
               )
               .first,
         );

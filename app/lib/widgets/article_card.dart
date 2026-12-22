@@ -4,7 +4,7 @@ import 'package:timeago/timeago.dart' as timeago;
 import '../models/article.dart';
 import '../theme/app_theme.dart';
 import '../theme/text_metrics.dart';
-import '../utils/favicons.dart';
+import 'source_icon.dart';
 
 const _kReleaseGreen = Color(0xFF00AA44);
 const _kSecurityOrange = Color(0xFFFF6600);
@@ -156,7 +156,7 @@ class ArticleCard extends StatelessWidget {
     return const Color(0xFF888888);
   }
 
-  Widget _buildSourceIcon(Color border) {
+  Widget _buildSourceIcon() {
     if (article.source == 'GitHub Releases') {
       return Container(
         width: _kSourceIconSize,
@@ -173,20 +173,7 @@ class ArticleCard extends StatelessWidget {
         ),
       );
     }
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(4),
-      child: Image.asset(
-        faviconAsset(article.source),
-        width: _kSourceIconSize,
-        height: _kSourceIconSize,
-        fit: BoxFit.contain,
-        errorBuilder: (context, error, stack) => Container(
-          width: _kSourceIconSize,
-          height: _kSourceIconSize,
-          color: border,
-        ),
-      ),
-    );
+    return SourceIcon(article.source, size: _kSourceIconSize, radius: 4);
   }
 
   Widget? _buildBadge() {
@@ -313,7 +300,7 @@ class ArticleCard extends StatelessWidget {
                     children: [
                       Row(
                         children: [
-                          _buildSourceIcon(border),
+                          _buildSourceIcon(),
                           const SizedBox(width: _kSourceIconGap),
                           Expanded(
                             child: Text(
