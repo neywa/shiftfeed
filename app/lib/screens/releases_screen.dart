@@ -574,13 +574,19 @@ class _FixedColumn extends StatelessWidget {
   }
 }
 
-/// The project cell: the release-green rocket, 6dp, then the label in the
-/// row-label style. The label ellipsises if the cell is squeezed (the
+/// The project cell: the project's icon ([releaseIconOf]: layers for
+/// OpenShift, otherwise the rocket) in release green, 12dp, then 6dp, then
+/// the label in the row-label style. The label ellipsises if the cell is squeezed (the
 /// source-name fallback in the fixed desktop column).
-Widget _projectCell(BuildContext context, String label, {Key? key}) => Row(
+Widget _projectCell(
+  BuildContext context,
+  String label,
+  IconData icon, {
+  Key? key,
+}) => Row(
   mainAxisSize: MainAxisSize.min,
   children: [
-    const Icon(Icons.rocket_launch, size: 12, color: _kReleaseGreen),
+    Icon(icon, size: 12, color: _kReleaseGreen),
     const SizedBox(width: 6),
     Flexible(
       child: Text(
@@ -650,7 +656,9 @@ class ReleaseRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final label = releaseProjectOf(article)?.label ?? article.source;
+    final project = releaseProjectOf(article);
+    final label = project?.label ?? article.source;
+    final icon = releaseIconOf(project);
     final date = Text(
       formatCveDate(article.publishedAt ?? article.createdAt),
       key: const ValueKey('release-row-date'),
@@ -677,6 +685,7 @@ class ReleaseRow extends StatelessWidget {
                   project: _projectCell(
                     context,
                     label,
+                    icon,
                     key: const ValueKey('release-row-project'),
                   ),
                   title: Text(
@@ -700,6 +709,7 @@ class ReleaseRow extends StatelessWidget {
                             child: _projectCell(
                               context,
                               label,
+                              icon,
                               key: const ValueKey('release-row-project'),
                             ),
                           ),
@@ -729,8 +739,8 @@ class ReleaseRow extends StatelessWidget {
 /// construction. project | 24 | title (Expanded) | 12 | date.
 ///
 /// The project column reserves every project cell (each
-/// [kReleaseProjects] label but ALL, with its icon) and the header word
-/// PROJECT. The date column reserves day 30 of all twelve months (Plex
+/// [kReleaseProjects] label but ALL, with its [releaseIconOf] icon) and
+/// the header word PROJECT. The date column reserves day 30 of all twelve months (Plex
 /// digits are tabular, month names are not: May is widest) and the header
 /// word PUBLISHED. Project is start-aligned, date end-aligned.
 class _ReleasesTableLine extends StatelessWidget {
@@ -764,7 +774,8 @@ class _ReleasesTableLine extends StatelessWidget {
           alignment: AlignmentDirectional.centerStart,
           reserve: [
             for (final p in kReleaseProjects)
-              if (p.tag != null) _projectCell(context, p.label),
+              if (p.tag != null)
+                _projectCell(context, p.label, releaseIconOf(p)),
             word('PROJECT'),
           ],
           child: project,

@@ -1,4 +1,5 @@
 // The releases screen's project table: pill order and row labels.
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shiftfeed/models/article.dart';
 import 'package:shiftfeed/models/release_project.dart';
@@ -73,6 +74,57 @@ void main() {
     test('neither: null, never a guess', () {
       expect(releaseProjectOf(_article(['release', 'blog'])), isNull);
       expect(releaseProjectOf(_article(const [])), isNull);
+    });
+  });
+
+  group('releaseIconOf', () {
+    IconData iconFor(List<String> tags) =>
+        releaseIconOf(releaseProjectOf(_article(tags)));
+
+    test('a stable promotion is layers', () {
+      expect(
+        iconFor([
+          'release',
+          'openshift',
+          'ocp-4.20',
+          'stable-channel',
+          'update',
+        ]),
+        kOcpReleaseIcon,
+      );
+    });
+
+    test('a new stable channel is layers', () {
+      expect(
+        iconFor(['release', 'openshift', 'ocp-4.21', 'stable-channel']),
+        kOcpReleaseIcon,
+      );
+    });
+
+    test('a layered-operator GA carrying openshift is the rocket', () {
+      expect(
+        iconFor([
+          'layered-release',
+          'openshift',
+          'layered-product',
+          'red-hat-openshift-gitops',
+          'gitops',
+        ]),
+        kReleaseIcon,
+      );
+    });
+
+    test('a GitHub release is the rocket', () {
+      expect(iconFor(['release', 'istio', 'servicemesh']), kReleaseIcon);
+    });
+
+    test('no project is the rocket', () {
+      expect(releaseIconOf(null), kReleaseIcon);
+    });
+
+    test('the constants are the sidebar icons', () {
+      expect(kOcpReleaseIcon, Icons.layers);
+      expect(kReleaseIcon, Icons.rocket_launch);
     });
   });
 }

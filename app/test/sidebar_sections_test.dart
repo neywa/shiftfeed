@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shiftfeed/models/article.dart';
 import 'package:shiftfeed/models/cve_fix_status.dart';
 import 'package:shiftfeed/models/ocp_version.dart';
+import 'package:shiftfeed/models/release_project.dart';
 import 'package:shiftfeed/screens/home_screen.dart';
 import 'package:shiftfeed/widgets/sidebar_section_header.dart';
 
@@ -72,6 +73,23 @@ void main() {
   setUpAll(loadAppFonts);
 
   group('LatestOcpReleasesSidebar', () {
+    testWidgets('each row shows kOcpReleaseIcon', (tester) async {
+      setSurface(tester, 1280);
+      await tester.pumpWidget(
+        host(
+          _at280(
+            LatestOcpReleasesSidebar(
+              versions: _versions,
+              onViewAll: () {},
+              onCopy: () {},
+            ),
+          ),
+        ),
+      );
+      expect(find.byIcon(kOcpReleaseIcon), findsNWidgets(_versions.length));
+      expect(find.byIcon(kReleaseIcon), findsNothing);
+    });
+
     testWidgets('the title and VIEW ALL each call onViewAll once', (
       tester,
     ) async {
@@ -172,6 +190,23 @@ void main() {
   });
 
   group('LatestReleasesSidebar', () {
+    testWidgets('each row shows kReleaseIcon', (tester) async {
+      setSurface(tester, 1280);
+      await tester.pumpWidget(
+        host(
+          _at280(
+            LatestReleasesSidebar(
+              articles: _articles,
+              onViewAll: () {},
+              onOpen: (_) {},
+            ),
+          ),
+        ),
+      );
+      expect(find.byIcon(kReleaseIcon), findsNWidgets(_articles.length));
+      expect(find.byIcon(kOcpReleaseIcon), findsNothing);
+    });
+
     testWidgets('the header calls onViewAll; a row calls onOpen with it', (
       tester,
     ) async {

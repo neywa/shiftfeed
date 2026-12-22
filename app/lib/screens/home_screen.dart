@@ -12,6 +12,7 @@ import 'package:timeago/timeago.dart' as timeago;
 import '../models/article.dart';
 import '../models/cve_record.dart';
 import '../models/ocp_version.dart';
+import '../models/release_project.dart';
 import '../models/scraper_health.dart';
 import '../repositories/article_repository.dart';
 import '../repositories/cve_repository.dart';
@@ -2772,7 +2773,7 @@ class LatestOcpReleasesSidebar extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 2),
       child: Row(
         children: [
-          Icon(Icons.layers, size: 12, color: accent),
+          Icon(kOcpReleaseIcon, size: 12, color: accent),
           const SizedBox(width: 6),
           Expanded(
             child: Text.rich(
@@ -2859,7 +2860,7 @@ class LatestReleasesSidebar extends StatelessWidget {
           child: Row(
             children: [
               const Icon(
-                Icons.rocket_launch,
+                kReleaseIcon,
                 size: 12,
                 color: _kReleaseGreen,
               ),

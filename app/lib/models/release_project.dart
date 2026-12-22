@@ -1,3 +1,5 @@
+import 'package:flutter/material.dart';
+
 import 'article.dart';
 
 /// One project on the releases screen: a PROJECT pill and a row label.
@@ -46,3 +48,19 @@ ReleaseProject? releaseProjectOf(Article article) {
   }
   return null;
 }
+
+/// The icon for an OpenShift release: a stable promotion or a new stable
+/// channel. Shared by the releases screen's project cell and the desktop
+/// sidebar's LATEST OCP RELEASES rows, so the two can't drift.
+const IconData kOcpReleaseIcon = Icons.layers;
+
+/// The icon for every other release (GitHub releases, operator GAs, a row
+/// with no project). Shared by the releases screen's project cell and the
+/// desktop sidebar's LATEST RELEASES rows.
+const IconData kReleaseIcon = Icons.rocket_launch;
+
+/// [kOcpReleaseIcon] for OPENSHIFT (`stable-channel`), else [kReleaseIcon],
+/// null included. Keys on `stable-channel`, never on `openshift`: layered
+/// operator GAs carry `openshift` too.
+IconData releaseIconOf(ReleaseProject? project) =>
+    project?.tag == 'stable-channel' ? kOcpReleaseIcon : kReleaseIcon;
