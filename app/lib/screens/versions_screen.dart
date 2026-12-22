@@ -369,10 +369,14 @@ class _VersionsScreenState extends State<VersionsScreen> {
     // on desktop, so its scrolled-under tint would be a false cue. The
     // notifications stop here, above the app bar's observer and below the
     // RefreshIndicator and scrollbar, which still see them.
+    // Inside a desktop section (no app bar) they go on up, because the
+    // shell's one-scroll link (DesktopScrollLink) finds the centre and makes
+    // the right panel follow it through them.
+    final swallow = DesktopSectionScope.maybeOf(context) == null;
     return NotificationListener<ScrollMetricsNotification>(
-      onNotification: (_) => true,
+      onNotification: (_) => swallow,
       child: NotificationListener<ScrollNotification>(
-        onNotification: (_) => true,
+        onNotification: (_) => swallow,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
