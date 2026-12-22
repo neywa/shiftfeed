@@ -75,6 +75,10 @@ class _FakeHttp extends http.BaseClient {
   /// A CVE number search (`cve_id=ilike.…`) finds nothing.
   bool searchEmpty = false;
 
+  /// The left panel's sources list (`fetchSources`: `select=source`, no
+  /// date filter) gets 40 sources, more than the panel can show.
+  bool manySources = false;
+
   Iterable<Uri> get _cves =>
       requests.where((u) => u.pathSegments.last == 'cve_records');
   List<Uri> get listRequests => [
@@ -124,6 +128,14 @@ class _FakeHttp extends http.BaseClient {
       // One short of the feed's page, so it never asks for a second one.
       // Enough to scroll, and under the 10 kB limit above.
       rows = [for (var i = 0; i < 29; i++) _article(i)];
+      if (manySources &&
+          url.queryParameters['select'] == 'source' &&
+          !url.queryParameters.containsKey('published_at')) {
+        rows = [
+          for (var i = 0; i < 40; i++)
+            {'source': 'Source ${i.toString().padLeft(2, '0')}'},
+        ];
+      }
     }
     if (url.pathSegments.last == 'ocp_versions') {
       // So the mobile Versions tab has cards to measure.
@@ -186,6 +198,7 @@ void main() {
     fake.requests.clear();
     fake.failList = false;
     fake.searchEmpty = false;
+    fake.manySources = false;
     platformCalls = [];
   });
 
@@ -964,17 +977,101 @@ void main() {
       expect(about, findsOneWidget);
     });
 
-    testWidgets('the top bar gear switches to it from the feed', (
+    /// The InkWell of the left nav item labelled [label].
+    Rect navItemRect(WidgetTester tester, String label) => tester.getRect(
+      find
+          .ancestor(
+            of: find.text(label).hitTestable(),
+            matching: find.byType(InkWell),
+          )
+          .first,
+    );
+
+    for (final scale in [1.0, 1.3]) {
+      testWidgets(
+        'no gear in the header band; Settings sits below Submit a Link '
+        '(text scale $scale)',
+        (tester) async {
+          await pumpHome(tester, textScale: scale);
+          final band = find.byKey(const ValueKey('desktop-header-band'));
+          void expectNoGear(String where) {
+            expect(
+              find.descendant(
+                of: band,
+                matching: find.byWidgetPredicate(
+                  (w) => w is IconButton && w.tooltip == 'Settings',
+                ),
+              ),
+              findsNothing,
+              reason: where,
+            );
+            expect(
+              find.descendant(of: band, matching: find.byIcon(Icons.settings)),
+              findsNothing,
+              reason: where,
+            );
+          }
+
+          expect(feed, findsOneWidget);
+          expectNoGear('All News');
+
+          final submit = navItemRect(tester, 'Submit a Link');
+          final item = navItemRect(tester, 'Settings');
+          final sources = tester.getRect(find.text('SOURCES'));
+          expect(item.top, moreOrLessEquals(submit.bottom, epsilon: 0.5));
+          expect(submit.bottom, lessThanOrEqualTo(sources.top));
+          expect(item.bottom, lessThanOrEqualTo(sources.top));
+
+          // Settings last: on it, its own Submit a Link row is a second
+          // hit-testable 'Submit a Link'.
+          for (final label in [
+            'OCP Versions',
+            'CVE Alerts',
+            'Releases',
+            'Saved',
+            'Submit a Link',
+            'Settings',
+          ]) {
+            await nav(tester, label);
+            expect(navSelected(tester, label), isTrue, reason: label);
+            expectNoGear(label);
+          }
+          expect(settings, findsOneWidget);
+        },
+      );
+    }
+
+    testWidgets('a long sources list scrolls to its end; Settings stays', (
       tester,
     ) async {
+      fake.manySources = true;
       await pumpHome(tester);
-      expect(feed, findsOneWidget);
-      await tester.tap(find.byTooltip('Settings').hitTestable());
+      final before = navItemRect(tester, 'Settings');
+      // The left panel's Column (SOURCES' first Column ancestor) holds one
+      // Scrollable, the sources list. Not anchored on a row, which scrolls
+      // away.
+      final viewport = find.descendant(
+        of: find
+            .ancestor(of: find.text('SOURCES'), matching: find.byType(Column))
+            .first,
+        matching: find.byType(Scrollable),
+      );
+      expect(viewport, findsOneWidget);
+      final last = find.text('Source 39');
+      expect(last.hitTestable(), findsNothing, reason: 'the list overflows');
+      await tester.scrollUntilVisible(last, 100, scrollable: viewport);
       await tester.pumpAndSettle();
-      expect(settings, findsOneWidget);
-      expect(headerBack, findsNothing);
-      expect(find.byType(BackButton), findsNothing);
-      expect(navSelected(tester, 'Settings'), isTrue);
+      // Drag past the end: the list stops with the last row in view.
+      await tester.drag(viewport, const Offset(0, -400));
+      await tester.pumpAndSettle();
+      final view = tester.getRect(viewport);
+      final row = tester.getRect(
+        find.ancestor(of: last, matching: find.byType(InkWell)).first,
+      );
+      expect(row.top, greaterThanOrEqualTo(view.top));
+      expect(row.bottom, lessThanOrEqualTo(view.bottom + 0.5));
+      expect(view.bottom, lessThanOrEqualTo(800));
+      expect(navItemRect(tester, 'Settings'), before);
     });
 
     testWidgets('its Submit a Link row switches to the Submit section', (

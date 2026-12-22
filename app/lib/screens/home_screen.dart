@@ -1512,6 +1512,11 @@ class _HomeScreenState extends State<HomeScreen> {
                   label: 'Submit a Link',
                   section: DesktopSection.submit,
                 ),
+                _sectionNavItem(
+                  icon: Icons.settings_outlined,
+                  label: 'Settings',
+                  section: DesktopSection.settings,
+                ),
               ],
             ),
           ),
@@ -1532,16 +1537,6 @@ class _HomeScreenState extends State<HomeScreen> {
               children: [
                 for (final s in _sources) _sourceItem(s),
               ],
-            ),
-          ),
-          // Pinned below the sources, however many there are.
-          Divider(color: _border, height: 1),
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: _sectionNavItem(
-              icon: Icons.settings_outlined,
-              label: 'Settings',
-              section: DesktopSection.settings,
             ),
           ),
         ],
@@ -1896,12 +1891,6 @@ class _HomeScreenState extends State<HomeScreen> {
             IconButton(
               icon: Icon(Icons.notifications_none, color: _textSecondary),
               onPressed: null,
-            ),
-            const SizedBox(width: 4),
-            IconButton(
-              icon: Icon(Icons.settings, color: _textSecondary),
-              tooltip: 'Settings',
-              onPressed: () => _showSection(DesktopSection.settings),
             ),
             const SizedBox(width: 8),
             Consumer<ThemeNotifier>(

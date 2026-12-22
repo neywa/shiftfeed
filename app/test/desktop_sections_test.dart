@@ -458,11 +458,12 @@ void main() {
           'Releases',
           'Saved',
           'Submit a Link',
+          'Settings',
         ],
       );
     });
 
-    test('Settings is the only nav item after SOURCES', () {
+    test('no nav item follows SOURCES', () {
       final start = source.indexOf(
         "'SOURCES'",
         source.indexOf('Widget _buildLeftSidebar()'),
@@ -472,7 +473,7 @@ void main() {
         RegExp(r"label: '([^']+)'")
             .allMatches(source.substring(start, end))
             .map((m) => m[1]),
-        ['Settings'],
+        isEmpty,
       );
     });
   });
