@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show mergeSort;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -32,6 +33,8 @@ String advisoryUrl(String advisoryId) =>
 
 /// The streams of one product, in display order.
 class CveProductGroup {
+  /// The product's label ([CveStreamStatus.productLabel]), not a CPE token:
+  /// the streams can come from two tokens.
   final String product;
   final List<CveStreamStatus> streams;
   const CveProductGroup(this.product, this.streams);
@@ -65,21 +68,33 @@ int _compareStreams(CveStreamStatus a, CveStreamStatus b) {
   return pa.length.compareTo(pb.length);
 }
 
+/// [streams] in version order. The sort is stable (`List.sort` is not), so
+/// the same version under two tokens keeps its arrival order.
+List<CveStreamStatus> _sorted(List<CveStreamStatus> streams) {
+  final out = [...streams];
+  mergeSort(out, compare: _compareStreams);
+  return out;
+}
+
 /// Groups stream rows by family, then product, keeping the order the rows
 /// arrived in for families and products and sorting versions numerically.
+///
+/// A product is its label, not its CPE token: Red Hat uses two tokens for
+/// some products (`serverless` and `openshift_serverless`), and grouping by
+/// token would show the same heading twice.
 List<CveFamilyGroup> groupStreams(List<CveStreamStatus> streams) {
   final families = <String, Map<String, List<CveStreamStatus>>>{};
   for (final s in streams) {
     families
         .putIfAbsent(s.family, () => {})
-        .putIfAbsent(s.product, () => [])
+        .putIfAbsent(s.productLabel, () => [])
         .add(s);
   }
   return [
     for (final f in families.entries)
       CveFamilyGroup(f.key, [
         for (final p in f.value.entries)
-          CveProductGroup(p.key, [...p.value]..sort(_compareStreams)),
+          CveProductGroup(p.key, _sorted(p.value)),
       ]),
   ];
 }
@@ -675,12 +690,12 @@ class _FamilySection extends StatelessWidget {
           ),
         for (final p in group.products) ...[
           if (showProduct ||
-              (p.streams.first.productLabel != group.family &&
+              (p.product != group.family &&
                   p.streams.any((s) => s.stream.isNotEmpty)))
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: Text(
-                p.streams.first.productLabel,
+                p.product,
                 style: heading.copyWith(color: textSecondaryOf(context)),
               ),
             ),

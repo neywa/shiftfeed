@@ -218,6 +218,20 @@ void main() {
       expect(streamLabel(major, siblings), '2.x');
     });
 
+    // Red Hat uses two CPE tokens for each of these products.
+    for (final (a, b) in [
+      ('serverless', 'openshift_serverless'),
+      ('workload_availability_nhc', 'workload_availability_node_healthcheck'),
+    ]) {
+      test('a minor sibling under the other token counts: $a, $b', () {
+        for (final (one, other) in [(a, b), (b, a)]) {
+          final major = _stream('1', majorOnly: true, product: one);
+          final siblings = [major, _stream('1.33', product: other)];
+          expect(streamLabel(major, siblings), '1.x (other versions)');
+        }
+      });
+    }
+
     test('OCP 4 and 5 both major-only with only a 4.22 minor row', () {
       final four = _stream('4', majorOnly: true);
       final five = _stream('5', majorOnly: true);
