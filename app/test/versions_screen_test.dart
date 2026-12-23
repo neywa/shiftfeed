@@ -214,7 +214,7 @@ void main() {
     }
 
     for (final width in [760.0, kWideTableMinWidth]) {
-      testWidgets('desktop ${width.toInt()}: the header is pinned', (
+      testWidgets('desktop ${width.toInt()}: the header scrolls with the rows', (
         tester,
       ) async {
         fake.body = _longBody();
@@ -237,7 +237,7 @@ void main() {
         final band = find.byKey(const ValueKey('versions-header'));
         final word = find.byKey(const ValueKey('ocp-header-version'));
         expect(band, findsOneWidget);
-        expect(find.byKey(const ValueKey('versions-fixed-area')), findsOne);
+        expect(find.byKey(const ValueKey('versions-top-area')), findsOne);
         expect(find.byKey(const ValueKey('ocp-row-col-version')), findsWidgets);
         expect(find.text('OpenShift Supported Versions'), findsNothing);
         // isTab false: no mobile-tab title.
@@ -246,24 +246,27 @@ void main() {
 
         final bandTop = tester.getTopLeft(band).dy;
         final wordY = tester.getTopLeft(word).dy;
-        final rows = tester
-            .state<ScrollableState>(
-              find.descendant(
-                of: find.byType(CustomScrollView),
-                matching: find.byType(Scrollable),
-              ),
-            )
-            .position;
+        final rowTop = tester.getTopLeft(find.byType(OcpVersionRow).first).dy;
+        final rows = theVerticalScrollable(
+          tester,
+          find.byType(VersionsScreen),
+        ).position;
         expect(rows.pixels, 0);
 
-        await tester.drag(find.byType(CustomScrollView), const Offset(0, -300));
+        // Short of the top area's height, so the header is still built.
+        await tester.drag(find.byType(CustomScrollView), const Offset(0, -60));
         await tester.pumpAndSettle();
-        expect(tester.getTopLeft(band).dy, bandTop);
-        expect(tester.getTopLeft(word).dy, wordY);
-        // The rows did scroll. Checked on the offset, not on the first
-        // built row's y: a drag of a whole number of rows (56dp pitch)
-        // puts a later row exactly where the first one was.
-        expect(rows.pixels, greaterThan(0));
+        final scrolled = rows.pixels;
+        expect(scrolled, greaterThan(0));
+        expect(
+          tester.getTopLeft(band).dy,
+          moreOrLessEquals(bandTop - scrolled),
+        );
+        expect(tester.getTopLeft(word).dy, moreOrLessEquals(wordY - scrolled));
+        expect(
+          tester.getTopLeft(find.byType(OcpVersionRow).first).dy,
+          moreOrLessEquals(rowTop - scrolled),
+        );
 
         final bandH = tester.getSize(band).height;
         final lineH = tester
@@ -275,6 +278,54 @@ void main() {
         expect(bandH, closeTo(8 + lineH + 8 + 1, 0.01));
       });
     }
+
+    testWidgets('desktop: one scroll view through every state; a reload '
+        'starts at the top', (tester) async {
+      fake.body = _longBody();
+      setSurface(tester, 1280, heightDp: 500);
+      Widget app(int token) =>
+          host(VersionsScreen(now: () => clock, refreshToken: token));
+      await tester.pumpWidget(app(0));
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      final position = theVerticalScrollable(
+        tester,
+        find.byType(VersionsScreen),
+      ).position;
+      void check(String state) {
+        expect(
+          theVerticalScrollable(tester, find.byType(VersionsScreen)).position,
+          same(position),
+          reason: state,
+        );
+        expect(position.pixels, 0, reason: state);
+      }
+
+      await tester.pumpAndSettle();
+      expect(find.byType(OcpVersionRow), findsWidgets);
+      check('rows');
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -200));
+      await tester.pumpAndSettle();
+      expect(position.pixels, greaterThan(0));
+
+      fake.body = '[]';
+      await tester.pumpWidget(app(1));
+      await tester.pumpAndSettle();
+      expect(find.text('No version data available'), findsOneWidget);
+      expect(find.byKey(const ValueKey('versions-header')), findsNothing);
+      check('empty');
+
+      fake.body = '{"not": "a list"}';
+      await tester.pumpWidget(app(2));
+      await tester.pumpAndSettle();
+      expect(find.text("Couldn't load versions"), findsOneWidget);
+      check('error');
+
+      fake.body = _longBody();
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+      expect(find.byType(OcpVersionRow), findsWidgets);
+      check('rows again');
+    });
 
     testWidgets('band and rows match releases and CVEs at 760 / 1.0', (
       tester,

@@ -1798,22 +1798,13 @@ void main() {
     ) async {
       await pumpHome(tester);
       // Scoped to the feed: other sections have lists too.
-      final feedList = find.descendant(
-        of: find
-            .ancestor(
-              of: find.byKey(
-                const ValueKey('feed-fixed-area'),
-                skipOffstage: false,
-              ),
-              matching: find.byType(Column, skipOffstage: false),
-            )
-            .first,
-        matching: find.byType(ListView, skipOffstage: false),
-        skipOffstage: false,
+      final feedList = find.ancestor(
+        of: find.byKey(const ValueKey('feed-top-area'), skipOffstage: false),
+        matching: find.byType(CustomScrollView, skipOffstage: false),
       );
       expect(feedList, findsOneWidget);
       ScrollController controller() =>
-          tester.widget<ListView>(feedList).controller!;
+          tester.widget<CustomScrollView>(feedList).controller!;
       controller().jumpTo(600);
       await tester.pumpAndSettle();
       final width = tester.getSize(feedList).width;

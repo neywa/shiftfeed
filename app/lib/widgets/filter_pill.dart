@@ -156,7 +156,7 @@ class FilterPill extends StatelessWidget {
 /// chevron says whether the filters behind it are shown. Labelled
 /// `FILTERS`, or `FILTERS · N` and selected (kRed fill, [onAccent] icon)
 /// when [count] filters are active. Shared by the CVE and releases screens
-/// so the two can't drift, and so their collapsed fixed areas are the same
+/// so the two can't drift, and so their collapsed top areas are the same
 /// pill-high row ([FilterPill.heightOf]): the header divider below sits at
 /// one y on both.
 ///

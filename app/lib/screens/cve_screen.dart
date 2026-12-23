@@ -122,10 +122,6 @@ class _CveScreenState extends State<CveScreen> {
   late final CveRepository _repository = widget.repository ?? CveRepository();
   final ScrollController _scrollController = ScrollController();
 
-  /// The desktop controls' own scroll view, used only when the fixed area
-  /// hits its cap ([_kFixedAreaMaxFraction]).
-  final ScrollController _controlsScrollController = ScrollController();
-
   List<CveRecord> _records = [];
   bool _isLoading = true;
   bool _loadFailed = false;
@@ -184,7 +180,6 @@ class _CveScreenState extends State<CveScreen> {
     _searchController.dispose();
     _searchFocus.dispose();
     _scrollController.dispose();
-    _controlsScrollController.dispose();
     super.dispose();
   }
 
@@ -507,15 +502,11 @@ class _CveScreenState extends State<CveScreen> {
           Expanded(
             child: LayoutBuilder(
               builder: (context, constraints) {
-                final width = constraints.maxWidth;
-                final desktop = useWideTable(context, width);
+                final desktop = useWideTable(context, constraints.maxWidth);
                 if (desktop) _ensureFamilyFacets();
                 final hPad = _hPadFor(desktop: desktop);
                 return desktop
-                    ? _buildDesktopList(
-                        hPad: hPad,
-                        maxHeight: constraints.maxHeight,
-                      )
+                    ? _buildDesktopList(hPad: hPad)
                     : _buildMobileList(hPad: hPad);
               },
             ),
@@ -626,101 +617,42 @@ class _CveScreenState extends State<CveScreen> {
     );
   }
 
-  /// The most of the body's height the desktop fixed area (controls plus
-  /// column header) may take. Past it the controls scroll on their own
-  /// inside the cap and the header stays below them, so a tall open panel
-  /// never swallows the list.
-  static const double _kFixedAreaMaxFraction = 0.5;
-
-  /// Desktop: the controls and (when rows show) the column header sit in a
-  /// fixed area above the rows' scroll view, so only the rows scroll. The
-  /// scrollbar, pull-to-refresh and paging all belong to the rows alone.
-  ///
-  /// The fixed area is capped at [_kFixedAreaMaxFraction] of [maxHeight]
-  /// (the body's height, from the LayoutBuilder). Its column is
-  /// mainAxisSize.min with the controls in a loose [Flexible]: the header is
-  /// laid out first, the controls get what is left of the cap, take their
-  /// natural height when they fit, and scroll in their own view when they
-  /// don't.
-  Widget _buildDesktopList({required double hPad, required double maxHeight}) {
+  /// Desktop: one scroll view in every state, holding the controls, the
+  /// column header (when rows show) and the rows, or the loading, empty or
+  /// error message in their place. Nothing is pinned, and a state change
+  /// keeps the scroll view and its position object.
+  Widget _buildDesktopList({required double hPad}) {
     // The column header shows only when rows do: not while page one loads,
     // not in the empty or error states.
     final showHeader = !_isLoading && _records.isNotEmpty;
-    final fixed = ConstrainedBox(
-      constraints: BoxConstraints(
-        maxHeight: maxHeight * _kFixedAreaMaxFraction,
-      ),
-      child: ColoredBox(
-        key: const ValueKey('cve-fixed-area'),
-        color: bgOf(context),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Flexible(
-              child: Scrollbar(
-                controller: _controlsScrollController,
-                thumbVisibility: true,
-                child: ScrollConfiguration(
-                  // The Scrollbar above is the one bar; the platform's
-                  // default desktop bar would draw a second.
-                  behavior: ScrollConfiguration.of(
-                    context,
-                  ).copyWith(scrollbars: false),
-                  child: SingleChildScrollView(
-                    key: const ValueKey('cve-controls-scroll'),
-                    controller: _controlsScrollController,
-                    child: _buildControls(
-                      desktop: true,
-                      hPad: hPad,
-                      divider: !showHeader,
-                    ),
+    return _refreshable(
+      CustomScrollView(
+        controller: _scrollController,
+        // Always scrollable so pull-to-refresh works in every state.
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          SliverToBoxAdapter(
+            child: ColoredBox(
+              key: const ValueKey('cve-top-area'),
+              color: bgOf(context),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildControls(
+                    desktop: true,
+                    hPad: hPad,
+                    divider: !showHeader,
                   ),
-                ),
+                  if (showHeader) _buildHeader(hPad),
+                ],
               ),
             ),
-            if (showHeader) _buildHeader(hPad),
-          ],
-        ),
-      ),
-    );
-
-    final Widget rows = _loadFailed && _records.isEmpty
-        ? CustomScrollView(slivers: [_errorSliver()])
-        : _refreshable(
-            CustomScrollView(
-              controller: _scrollController,
-              physics: const AlwaysScrollableScrollPhysics(),
-              slivers: _bodySlivers(
-                desktop: true,
-                hPad: hPad,
-                topGap: showHeader,
-              ),
-            ),
-          );
-
-    // Nothing scrolls under the app bar on desktop, so its scrolled-under
-    // tint would be a false cue. The app bar learns of scrolling from the
-    // Scaffold's ScrollNotificationObserver, which reads ScrollNotifications
-    // and turns ScrollMetricsNotifications into them; both stop here. The
-    // RefreshIndicator and the Scrollbars sit below, so they still get them,
-    // and paging reads _scrollController, not notifications. Mobile lets
-    // them through: its controls do scroll under the app bar.
-    // Inside the desktop shell there is no app bar (DesktopSectionScope), so
-    // this is inert there. It stays because a CveScreen outside a section
-    // at a desktop width (standalone, as cve_screen_layout_test pumps it)
-    // still wears its AppBar.
-    return NotificationListener<ScrollMetricsNotification>(
-      onNotification: (_) => true,
-      child: NotificationListener<ScrollNotification>(
-        onNotification: (_) => true,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            fixed,
-            Expanded(child: rows),
-          ],
-        ),
+          ),
+          if (_loadFailed && _records.isEmpty)
+            _errorSliver()
+          else
+            ..._bodySlivers(desktop: true, hPad: hPad, topGap: showHeader),
+        ],
       ),
     );
   }
@@ -742,8 +674,9 @@ class _CveScreenState extends State<CveScreen> {
   );
 
   /// The rows, or the loading / empty state in their place. [topGap] puts
-  /// the divider -> first card [_gap] at the top of the rows' scroll view,
-  /// under the desktop header, so it scrolls away with the rows.
+  /// the divider -> first card [_gap] above the rows, under the desktop
+  /// header. Desktop ends in the bottom spacer only when rows show: a
+  /// message fills the viewport exactly, with nothing left to scroll.
   List<Widget> _bodySlivers({
     required bool desktop,
     required double hPad,
@@ -786,13 +719,13 @@ class _CveScreenState extends State<CveScreen> {
           ),
         ),
       ),
-    const SliverToBoxAdapter(child: SizedBox(height: 20)),
+    if (!desktop || (!_isLoading && _records.isNotEmpty))
+      const SliverToBoxAdapter(child: SizedBox(height: 20)),
   ];
 
-  /// The desktop column header ([CveTableHeader]), in the fixed area right
-  /// below the controls: it never scrolls, the rows scroll below it. The
-  /// fill is the scaffold background, and the grey divider is its bottom
-  /// edge (it replaces the controls' own divider).
+  /// The desktop column header ([CveTableHeader]), right below the
+  /// controls. It scrolls away with them and the rows. The grey divider is
+  /// its bottom edge (it replaces the controls' own divider).
   Widget _buildHeader(double hPad) {
     return ColoredBox(
       key: const ValueKey('cve-header'),
@@ -920,9 +853,8 @@ class _CveScreenState extends State<CveScreen> {
   /// column header. Without rows (loading, empty, error) there is no
   /// header, and the controls end in their own [_gap] → divider. (The gaps
   /// inside the panel are [CveFilterPanel]'s own 16 / 16 / 8, shared with
-  /// the mobile sheet.) On desktop everything down to that divider is the
-  /// fixed area; only the cards scroll. On mobile the whole block scrolls
-  /// with the list.
+  /// the mobile sheet.) At every width the whole block scrolls with the
+  /// list.
   static const double _gap = 8;
 
   /// Gap between a row's label and its controls.

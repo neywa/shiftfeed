@@ -482,10 +482,10 @@ void main() {
           expect(headerBack, findsNothing, reason: section);
         }
 
-        // The CVE desktop fixed area is the first thing under the band.
+        // The CVE desktop top area is the first thing under the band.
         await nav(tester, 'CVE Alerts');
         expect(
-          tester.getRect(find.byKey(const ValueKey('cve-fixed-area'))).top,
+          tester.getRect(find.byKey(const ValueKey('cve-top-area'))).top,
           moreOrLessEquals(bandBottom(tester), epsilon: 0.5),
         );
 
@@ -945,9 +945,9 @@ void main() {
     await pumpHome(tester);
     final feedList = find.ancestor(
       of: find.byType(ArticleCard).first,
-      matching: find.byType(ListView),
+      matching: find.byType(CustomScrollView),
     );
     expect(feedList, findsOneWidget);
-    expect(tester.widget<ListView>(feedList).clipBehavior, isNot(Clip.none));
+    expect(tester.widget<CustomScrollView>(feedList).clipBehavior, isNot(Clip.none));
   });
 }

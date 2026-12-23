@@ -311,6 +311,106 @@ void main() {
     }
   });
 
+  group('desktop: one scroll view', () {
+    for (final scale in [1.0, 1.3]) {
+      testWidgets('controls and header scroll with the rows at $scale', (
+        tester,
+      ) async {
+        setSurface(tester, 1280);
+        final repo = FakeReleasesRepository((_) async => page('r', 30));
+        await tester.pumpWidget(
+          host(ReleasesScreen(repository: repo), textScale: scale),
+        );
+        await tester.pumpAndSettle();
+        await expandFilters(tester);
+        final position = theVerticalScrollable(
+          tester,
+          find.byType(ReleasesScreen),
+        ).position;
+        final moving = [
+          find.byKey(const ValueKey('releases-filters-toggle')),
+          find.byKey(const ValueKey('releases-row-label')),
+          find.byKey(const ValueKey('releases-header')),
+          find.byKey(const ValueKey('releases-header-title')),
+          find.byType(ReleaseRow).first,
+        ];
+        final before = [for (final f in moving) tester.getRect(f).top];
+        await tester.drag(find.byType(CustomScrollView), const Offset(0, -60));
+        await tester.pumpAndSettle();
+        expect(position.pixels, greaterThan(0));
+        for (final (i, f) in moving.indexed) {
+          expect(
+            tester.getRect(f).top,
+            moreOrLessEquals(before[i] - position.pixels),
+            reason: '$f',
+          );
+        }
+        await tester.drag(find.byType(CustomScrollView), const Offset(0, -600));
+        await tester.pumpAndSettle();
+        for (final f in moving.take(4)) {
+          expect(f.hitTestable(), findsNothing);
+        }
+      });
+    }
+
+    testWidgets('kept through every state; the pills work in each', (
+      tester,
+    ) async {
+      setSurface(tester, 1280);
+      var next = Completer<List<Article>>();
+      final repo = FakeReleasesRepository((_) => next.future);
+      await tester.pumpWidget(screen(repo));
+      await tester.pump();
+      final position = theVerticalScrollable(
+        tester,
+        find.byType(ReleasesScreen),
+      ).position;
+      void check(String state) {
+        expect(
+          theVerticalScrollable(tester, find.byType(ReleasesScreen)).position,
+          same(position),
+          reason: state,
+        );
+        expect(position.pixels, 0, reason: state);
+      }
+
+      await tester.tap(find.byKey(const ValueKey('releases-filters-toggle')));
+      await tester.pump();
+      // From loading.
+      await tester.tap(pill('istio'));
+      await tester.pump();
+      expect(repo.calls, hasLength(2));
+      check('loading');
+      next.complete(page('r', 30));
+      await tester.pumpAndSettle();
+      expect(find.byType(ReleaseRow), findsWidgets);
+      check('rows');
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -40));
+      await tester.pumpAndSettle();
+      expect(position.pixels, greaterThan(0));
+
+      next = Completer()..complete([]);
+      await tester.tap(pill('layered-release'));
+      await tester.pumpAndSettle();
+      expect(find.text('No OPERATORS releases yet'), findsOneWidget);
+      check('empty');
+
+      next = Completer();
+      await tester.tap(pill('istio'));
+      await tester.pump();
+      next.completeError(Exception('offline'));
+      await tester.pumpAndSettle();
+      expect(find.text("Couldn't load releases"), findsOneWidget);
+      check('error');
+
+      next = Completer()..complete(page('ok', 2));
+      await tester.tap(pill(null));
+      await tester.pumpAndSettle();
+      expect(find.byType(ReleaseRow), findsNWidgets(2));
+      check('rows again');
+    });
+  });
+
   group('empty and error keep the controls', () {
     for (final width in [1280.0, 384.0]) {
       testWidgets('empty (${width.toInt()}dp)', (tester) async {

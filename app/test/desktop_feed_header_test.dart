@@ -1,4 +1,4 @@
-// The desktop feed's fixed area, in the real HomeScreen. It has the table
+// The desktop feed's top area, in the real HomeScreen. It has the table
 // sections' collapsed shape (CLAUDE.md, "One divider position"): _gap, a
 // pill-high row (LATEST / TOP), then the header band (_gap, the header line,
 // _gap, the divider). So:
@@ -6,7 +6,9 @@
 //   tables' y, at text scale 1.0 and 1.3;
 // - the divider doesn't move between the feed's own states (loading, rows,
 //   empty, error, searching, search results, search empty);
-// - the list clips at the divider when scrolled;
+// - it scrolls away with the cards, in one scroll view kept through every
+//   state, clipped at the shell's header band;
+// - the end of the page loads the next one;
 // - LATEST is selected and TOP says "Coming soon".
 //
 // Supabase runs against a fake HTTP client, as in desktop_header_test.dart.
@@ -24,6 +26,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shiftfeed/screens/desktop_sections.dart';
 import 'package:shiftfeed/screens/home_screen.dart';
 import 'package:shiftfeed/screens/releases_screen.dart';
+import 'package:shiftfeed/services/entitlement_service.dart';
 import 'package:shiftfeed/theme/theme_notifier.dart';
 import 'package:shiftfeed/widgets/article_card.dart';
 import 'package:shiftfeed/widgets/cve_record_row.dart';
@@ -71,7 +74,15 @@ class _FakeHttp extends http.BaseClient {
 
   int searchRows = 3;
 
+  /// Rows on the feed's first page; 30 is a full one. Later pages are short.
+  int feedRows = 29;
+
+  /// The `offset` of every feed page requested.
+  final List<String> feedOffsets = [];
+
   void reset() {
+    feedRows = 29;
+    feedOffsets.clear();
     articles = _Articles.rows;
     holdFeed = null;
     holdSearch = null;
@@ -104,10 +115,17 @@ class _FakeHttp extends http.BaseClient {
           await holdSearch?.future;
           rows = [for (var i = 0; i < searchRows; i++) _article(i)];
         } else {
+          final offset = url.queryParameters['offset'] ?? '0';
+          // The feed's own page, not the sidebars' queries.
+          final isPage = url.queryParameters['limit'] == '30' &&
+              url.queryParameters['select'] == '*';
+          if (isPage) feedOffsets.add(offset);
           await holdFeed?.future;
           switch (articles) {
             case _Articles.rows:
-              rows = [for (var i = 0; i < 29; i++) _article(i)];
+              final from = int.parse(offset);
+              final n = !isPage ? 29 : (from == 0 ? feedRows : 5);
+              rows = [for (var i = 0; i < n; i++) _article(from + i)];
             case _Articles.empty:
               break;
             case _Articles.fail:
@@ -353,40 +371,158 @@ void main() {
     });
   });
 
-  testWidgets('the list clips its cards at the divider', (tester) async {
+  final feedView = find.descendant(
+    of: find.byType(DesktopSectionStack),
+    matching: find.byType(CustomScrollView),
+  );
+  ScrollPosition feedPosition(WidgetTester tester) =>
+      theVerticalScrollable(tester, find.byType(DesktopSectionStack)).position;
+
+  testWidgets('the top area scrolls with the cards, clipped at the band', (
+    tester,
+  ) async {
     await pumpHome(tester);
-    final view = find.descendant(
-      of: find.byType(DesktopSectionStack),
-      matching: find.byType(ListView),
-    );
-    expect(view, findsOneWidget);
-    final dividerBottom = tester.getRect(dividerOf(feedHeader)).bottom;
+    expect(feedView, findsOneWidget);
+    final divider = tester.getRect(dividerOf(feedHeader));
 
     // The cards start one _gap under the divider.
     final first = tester.getRect(find.byType(ArticleCard).first);
-    expect(first.top - dividerBottom, closeTo(8, 0.01));
-    final viewRect = tester.getRect(view);
+    expect(first.top - divider.bottom, closeTo(8, 0.01));
+    final viewRect = tester.getRect(feedView);
     expect(first.left - viewRect.left, 12);
     expect(viewRect.right - first.right, greaterThanOrEqualTo(12 - 0.01));
 
-    await tester.drag(view, const Offset(0, -300));
+    final moving = [
+      find.byKey(const ValueKey('feed-sort-latest')),
+      find.byKey(const ValueKey('feed-header-title')),
+      dividerOf(feedHeader),
+      find.byType(ArticleCard).first,
+    ];
+    final before = [for (final f in moving) tester.getRect(f).top];
+    final position = feedPosition(tester);
+    await tester.drag(feedView, const Offset(0, -60));
     await tester.pumpAndSettle();
+    expect(position.pixels, greaterThan(0));
+    for (final (i, f) in moving.indexed) {
+      expect(
+        tester.getRect(f).top,
+        moreOrLessEquals(before[i] - position.pixels),
+        reason: '$f',
+      );
+    }
 
-    // Some card now lies partly above the divider, so the clip is what
-    // keeps it off the fixed area.
+    // Further down nothing is pinned, and the clip at the header band is
+    // what keeps the cards off it.
+    await tester.drag(feedView, const Offset(0, -300));
+    await tester.pumpAndSettle();
+    expect(feedHeader.hitTestable(), findsNothing);
+    final band = tester.getRect(
+      find.byKey(const ValueKey('desktop-header-band')),
+    );
     final cards = find.byType(ArticleCard);
     final above = [
       for (var i = 0; i < cards.evaluate().length; i++)
         tester.getRect(cards.at(i)),
-    ].where((r) => r.top < dividerBottom);
-    expect(above, isNotEmpty, reason: 'nothing scrolled above the divider');
-
+    ].where((r) => r.top < band.bottom);
+    expect(above, isNotEmpty, reason: 'nothing scrolled past the band');
     final viewport = tester.renderObject<RenderViewportBase>(
-      find.descendant(of: view, matching: find.byType(Viewport)),
+      find.descendant(of: feedView, matching: find.byType(Viewport)),
     );
     expect(viewport.clipBehavior, isNot(Clip.none));
-    final clipTop = viewport.localToGlobal(Offset.zero).dy;
-    expect(clipTop, greaterThanOrEqualTo(dividerBottom - 0.01));
+    expect(
+      viewport.localToGlobal(Offset.zero).dy,
+      moreOrLessEquals(band.bottom),
+    );
+  });
+
+  testWidgets('one scroll view through every state', (tester) async {
+    fake.holdFeed = Completer();
+    await pumpHome(tester, settle: false);
+    final position = feedPosition(tester);
+    void check(String state) {
+      expect(feedPosition(tester), same(position), reason: state);
+      expect(position.pixels, 0, reason: state);
+      expect(
+        find.byKey(const ValueKey('feed-sort-latest')).hitTestable(),
+        findsOneWidget,
+        reason: state,
+      );
+    }
+
+    check('loading');
+    fake.holdFeed!.complete();
+    await tester.pumpAndSettle();
+    expect(find.byType(ArticleCard), findsWidgets);
+    check('rows');
+
+    // A search from a scrolled feed starts at the top.
+    await tester.drag(feedView, const Offset(0, -400));
+    await tester.pumpAndSettle();
+    expect(position.pixels, greaterThan(0));
+    fake.holdSearch = Completer();
+    await search(tester, 'istio');
+    await tester.pump();
+    expect(find.text('Searching...'), findsOneWidget);
+    check('searching');
+    fake.holdSearch!.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('3 RESULTS'), findsOneWidget);
+    check('results');
+    fake.searchRows = 0;
+    await search(tester, 'nothing');
+    await tester.pumpAndSettle();
+    expect(find.text('0 RESULTS'), findsOneWidget);
+    check('no results');
+  });
+
+  testWidgets('the error state shares the scroll view with its retry', (
+    tester,
+  ) async {
+    fake.articles = _Articles.fail;
+    await pumpHome(tester);
+    expect(find.text("Couldn't reach the server"), findsOneWidget);
+    final position = feedPosition(tester);
+    fake.articles = _Articles.rows;
+    await tester.tap(find.text('Retry').hitTestable());
+    await tester.pumpAndSettle();
+    expect(find.byType(ArticleCard), findsWidgets);
+    expect(feedPosition(tester), same(position));
+  });
+
+  /// Free users stop at page one, so paging needs the debug Pro override.
+  /// Flipped back after the test: EntitlementService is a singleton.
+  Future<void> asPro() async {
+    await EntitlementService.instance.toggleDevProOverride();
+    addTearDown(EntitlementService.instance.toggleDevProOverride);
+  }
+
+  testWidgets('paging: the end of the page loads offset 30', (tester) async {
+    await asPro();
+    fake.feedRows = 30;
+    await pumpHome(tester);
+    expect(fake.feedOffsets, ['0']);
+    for (var i = 0; i < 6; i++) {
+      await tester.drag(feedView, const Offset(0, -3000));
+      await tester.pumpAndSettle();
+    }
+    expect(fake.feedOffsets, ['0', '30'], reason: 'a short page ends paging');
+    expect(find.text('35 ARTICLES', skipOffstage: false), findsOneWidget);
+  });
+
+  testWidgets('paging: never from an empty search', (tester) async {
+    await asPro();
+    fake
+      ..feedRows = 30
+      ..searchRows = 0;
+    await pumpHome(tester);
+    await search(tester, 'nothing');
+    await tester.pumpAndSettle();
+    expect(find.text('0 RESULTS'), findsOneWidget);
+    // Even if the position moves (iOS-style overscroll does this).
+    final position = feedPosition(tester);
+    position.jumpTo(10);
+    await tester.pumpAndSettle();
+    expect(fake.feedOffsets, ['0']);
   });
 
   testWidgets('LATEST is selected and TOP says Coming soon', (tester) async {
@@ -398,7 +534,7 @@ void main() {
     expect(find.text('LATEST'), findsOneWidget);
 
     // The pill row is exactly one pill high, one _gap under the band.
-    final fixed = tester.getRect(find.byKey(const ValueKey('feed-fixed-area')));
+    final fixed = tester.getRect(find.byKey(const ValueKey('feed-top-area')));
     final line = tester.getRect(feedHeader);
     expect(
       line.top - fixed.top,

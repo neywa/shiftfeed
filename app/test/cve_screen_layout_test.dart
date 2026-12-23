@@ -1033,7 +1033,7 @@ void main() {
     for (final scale in [1.0, 1.3]) {
       for (final expanded in [false, true]) {
         final state = expanded ? 'expanded' : 'collapsed';
-        testWidgets('controls and header stay fixed while the rows scroll: '
+        testWidgets('controls and header scroll away with the rows: '
             '$state, text scale $scale', (tester) async {
           setSurface(tester, 1280, heightDp: 900);
           await tester.pumpWidget(
@@ -1045,21 +1045,13 @@ void main() {
             await tester.tap(toggle);
             await tester.pumpAndSettle();
           }
-          expect(
-            tester
-                .widget<SingleChildScrollView>(
-                  find.byKey(const ValueKey('cve-controls-scroll')),
-                )
-                .controller!
-                .position
-                .maxScrollExtent,
-            0,
-            reason: 'fits uncapped at 1280×900',
-          );
+          final page = theVerticalScrollable(tester, find.byType(CveScreen));
           final headerBox = find.byKey(const ValueKey('cve-header'));
-          final fixed = <String, Finder>{
+          final moving = <String, Finder>{
             'toggle': toggle,
             'header': headerBox,
+            'header word': find.byKey(const ValueKey('cve-header-id')),
+            'first row': find.byType(CveRecordRow).first,
             if (expanded)
               for (final label in [
                 'SORT',
@@ -1072,143 +1064,171 @@ void main() {
                 label: find.byKey(ValueKey('cve-row-label-$label')),
           };
           final before = {
-            for (final e in fixed.entries) e.key: tester.getRect(e.value),
+            for (final e in moving.entries) e.key: tester.getRect(e.value).top,
           };
 
-          await tester.drag(
-            find.byType(CustomScrollView),
-            const Offset(0, -1500),
-          );
+          // Short of the top area's height, so everything is still built.
+          await tester.drag(find.byType(CustomScrollView), const Offset(0, -60));
           await tester.pumpAndSettle();
-          // The rows did scroll.
-          expect(find.text('CVE-2026-12345'), findsNothing);
-
-          for (final e in fixed.entries) {
-            expect(e.value, findsOneWidget, reason: e.key);
-            final r = tester.getRect(e.value);
+          final scrolled = page.position.pixels;
+          expect(scrolled, greaterThan(0));
+          for (final e in moving.entries) {
             expect(
-              (r.top - before[e.key]!.top).abs(),
-              lessThanOrEqualTo(0.5),
+              tester.getRect(e.value).top,
+              moreOrLessEquals(before[e.key]! - scrolled),
               reason: '${e.key} y, $state, $scale',
-            );
-            expect(
-              hitsAt(tester, r.center),
-              contains(tester.renderObject(e.value)),
-              reason: '${e.key} hit-testable',
             );
           }
 
-          // The first visible row sits below the header's divider, and a
-          // hit on the header never reaches a row.
-          final header = tester.getRect(headerBox);
-          final viewport = tester.getRect(find.byType(CustomScrollView));
-          expect(viewport.top, moreOrLessEquals(header.bottom));
+          // Further down nothing is pinned: only rows are left.
+          await tester.drag(
+            find.byType(CustomScrollView),
+            const Offset(0, -1000),
+          );
+          await tester.pumpAndSettle();
+          expect(toggle.hitTestable(), findsNothing);
+          expect(headerBox.hitTestable(), findsNothing);
+          final view = tester.getRect(find.byType(CustomScrollView));
           final rowBoxes = {
             for (final e in find.byType(CveRecordRow).evaluate())
               e.renderObject!,
           };
-          expect(hitsAt(tester, header.center).intersection(rowBoxes), isEmpty);
-          // Rows are clipped to the viewport below the divider: the
-          // first one visible is hit just under it (stepping past an 8dp
-          // separator if the probe lands in one).
-          var probe = Offset(header.center.dx, header.bottom + 1);
-          var below = hitsAt(tester, probe);
-          if (below.intersection(rowBoxes).isEmpty) {
-            probe = probe.translate(0, 8);
-            below = hitsAt(tester, probe);
-          }
-          expect(below.intersection(rowBoxes), isNotEmpty);
-          expect(below, isNot(contains(tester.renderObject(headerBox))));
+          // A probe may land in an 8dp separator: step past it.
+          final probe = view.topCenter + const Offset(0, 1);
+          expect(
+            hitsAt(tester, probe)
+                .union(hitsAt(tester, probe.translate(0, 8)))
+                .intersection(rowBoxes),
+            isNotEmpty,
+            reason: 'rows reach the top of the page',
+          );
         });
       }
     }
 
-    // Body height: from the fixed area's top to the rows' bottom.
-    double bodyHeight(WidgetTester tester) =>
-        tester.getRect(find.byType(CustomScrollView)).bottom -
-        tester.getRect(find.byKey(const ValueKey('cve-fixed-area'))).top;
-
-    double fixedHeight(WidgetTester tester) =>
-        tester.getSize(find.byKey(const ValueKey('cve-fixed-area'))).height;
-
-    ScrollPosition controlsScroll(WidgetTester tester) => tester
-        .widget<SingleChildScrollView>(
-          find.byKey(const ValueKey('cve-controls-scroll')),
-        )
-        .controller!
-        .position;
-
-    testWidgets('fixed area height at 1280×800 fits uncapped', (tester) async {
-      await loadAppFonts();
-      setSurface(tester, 1280, heightDp: 800);
-      await tester.pumpWidget(host(CveScreen(repository: tableRepo())));
-      await tester.pumpAndSettle();
-      final collapsed = fixedHeight(tester);
-      await tester.tap(find.byKey(const ValueKey('cve-more-filters-toggle')));
-      await tester.pumpAndSettle();
-      final expanded = fixedHeight(tester);
-      expect(controlsScroll(tester).maxScrollExtent, 0);
-      expect(expanded, lessThanOrEqualTo(bodyHeight(tester) / 2));
-      // ignore: avoid_print
-      print(
-        '1280×800 fixed area: collapsed $collapsed, expanded $expanded '
-        '(body ${bodyHeight(tester)}, cap ${bodyHeight(tester) / 2})',
-      );
-    });
-
-    testWidgets('a short window caps the fixed area at half the body', (
+    testWidgets('the top area takes its natural height at any window height', (
       tester,
     ) async {
       await loadAppFonts();
-      setSurface(tester, 1280, heightDp: 500);
-      await tester.pumpWidget(
-        host(CveScreen(repository: tableRepo(count: 40))),
-      );
-      await tester.pumpAndSettle();
+      final heights = <double, (double, double)>{};
+      for (final window in [800.0, 500.0]) {
+        setSurface(tester, 1280, heightDp: window);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpWidget(
+          host(CveScreen(repository: tableRepo(count: 40))),
+        );
+        await tester.pumpAndSettle();
+        double height() => tester
+            .getSize(find.byKey(const ValueKey('cve-top-area')))
+            .height;
+        final collapsed = height();
+        await tester.tap(find.byKey(const ValueKey('cve-more-filters-toggle')));
+        await tester.pumpAndSettle();
+        heights[window] = (collapsed, height());
+        theVerticalScrollable(tester, find.byType(CveScreen));
+      }
+      expect(heights[500], heights[800], reason: 'no cap');
+      // Taller than half the 500dp window, where the cap used to be.
+      expect(heights[500]!.$2, greaterThan(250));
+      debugPrint('CVE top area (collapsed, expanded): ${heights[800]}');
+    });
+
+    for (final scale in [1.0, 1.3]) {
+      testWidgets('expanded at 1280×500: one scroll reaches the last filter '
+          'row, then the CVE rows, text scale $scale', (tester) async {
+        await loadAppFonts();
+        setSurface(tester, 1280, heightDp: 500);
+        await tester.pumpWidget(
+          host(CveScreen(repository: tableRepo(count: 40)), textScale: scale),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('cve-more-filters-toggle')));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        final page = theVerticalScrollable(tester, find.byType(CveScreen));
+        final view = tester.getRect(find.byType(CustomScrollView));
+        final last = find.byKey(const ValueKey('cve-row-label-HIDE RHCOS-ONLY'));
+        final firstRow = find.byType(CveRecordRow, skipOffstage: false).first;
+        final lastTop = tester.getRect(last).top - view.top;
+        final rowTop = tester.getRect(firstRow).top - view.top;
+        expect(rowTop, greaterThan(lastTop));
+
+        // The same scroll view, twice: to the last filter row, then on.
+        await tester.drag(find.byType(CustomScrollView), Offset(0, -lastTop));
+        await tester.pumpAndSettle();
+        expect(last.hitTestable(), findsOneWidget);
+        expect(page.position.pixels, greaterThan(0));
+        await tester.drag(find.byType(CustomScrollView), Offset(0, -rowTop));
+        await tester.pumpAndSettle();
+        expect(find.byType(CveRecordRow).hitTestable(), findsWidgets);
+        expect(last.hitTestable(), findsNothing);
+        expect(tester.takeException(), isNull);
+        debugPrint('1280×500 @ $scale: last filter row at $lastTop, first '
+            'CVE row at $rowTop');
+      });
+    }
+
+    testWidgets('one scroll view through loading, rows, error and empty; '
+        'filters work in each', (tester) async {
+      final repo = FakeCveRepository(manual: true);
+      setSurface(tester, 1280, heightDp: 900);
+      await tester.pumpWidget(host(CveScreen(repository: repo)));
+      await tester.pump();
+      final position = theVerticalScrollable(
+        tester,
+        find.byType(CveScreen),
+      ).position;
+      void check(String state) {
+        expect(
+          theVerticalScrollable(tester, find.byType(CveScreen)).position,
+          same(position),
+          reason: state,
+        );
+        expect(position.pixels, 0, reason: state);
+      }
+
+      // Loading: the filters open and a pill reloads.
       await tester.tap(find.byKey(const ValueKey('cve-more-filters-toggle')));
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
+      await tester.pump();
+      Future<void> pick(String label) async {
+        final before = repo.calls.length;
+        await tester.tap(find.widgetWithText(FilterPill, label));
+        await tester.pump();
+        expect(repo.calls, hasLength(before + 1), reason: label);
+      }
 
-      final body = bodyHeight(tester);
-      final fixed = tester.getRect(
-        find.byKey(const ValueKey('cve-fixed-area')),
-      );
-      expect(fixed.height, lessThanOrEqualTo(body / 2 + 0.5));
-      // The controls scroll inside the cap; the header stays below them.
-      final scroll = controlsScroll(tester);
-      expect(scroll.maxScrollExtent, greaterThan(0));
-      final controlsView = tester.getRect(
-        find.byKey(const ValueKey('cve-controls-scroll')),
-      );
-      final header = tester.getRect(find.byKey(const ValueKey('cve-header')));
-      expect(header.top, moreOrLessEquals(controlsView.bottom));
-      expect(header.bottom, moreOrLessEquals(fixed.bottom));
-      // The rows get the rest of the body.
-      final rows = tester.getRect(find.byType(CustomScrollView));
-      expect(rows.top, moreOrLessEquals(fixed.bottom));
-      expect(rows.height, moreOrLessEquals(body - fixed.height));
+      await pick('LOW');
+      check('loading');
+      repo.pending.last.complete([
+        for (var i = 1; i <= 40; i++) record('CVE-2026-$i'),
+      ]);
+      await tester.pumpAndSettle();
       expect(find.byType(CveRecordRow), findsWidgets);
+      check('rows');
 
-      // Scrolling the controls moves them, not the header or the rows.
-      await tester.drag(
-        find.byKey(const ValueKey('cve-controls-scroll')),
-        const Offset(0, -500),
-      );
+      // Scrolled, then a reload: back at the top.
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -80));
       await tester.pumpAndSettle();
-      expect(scroll.pixels, scroll.maxScrollExtent);
-      expect(
-        find
-            .byKey(const ValueKey('cve-row-label-HIDE RHCOS-ONLY'))
-            .hitTestable(),
-        findsOneWidget,
-      );
-      expect(tester.getRect(find.byKey(const ValueKey('cve-header'))), header);
-      // ignore: avoid_print
-      print(
-        '1280×500 expanded fixed area: ${fixed.height} '
-        '(body $body, cap ${body / 2}, controls scroll '
-        '${scroll.maxScrollExtent})',
-      );
+      expect(position.pixels, greaterThan(0));
+      await pick('MEDIUM');
+      check('reloading');
+      repo.pending.last.complete([]);
+      await tester.pumpAndSettle();
+      expect(find.text('No CVEs match these filters'), findsOneWidget);
+      check('empty');
+      expect(position.maxScrollExtent, 0, reason: 'nothing to scroll');
+
+      await pick('HIGH');
+      repo.pending.last.completeError(Exception('offline'));
+      await tester.pumpAndSettle();
+      expect(find.text("Couldn't load CVEs"), findsOneWidget);
+      check('error');
+      await pick('CRITICAL');
+      check('loading after the error');
+      repo.pending.last.complete([record('CVE-2026-1')]);
+      await tester.pumpAndSettle();
+      expect(find.byType(CveRecordRow), findsOneWidget);
     });
 
     // The app bar's own Material carries the scrolled-under state. In
@@ -1229,28 +1249,30 @@ void main() {
       return (m.color, m.elevation, m.surfaceTintColor);
     }
 
-    testWidgets('desktop: no scrolled-under tint on the app bar', (
+    // Only a screen outside the desktop shell has this AppBar. Inside it,
+    // the shell listens for the notifications instead.
+    testWidgets('desktop: scroll notifications reach the app bar', (
       tester,
     ) async {
       setSurface(tester, 1280, heightDp: 500);
+      final seen = <ScrollNotification>[];
       await tester.pumpWidget(
-        host(CveScreen(repository: tableRepo(count: 40))),
+        host(
+          NotificationListener<ScrollNotification>(
+            onNotification: (n) {
+              seen.add(n);
+              return false;
+            },
+            child: CveScreen(repository: tableRepo(count: 40)),
+          ),
+        ),
       );
       await tester.pumpAndSettle();
       final before = appBarLook(tester);
       await tester.drag(find.byType(CustomScrollView), const Offset(0, -800));
       await tester.pumpAndSettle();
-      expect(appBarLook(tester), before, reason: 'after the rows scroll');
-      // Open, the panel is capped at this height: scroll the controls.
-      await tester.tap(find.byKey(const ValueKey('cve-more-filters-toggle')));
-      await tester.pumpAndSettle();
-      await tester.drag(
-        find.byKey(const ValueKey('cve-controls-scroll')),
-        const Offset(0, -300),
-      );
-      await tester.pumpAndSettle();
-      expect(controlsScroll(tester).pixels, greaterThan(0));
-      expect(appBarLook(tester), before, reason: 'after the controls scroll');
+      expect(seen.whereType<ScrollUpdateNotification>(), isNotEmpty);
+      expect(appBarLook(tester), isNot(before));
     });
 
     testWidgets('mobile: the app bar still tints after scrolling', (
@@ -1277,7 +1299,7 @@ void main() {
       await tester.pumpAndSettle();
       final filters = find.byKey(const ValueKey('cve-filters-button'));
       expect(filters.hitTestable(), findsOneWidget);
-      expect(find.byKey(const ValueKey('cve-fixed-area')), findsNothing);
+      expect(find.byKey(const ValueKey('cve-top-area')), findsNothing);
       await tester.drag(find.byType(CustomScrollView), const Offset(0, -1500));
       await tester.pumpAndSettle();
       expect(filters.hitTestable(), findsNothing);
@@ -1340,7 +1362,7 @@ void main() {
     });
 
     // Without rows the controls keep their own divider: one line, always.
-    // They also stay at the top of the body, in the fixed area, so filters
+    // They also stay at the top of the body, in the top area, so filters
     // can still be changed from an empty or failed result.
     void ownDivider(WidgetTester tester) {
       expect(
@@ -1350,10 +1372,10 @@ void main() {
         ),
         findsOneWidget,
       );
-      final fixed = find.byKey(const ValueKey('cve-fixed-area'));
+      final area = find.byKey(const ValueKey('cve-top-area'));
       expect(
         tester.getRect(find.byKey(const ValueKey('cve-controls'))).top,
-        moreOrLessEquals(tester.getRect(fixed).top),
+        moreOrLessEquals(tester.getRect(area).top),
       );
       expect(
         find.byKey(const ValueKey('cve-more-filters-toggle')).hitTestable(),

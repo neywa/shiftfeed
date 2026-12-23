@@ -373,6 +373,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _onScroll() {
     if (!_scrollController.hasClients) return;
+    // The desktop scroll view is there in the message states too (searching,
+    // empty, error): nothing to page.
+    if (_isSearching || _displayArticles.isEmpty) return;
     final position = _scrollController.position;
     if (position.pixels >= position.maxScrollExtent - _loadMoreThreshold &&
         !_isLoading &&
@@ -1637,28 +1640,30 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   /// The feed section. The header band above it belongs to the shell
-  /// ([_buildDesktop]), shared by every section. The fixed area is built in
-  /// every state (loading, searching, empty, error, rows), so its divider
-  /// never moves; the states render below it.
+  /// ([_buildDesktop]), shared by every section.
+  ///
+  /// One scroll view in every state: the top area, then the cards or the
+  /// loading, searching, empty or error message. The top area is built in
+  /// all of them, so its divider never moves at the top of the page.
   Widget _buildDesktopMain() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _buildDesktopFeedFixedArea(),
-        Expanded(child: _buildDesktopFeedList()),
+    return CustomScrollView(
+      controller: _scrollController,
+      slivers: [
+        SliverToBoxAdapter(child: _buildDesktopFeedTopArea()),
+        _buildDesktopFeedBody(),
       ],
     );
   }
 
-  /// The feed's fixed area, in the table sections' collapsed shape
+  /// The feed's top area, in the table sections' collapsed shape
   /// (CLAUDE.md, "One divider position"): [_kFeedGap], one row exactly
   /// [FilterPill.heightOf] high holding LATEST / TOP, then the header band
   /// ([_kFeedGap], the header line, [_kFeedGap], the divider). So the
   /// feed's divider sits at the same y as the CVE, releases and versions
-  /// dividers. Opaque; the list below clips at it.
-  Widget _buildDesktopFeedFixedArea() {
+  /// dividers. It scrolls away with the cards.
+  Widget _buildDesktopFeedTopArea() {
     return ColoredBox(
-      key: const ValueKey('feed-fixed-area'),
+      key: const ValueKey('feed-top-area'),
       color: bgOf(context),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1955,7 +1960,8 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildDesktopFeedList() {
+  /// The state shown in place of the cards, or null when there are cards.
+  Widget? _buildDesktopFeedMessage() {
     if (_isSearchMode && _isSearching) {
       return Center(
         child: Column(
@@ -2004,6 +2010,17 @@ class _HomeScreenState extends State<HomeScreen> {
       );
     }
 
+    return null;
+  }
+
+  /// The feed below its top area, as one sliver: the cards, or the
+  /// state's message filling the rest of the viewport.
+  Widget _buildDesktopFeedBody() {
+    final message = _buildDesktopFeedMessage();
+    if (message != null) {
+      return SliverFillRemaining(hasScrollBody: false, child: message);
+    }
+
     final showLoader = _isLoading && !_isSearchMode;
     final showFreeLimit = !_isSearchMode &&
         !_isLoading &&
@@ -2013,38 +2030,39 @@ class _HomeScreenState extends State<HomeScreen> {
         (showLoader ? 1 : 0) +
         (showFreeLimit ? 1 : 0);
 
-    return ListView.builder(
-      controller: _scrollController,
+    return SliverPadding(
       padding: const EdgeInsets.fromLTRB(
         _kFeedHPad,
         _kFeedGap,
         _kFeedHPad,
         20,
       ),
-      itemCount: listItemCount,
-      itemBuilder: (context, index) {
-        if (index >= _displayArticles.length) {
-          if (showFreeLimit && index == _displayArticles.length) {
-            return _buildFreeLimitTile();
+      sliver: SliverList.builder(
+        itemCount: listItemCount,
+        itemBuilder: (context, index) {
+          if (index >= _displayArticles.length) {
+            if (showFreeLimit && index == _displayArticles.length) {
+              return _buildFreeLimitTile();
+            }
+            return const Padding(
+              padding: EdgeInsets.symmetric(vertical: 16),
+              child: Center(child: _PollingIndicator()),
+            );
           }
-          return const Padding(
-            padding: EdgeInsets.symmetric(vertical: 16),
-            child: Center(child: _PollingIndicator()),
+          final article = _displayArticles[index];
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: ArticleCard(
+              article: article,
+              onTap: () => _onArticleTap(article, desktop: true),
+              showBookmarkButton: true,
+              isBookmarked: _bookmarkStates[article.url] ?? false,
+              onBookmarkToggle: () => _toggleBookmark(article),
+              onTagTap: _onArticleTagTap,
+            ),
           );
-        }
-        final article = _displayArticles[index];
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: ArticleCard(
-            article: article,
-            onTap: () => _onArticleTap(article, desktop: true),
-            showBookmarkButton: true,
-            isBookmarked: _bookmarkStates[article.url] ?? false,
-            onBookmarkToggle: () => _toggleBookmark(article),
-            onTagTap: _onArticleTagTap,
-          ),
-        );
-      },
+        },
+      ),
     );
   }
 

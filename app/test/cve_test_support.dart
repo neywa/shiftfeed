@@ -133,6 +133,18 @@ void setSurface(
   addTearDown(tester.view.reset);
 }
 
+/// The one vertical scroll view inside [within], failing if there are more
+/// or none. (A single-line TextField has a horizontal Scrollable.)
+ScrollableState theVerticalScrollable(WidgetTester tester, Finder within) {
+  final all = tester
+      .stateList<ScrollableState>(
+        find.descendant(of: within, matching: find.byType(Scrollable)),
+      )
+      .where((s) => axisDirectionToAxis(s.axisDirection) == Axis.vertical);
+  expect(all, hasLength(1), reason: 'exactly one vertical scroll view');
+  return all.single;
+}
+
 /// A MaterialApp with the app theme and the providers the CVE screen's
 /// widgets read.
 Widget host(

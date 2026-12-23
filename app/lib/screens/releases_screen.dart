@@ -270,56 +270,41 @@ class _ReleasesScreenState extends State<ReleasesScreen> {
     );
   }
 
-  /// Desktop: the FILTERS toggle (and, expanded, the PROJECT row) and
-  /// (when rows show) the column header sit in a fixed area above the rows'
-  /// scroll view, so only the rows scroll. Collapsed, the area is the CVE
-  /// screen's shape (_gap, one pill-high row, the header band), so the
-  /// header divider sits at the same y on both. No height cap, unlike the
-  /// CVE screen: expanded, the pills take two lines at most here (720dp and
-  /// up).
+  /// Desktop: one scroll view in every state, as on the CVE screen: the
+  /// FILTERS toggle (and, expanded, the PROJECT row), the column header
+  /// (when rows show), then the rows or the state's message. Nothing is
+  /// pinned. Collapsed, the top area is the CVE screen's shape (_gap, one
+  /// pill-high row, the header band), so the header divider sits at the
+  /// same y on both.
   Widget _buildDesktopList(double hPad) {
     final showHeader = !_isLoading && _articles.isNotEmpty;
-    final fixed = ColoredBox(
-      key: const ValueKey('releases-fixed-area'),
-      color: bgOf(context),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _buildControls(desktop: true, hPad: hPad, divider: !showHeader),
-          if (showHeader) _buildHeader(hPad),
-        ],
-      ),
-    );
-
-    final Widget rows = _loadFailed && _articles.isEmpty
-        ? CustomScrollView(slivers: [_errorSliver()])
-        : _refreshable(
-            CustomScrollView(
-              controller: _scrollController,
-              physics: const AlwaysScrollableScrollPhysics(),
-              slivers: _bodySlivers(
-                desktop: true,
-                hPad: hPad,
-                topGap: showHeader,
+    return _refreshable(
+      CustomScrollView(
+        controller: _scrollController,
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          SliverToBoxAdapter(
+            child: ColoredBox(
+              key: const ValueKey('releases-top-area'),
+              color: bgOf(context),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildControls(
+                    desktop: true,
+                    hPad: hPad,
+                    divider: !showHeader,
+                  ),
+                  if (showHeader) _buildHeader(hPad),
+                ],
               ),
             ),
-          );
-
-    // As on the CVE screen: nothing scrolls under the app bar on desktop,
-    // so its scrolled-under tint would be a false cue. The notifications
-    // stop here, above the app bar's observer and below the
-    // RefreshIndicator and scrollbar, which still see them.
-    return NotificationListener<ScrollMetricsNotification>(
-      onNotification: (_) => true,
-      child: NotificationListener<ScrollNotification>(
-        onNotification: (_) => true,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            fixed,
-            Expanded(child: rows),
-          ],
-        ),
+          ),
+          if (_loadFailed && _articles.isEmpty)
+            _errorSliver()
+          else
+            ..._bodySlivers(desktop: true, hPad: hPad, topGap: showHeader),
+        ],
       ),
     );
   }
@@ -381,11 +366,14 @@ class _ReleasesScreenState extends State<ReleasesScreen> {
           ),
         ),
       ),
-    const SliverToBoxAdapter(child: SizedBox(height: 20)),
+    // Desktop: only under rows. A message fills the viewport exactly, with
+    // nothing left to scroll.
+    if (!desktop || (!_isLoading && _articles.isNotEmpty))
+      const SliverToBoxAdapter(child: SizedBox(height: 20)),
   ];
 
-  /// The desktop column header ([ReleasesTableHeader]), fixed below the
-  /// PROJECT row. Its divider replaces the controls' own.
+  /// The desktop column header ([ReleasesTableHeader]), right below the
+  /// controls. Its divider replaces the controls' own.
   Widget _buildHeader(double hPad) {
     return ColoredBox(
       key: const ValueKey('releases-header'),
