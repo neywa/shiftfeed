@@ -396,19 +396,26 @@ void main() {
           check(section);
           final field = tester.getRect(searchBox);
           expect(field.left, 240 + 12, reason: section);
-          // The centre less 12dp a side, up to 720.
-          final room = width - 240 - 280 - 24;
           expect(
-            field.width,
-            moreOrLessEquals(room < 720 ? room : 720),
+            field.right,
+            moreOrLessEquals(width - 280 - 12),
             reason: section,
           );
+          if (section == 'All News') {
+            final card = tester.getRect(find.byType(ArticleCard).first);
+            expect(field.left, moreOrLessEquals(card.left));
+            expect(field.right, moreOrLessEquals(card.right));
+          }
         }
+        final without = tester.getRect(searchBox);
         await openCveDetail(tester);
         check('CVE detail');
-        debugPrint('search field at $width: '
-            '${width - 520 - 24 < 720 ? width - 520 - 24 : 720}dp, '
-            'with Back ${tester.getRect(searchBox).width}dp');
+        // Back takes room at the start only: the right edge stays.
+        final withBack = tester.getRect(searchBox);
+        expect(withBack.left, greaterThan(without.left));
+        expect(withBack.right, moreOrLessEquals(without.right));
+        debugPrint('search field at $width: ${without.width}dp, '
+            'with Back ${withBack.width}dp');
       });
     }
   });

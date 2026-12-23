@@ -64,9 +64,6 @@ const double _kDesktopHeaderPadding = 24;
 /// Height of the header band's search field.
 const double _kDesktopSearchHeight = 40;
 
-/// The most the search field grows to in a wide window.
-const double _kDesktopSearchMaxWidth = 720;
-
 /// The desktop feed's side padding: the table sections' `hPad`, so the
 /// feed's divider and cards share their left and right edges.
 const double _kFeedHPad = 12;
@@ -1848,44 +1845,37 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                     const SizedBox(width: 8),
                   ],
-                  // Flexible, not Expanded: the field fills the room up to
-                  // its maximum and stays at the start beyond it.
-                  Flexible(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(
-                        maxWidth: _kDesktopSearchMaxWidth,
-                      ),
-                      child: DesktopSearchField(
-                        // Per mode: a switch builds a new, unfocused field.
-                        key: ValueKey('desktop-search-field-${searchMode.name}'),
-                        mode: searchMode,
-                        enabled: searchEnabled,
-                        height: _kDesktopSearchHeight,
-                        controller: switch (searchMode) {
-                          DesktopSearchMode.feed => _searchController,
-                          DesktopSearchMode.cves => _cveSearchController,
-                          DesktopSearchMode.none => null,
-                        },
-                        onChanged: switch (searchMode) {
-                          DesktopSearchMode.feed => _onSearchChanged,
-                          DesktopSearchMode.cves =>
-                            (v) => setState(() => _cveSearchQuery = v),
-                          DesktopSearchMode.none => null,
-                        },
-                        onClear: switch (searchMode) {
-                          DesktopSearchMode.feed => _clearSearch,
-                          DesktopSearchMode.cves => _clearCveSearch,
-                          DesktopSearchMode.none => null,
-                        },
-                        hint: switch (searchMode) {
-                          DesktopSearchMode.feed => 'Search articles or #tag...',
-                          DesktopSearchMode.cves =>
-                            searchEnabled
-                                ? 'Search CVE number, e.g. 2026-1234'
-                                : 'Go back to the list to search',
-                          DesktopSearchMode.none => 'No search on this screen',
-                        },
-                      ),
+                  Expanded(
+                    child: DesktopSearchField(
+                      // Per mode: a switch builds a new, unfocused field.
+                      key: ValueKey('desktop-search-field-${searchMode.name}'),
+                      mode: searchMode,
+                      enabled: searchEnabled,
+                      height: _kDesktopSearchHeight,
+                      controller: switch (searchMode) {
+                        DesktopSearchMode.feed => _searchController,
+                        DesktopSearchMode.cves => _cveSearchController,
+                        DesktopSearchMode.none => null,
+                      },
+                      onChanged: switch (searchMode) {
+                        DesktopSearchMode.feed => _onSearchChanged,
+                        DesktopSearchMode.cves =>
+                          (v) => setState(() => _cveSearchQuery = v),
+                        DesktopSearchMode.none => null,
+                      },
+                      onClear: switch (searchMode) {
+                        DesktopSearchMode.feed => _clearSearch,
+                        DesktopSearchMode.cves => _clearCveSearch,
+                        DesktopSearchMode.none => null,
+                      },
+                      hint: switch (searchMode) {
+                        DesktopSearchMode.feed => 'Search articles or #tag...',
+                        DesktopSearchMode.cves =>
+                          searchEnabled
+                              ? 'Search CVE number, e.g. 2026-1234'
+                              : 'Go back to the list to search',
+                        DesktopSearchMode.none => 'No search on this screen',
+                      },
                     ),
                   ),
                 ],
