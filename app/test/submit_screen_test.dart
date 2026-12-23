@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shiftfeed/screens/submit_screen.dart';
+import 'package:shiftfeed/theme/app_theme.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'cve_test_support.dart';
@@ -117,4 +118,48 @@ void main() {
     expect(fields(tester), ['https://example.com/post', 'A title']);
     expect(find.text('This URL has already been submitted.'), findsOneWidget);
   });
+
+  for (final theme in [appTheme(), lightTheme()]) {
+    final name = theme.brightness.name;
+
+    testWidgets('the error message is at least 4.5:1 ($name)', (tester) async {
+      setSurface(tester, 1040, heightDp: 900);
+      await tester.pumpWidget(host(const SubmitScreen(), theme: theme));
+      await tester.pumpAndSettle();
+      // An empty URL is refused before any request.
+      await submit(tester);
+      expect(fake.requests, isEmpty);
+
+      final message = find.text('Please enter a URL');
+      final context = tester.element(message);
+      final color = tester.widget<Text>(message).style!.color!;
+      final box = find.ancestor(of: message, matching: find.byType(Container));
+      final deco =
+          tester.widget<Container>(box.first).decoration! as BoxDecoration;
+      final page = tester
+          .widget<Scaffold>(find.byType(Scaffold))
+          .backgroundColor!;
+      final background = Color.alphaBlend(deco.color!, page);
+
+      final before = contrast(Colors.red, background);
+      final after = contrast(color, background);
+      // ignore: avoid_print
+      print(
+        '$name: Colors.red ${before.toStringAsFixed(2)} -> '
+        'message ${after.toStringAsFixed(2)}',
+      );
+      expect(after, greaterThanOrEqualTo(4.5));
+      expect(color, accentTextOf(context, Colors.red));
+
+      // Only the text changes: the box and the icon keep the raw red.
+      expect(page, bgOf(context));
+      expect(deco.color, Colors.red.withValues(alpha: 0.1));
+      expect(
+        deco.border,
+        Border.all(color: Colors.red.withValues(alpha: 0.3)),
+      );
+      final icon = tester.widget<Icon>(find.byIcon(Icons.error_outline));
+      expect(icon.color, Colors.red);
+    });
+  }
 }
