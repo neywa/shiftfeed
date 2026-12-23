@@ -1676,10 +1676,15 @@ void main() {
         tester,
       ) async {
         await pumpHome(tester, width: width);
+        // The header band runs above all three columns.
+        final top = tester
+            .getRect(find.byKey(const ValueKey('desktop-header-band')))
+            .bottom;
+        expect(top, greaterThan(0));
         void expectPanel(String where) {
           expect(
             tester.getRect(find.byKey(panel)),
-            Rect.fromLTRB(width - 280, 0, width, 800),
+            Rect.fromLTRB(width - 280, top, width, 800),
             reason: where,
           );
           expect(

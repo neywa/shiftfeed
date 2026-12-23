@@ -46,18 +46,26 @@ import 'versions_screen.dart';
 
 const double _desktopBreakpoint = 900;
 
-/// Width of the desktop right sidebar, shown beside every section.
+/// Width of the desktop left sidebar, and of the header band's wordmark
+/// slot above it.
+const double _kLeftSidebarWidth = 240;
+
+/// Width of the desktop right sidebar, shown beside every section, and of
+/// the header band's actions slot above it.
 const double _kRightSidebarWidth = 280;
 
-/// Font size of the desktop sidebar's wordmark. Its vertical [ProBadge] is
+/// Font size of the header band's wordmark. Its vertical [ProBadge] is
 /// sized off this so the two stay in step.
-const double _kSidebarWordmarkSize = 24;
+const double _kDesktopWordmarkSize = 24;
 
-/// Padding above and below the sidebar wordmark, inside the header band.
+/// Padding above and below the wordmark, inside the header band.
 const double _kDesktopHeaderPadding = 24;
 
-/// Height of the centre header band's search field.
+/// Height of the header band's search field.
 const double _kDesktopSearchHeight = 40;
+
+/// The most the search field grows to in a wide window.
+const double _kDesktopSearchMaxWidth = 720;
 
 /// The desktop feed's side padding: the table sections' `hPad`, so the
 /// feed's divider and cards share their left and right edges.
@@ -69,10 +77,9 @@ const double _kFeedGap = 8;
 /// The least room the band leaves above and below the search field.
 const double _kDesktopSearchMinGap = 8;
 
-/// Height of the desktop header band: the sidebar's title block and the
-/// centre column's top bar, which must match so their dividers share a
-/// pixel row. 24 + the taller of the wordmark's line box and its PRO badge
-/// + 24, or the search field plus 8 above and below if that is more.
+/// Height of the desktop header band, without its divider: 24 + the taller
+/// of the wordmark's line box and its PRO badge + 24, or the search field
+/// plus 8 above and below if that is more.
 ///
 /// Measured, not computed: the wordmark's line box depends on the font's
 /// metrics, the ambient [DefaultTextStyle] and the text scale, the way
@@ -85,7 +92,7 @@ double desktopHeaderHeightOf(BuildContext context) {
       style: DefaultTextStyle.of(context).style.merge(
             const TextStyle(
               fontFamily: kFontSans,
-              fontSize: _kSidebarWordmarkSize,
+              fontSize: _kDesktopWordmarkSize,
               fontWeight: FontWeight.w700,
             ),
           ),
@@ -97,7 +104,7 @@ double desktopHeaderHeightOf(BuildContext context) {
     textDirection: TextDirection.ltr,
     textScaler: MediaQuery.textScalerOf(context),
   )..layout();
-  final content = math.max(painter.height, kFontBox * _kSidebarWordmarkSize);
+  final content = math.max(painter.height, kFontBox * _kDesktopWordmarkSize);
   painter.dispose();
   return math.max(
     _kDesktopHeaderPadding * 2 + content,
@@ -1200,24 +1207,20 @@ class _HomeScreenState extends State<HomeScreen> {
           if (_showTrialExpiredBanner) _buildTrialBanner(),
           // The other sections' screens bring their own banner.
           if (_desktopSection == DesktopSection.feed) const OfflineBanner(),
+          // One band over all three columns, on every section.
+          _buildDesktopTopBar(),
           Expanded(
             child: Row(
+              // The right sidebar's scroll view shrink-wraps: without this a
+              // short one would float in the middle of a tall window.
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _buildLeftSidebar(),
-                // The header band spans the centre column on every section,
-                // level with the sidebar's title block.
                 Expanded(
-                  child: Column(
-                    children: [
-                      _buildDesktopTopBar(),
-                      Expanded(
-                        child: DesktopSectionStack(
-                          current: _desktopSection,
-                          builder: _buildDesktopSection,
-                          onBack: _onDesktopBack,
-                        ),
-                      ),
-                    ],
+                  child: DesktopSectionStack(
+                    current: _desktopSection,
+                    builder: _buildDesktopSection,
+                    onBack: _onDesktopBack,
                   ),
                 ),
                 _buildRightSidebar(),
@@ -1446,45 +1449,13 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _buildLeftSidebar() {
     return Container(
-      width: 240,
+      width: _kLeftSidebarWidth,
       decoration: BoxDecoration(
         color: _surface,
         border: Border(right: BorderSide(color: _border)),
       ),
       child: Column(
         children: [
-          // As tall as the centre's header band, with the same divider.
-          _DesktopHeaderBox(
-            key: const ValueKey('desktop-sidebar-header'),
-            // The wordmark (and PRO badge) sit centred in the sidebar.
-            alignment: Alignment.center,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: _kDesktopHeaderPadding,
-              ),
-              child: GestureDetector(
-                onLongPress: kDebugMode ? _toggleDevPro : null,
-                behavior: HitTestBehavior.opaque,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Flexible(
-                      child: WordmarkText(
-                        fontSize: _kSidebarWordmarkSize,
-                        color: _textPrimary,
-                      ),
-                    ),
-                    if (_isPro) ...[
-                      const SizedBox(width: 6),
-                      const ProBadge.vertical(
-                        height: kFontBox * _kSidebarWordmarkSize,
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-          ),
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 16),
             child: Column(
@@ -1824,12 +1795,15 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  /// The centre column's header band, on every section, and the only bar on
-  /// desktop: the sections drop their AppBars inside [DesktopSectionScope].
+  /// The header band across the whole window, on every section, and the
+  /// only bar on desktop: the sections drop their AppBars inside
+  /// [DesktopSectionScope]. Three slots, as wide as the columns below them:
+  /// the wordmark, Back and search, and the actions.
+  ///
   /// Search acts on the feed and the CVE list only. Elsewhere it is
   /// disabled, not dropped, in its own [DesktopSearchMode.none] field that
   /// says so (the feed's text stays underneath); see [DesktopSearchField]
-  /// for the four states. A Back arrow leads the row while the current
+  /// for the four states. A Back arrow leads its slot while the current
   /// section's nested Navigator has a page open.
   Widget _buildDesktopTopBar() {
     final onFeed = _desktopSection == DesktopSection.feed;
@@ -1848,82 +1822,143 @@ class _HomeScreenState extends State<HomeScreen> {
     final backTarget = _desktopBackTarget();
     return _DesktopHeaderBox(
       key: const ValueKey('desktop-header-band'),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20),
+      child: Row(
+        children: [
+          SizedBox(
+            key: const ValueKey('desktop-header-wordmark'),
+            width: _kLeftSidebarWidth,
+            child: Center(child: _buildDesktopWordmark()),
+          ),
+          Expanded(
+            key: const ValueKey('desktop-header-centre'),
+            child: Padding(
+              // The sections' own side padding, so the field starts at
+              // their content's left edge.
+              padding: const EdgeInsets.symmetric(horizontal: _kFeedHPad),
+              child: Row(
+                children: [
+                  // The sections have no AppBars on desktop, so a sub-page's
+                  // Back is here. No arrow, and no gap, without one.
+                  if (backTarget != null) ...[
+                    IconButton(
+                      key: const ValueKey('desktop-header-back'),
+                      icon: Icon(Icons.arrow_back, color: _textSecondary),
+                      tooltip: 'Back',
+                      onPressed: () => backTarget.maybePop(),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  // Flexible, not Expanded: the field fills the room up to
+                  // its maximum and stays at the start beyond it.
+                  Flexible(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        maxWidth: _kDesktopSearchMaxWidth,
+                      ),
+                      child: DesktopSearchField(
+                        // Per mode: a switch builds a new, unfocused field.
+                        key: ValueKey('desktop-search-field-${searchMode.name}'),
+                        mode: searchMode,
+                        enabled: searchEnabled,
+                        height: _kDesktopSearchHeight,
+                        controller: switch (searchMode) {
+                          DesktopSearchMode.feed => _searchController,
+                          DesktopSearchMode.cves => _cveSearchController,
+                          DesktopSearchMode.none => null,
+                        },
+                        onChanged: switch (searchMode) {
+                          DesktopSearchMode.feed => _onSearchChanged,
+                          DesktopSearchMode.cves =>
+                            (v) => setState(() => _cveSearchQuery = v),
+                          DesktopSearchMode.none => null,
+                        },
+                        onClear: switch (searchMode) {
+                          DesktopSearchMode.feed => _clearSearch,
+                          DesktopSearchMode.cves => _clearCveSearch,
+                          DesktopSearchMode.none => null,
+                        },
+                        hint: switch (searchMode) {
+                          DesktopSearchMode.feed => 'Search articles or #tag...',
+                          DesktopSearchMode.cves =>
+                            searchEnabled
+                                ? 'Search CVE number, e.g. 2026-1234'
+                                : 'Go back to the list to search',
+                          DesktopSearchMode.none => 'No search on this screen',
+                        },
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          SizedBox(
+            key: const ValueKey('desktop-header-actions'),
+            width: _kRightSidebarWidth,
+            child: Padding(
+              padding: const EdgeInsets.only(right: 20),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  IconButton(
+                    icon: Icon(Icons.refresh, color: _textSecondary),
+                    tooltip: 'Refresh',
+                    onPressed: _desktopRefreshHandler(),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.auto_awesome, size: 18, color: kRed),
+                    onPressed: _openDigest,
+                    tooltip: 'AI Daily Briefing',
+                  ),
+                  const SizedBox(width: 4),
+                  IconButton(
+                    icon: Icon(Icons.notifications_none, color: _textSecondary),
+                    onPressed: null,
+                  ),
+                  const SizedBox(width: 8),
+                  Consumer<ThemeNotifier>(
+                    builder: (context, notifier, _) => IconButton(
+                      icon: Icon(
+                        notifier.isDark ? Icons.light_mode : Icons.dark_mode,
+                        size: 18,
+                        color: _textSecondary,
+                      ),
+                      onPressed: notifier.toggle,
+                      tooltip: notifier.isDark ? 'Light mode' : 'Dark mode',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// The header band's wordmark and PRO badge. The long press is the
+  /// debug-only Pro override.
+  Widget _buildDesktopWordmark() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: _kDesktopHeaderPadding),
+      child: GestureDetector(
+        onLongPress: kDebugMode ? _toggleDevPro : null,
+        behavior: HitTestBehavior.opaque,
         child: Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            // The sections have no AppBars on desktop, so a sub-page's
-            // Back is here. No arrow, and no gap, without one.
-            if (backTarget != null) ...[
-              IconButton(
-                key: const ValueKey('desktop-header-back'),
-                icon: Icon(Icons.arrow_back, color: _textSecondary),
-                tooltip: 'Back',
-                onPressed: () => backTarget.maybePop(),
+            Flexible(
+              child: WordmarkText(
+                fontSize: _kDesktopWordmarkSize,
+                color: _textPrimary,
               ),
-              const SizedBox(width: 8),
+            ),
+            if (_isPro) ...[
+              const SizedBox(width: 6),
+              const ProBadge.vertical(
+                height: kFontBox * _kDesktopWordmarkSize,
+              ),
             ],
-            Expanded(
-              child: DesktopSearchField(
-                // Per mode: a section switch builds a new, unfocused field.
-                key: ValueKey('desktop-search-field-${searchMode.name}'),
-                mode: searchMode,
-                enabled: searchEnabled,
-                height: _kDesktopSearchHeight,
-                controller: switch (searchMode) {
-                  DesktopSearchMode.feed => _searchController,
-                  DesktopSearchMode.cves => _cveSearchController,
-                  DesktopSearchMode.none => null,
-                },
-                onChanged: switch (searchMode) {
-                  DesktopSearchMode.feed => _onSearchChanged,
-                  DesktopSearchMode.cves =>
-                    (v) => setState(() => _cveSearchQuery = v),
-                  DesktopSearchMode.none => null,
-                },
-                onClear: switch (searchMode) {
-                  DesktopSearchMode.feed => _clearSearch,
-                  DesktopSearchMode.cves => _clearCveSearch,
-                  DesktopSearchMode.none => null,
-                },
-                hint: switch (searchMode) {
-                  DesktopSearchMode.feed => 'Search articles or #tag...',
-                  DesktopSearchMode.cves =>
-                    searchEnabled
-                        ? 'Search CVE number, e.g. 2026-1234'
-                        : 'Go back to the list to search',
-                  DesktopSearchMode.none => 'No search on this screen',
-                },
-              ),
-            ),
-            const SizedBox(width: 16),
-            IconButton(
-              icon: Icon(Icons.refresh, color: _textSecondary),
-              tooltip: 'Refresh',
-              onPressed: _desktopRefreshHandler(),
-            ),
-            IconButton(
-              icon: const Icon(Icons.auto_awesome, size: 18, color: kRed),
-              onPressed: _openDigest,
-              tooltip: 'AI Daily Briefing',
-            ),
-            const SizedBox(width: 4),
-            IconButton(
-              icon: Icon(Icons.notifications_none, color: _textSecondary),
-              onPressed: null,
-            ),
-            const SizedBox(width: 8),
-            Consumer<ThemeNotifier>(
-              builder: (context, notifier, _) => IconButton(
-                icon: Icon(
-                  notifier.isDark ? Icons.light_mode : Icons.dark_mode,
-                  size: 18,
-                  color: _textSecondary,
-                ),
-                onPressed: notifier.toggle,
-                tooltip: notifier.isDark ? 'Light mode' : 'Dark mode',
-              ),
-            ),
           ],
         ),
       ),
@@ -2038,7 +2073,7 @@ class _HomeScreenState extends State<HomeScreen> {
         border: Border(left: BorderSide(color: _border)),
       ),
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 81, 20, 20),
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -2366,31 +2401,26 @@ class _CanPopObserver extends NavigatorObserver {
   }
 }
 
-/// The desktop header band's box: [desktopHeaderHeightOf] tall, its child
-/// placed by [alignment] (centre-left by default), then a 1px divider. The
-/// sidebar's title block (centred) and the centre column's top bar both use
-/// it, so their dividers sit on one pixel row by construction.
+/// The desktop header band's box: [desktopHeaderHeightOf] tall on [bgOf],
+/// then a 1px divider, both as wide as the window.
 class _DesktopHeaderBox extends StatelessWidget {
   final Widget child;
-  final AlignmentGeometry alignment;
 
-  const _DesktopHeaderBox({
-    super.key,
-    required this.child,
-    this.alignment = Alignment.centerLeft,
-  });
+  const _DesktopHeaderBox({super.key, required this.child});
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        SizedBox(
-          height: desktopHeaderHeightOf(context),
-          child: Align(alignment: alignment, child: child),
-        ),
-        Divider(height: 1, color: borderOf(context)),
-      ],
+    // A Material, not a ColoredBox, which would paint over the icon
+    // buttons' hover and splash.
+    return Material(
+      color: bgOf(context),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(height: desktopHeaderHeightOf(context), child: child),
+          Divider(height: 1, color: borderOf(context)),
+        ],
+      ),
     );
   }
 }

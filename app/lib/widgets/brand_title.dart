@@ -34,7 +34,7 @@ const double _kBadgeRadius = 1;
 
 /// The "ShiftFeed" wordmark type — "Shift" upright, "Feed" italic, both Bold
 /// (w700) IBM Plex Sans. Shared by the mobile [BrandTitle] and the desktop
-/// sidebar so the two never drift: the italic split lives here once, and the
+/// header band so the two never drift: the italic split lives here once, and the
 /// tracking scales with [fontSize] via [wordmarkTrackingFor].
 ///
 /// Wrap in a [Flexible] at the call site so it yields width to a trailing
@@ -165,7 +165,7 @@ class ProBadge extends StatelessWidget {
   ///
   /// [thickness] is the short (rotated) axis: pass it to force a compact
   /// badge whose "PRO" is scaled to fit; leave it null to hug the text (the
-  /// desktop sidebar's larger badge). [cornerRadius] rounds the pill.
+  /// desktop header band's larger badge). [cornerRadius] rounds the pill.
   const ProBadge.vertical({
     super.key,
     required double this.height,
