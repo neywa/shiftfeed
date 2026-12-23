@@ -4,7 +4,8 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
 
-/// The desktop shell's "Back to top" pill, floating over the centre column.
+/// The desktop shell's "Back to top" button, floating over the centre column.
+/// Its corners are 6dp, like `FilterPill`'s and the info cards'.
 ///
 /// It fades in and out with [visible]. While not visible, the fade out
 /// included, it takes no clicks, no focus and no semantics.
@@ -18,6 +19,14 @@ class BackToTopButton extends StatelessWidget {
   static const String _label = 'Back to top';
   static const double _iconSize = 16;
   static const double _verticalPadding = 10;
+
+  /// The one shape of the [Material] and the [InkWell], so fill, shadow,
+  /// hover, focus and splash share their corners. The radius matches
+  /// `FilterPill`'s; back_to_top_test.dart fails if they drift.
+  static const _shape = RoundedRectangleBorder(
+    borderRadius: BorderRadius.all(Radius.circular(6)),
+  );
+
   static const TextStyle _labelStyle = TextStyle(
     fontSize: 13,
     fontWeight: FontWeight.w600,
@@ -73,18 +82,16 @@ class BackToTopButton extends StatelessWidget {
                 child: Material(
                   color: kRed,
                   elevation: 3,
-                  shape: const StadiumBorder(),
+                  shape: _shape,
                   child: InkWell(
                     onTap: onPressed,
-                    customBorder: const StadiumBorder(),
+                    customBorder: _shape,
                     hoverColor: foreground.withValues(alpha: 0.12),
                     focusColor: foreground.withValues(alpha: 0.24),
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(
-                        14,
-                        _verticalPadding,
-                        18,
-                        _verticalPadding,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: _verticalPadding,
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
