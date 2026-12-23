@@ -497,7 +497,7 @@ class CveRecordRow extends StatelessWidget {
   /// The title's face at the title's size, kept secondary so the title
   /// stays the primary text. textSecondary, not textMuted: measured on the
   /// S22 Ultra review, muted is 2.33:1 on the dark surface and 2.61:1 on
-  /// the light one; secondary is 4.91:1 and 6.84:1.
+  /// the light one; secondary is 5.18:1 and 6.84:1.
   static TextStyle _dateStyle(BuildContext context) {
     final title = _titleStyle(context);
     return TextStyle(

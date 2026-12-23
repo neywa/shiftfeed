@@ -313,7 +313,6 @@ class _AuthSheetState extends State<AuthSheet> {
     final surface = isDark ? kSurface : kLightSurface;
     final textPrimary = isDark ? kTextPrimary : kLightTextPrimary;
     final textSecondary = isDark ? kTextSecondary : kLightTextSecondary;
-    final textMuted = isDark ? kTextMuted : kLightTextMuted;
     final border = isDark ? kBorder : kLightBorder;
 
     final media = MediaQuery.of(context);
@@ -343,15 +342,15 @@ class _AuthSheetState extends State<AuthSheet> {
               height: 4,
               margin: const EdgeInsets.only(bottom: 16),
               decoration: BoxDecoration(
-                color: textMuted.withValues(alpha: 0.4),
+                color: textMutedOf(context).withValues(alpha: 0.4),
                 borderRadius: BorderRadius.circular(2),
               ),
             ),
           ),
           if (_stage == _AuthSheetStage.entering)
-            _buildEntering(theme, textPrimary, textSecondary, textMuted)
+            _buildEntering(theme, textPrimary, textSecondary)
           else
-            _buildSent(theme, textPrimary, textSecondary, textMuted),
+            _buildSent(theme, textPrimary, textSecondary),
         ],
       ),
     );
@@ -361,7 +360,6 @@ class _AuthSheetState extends State<AuthSheet> {
     ThemeData theme,
     Color textPrimary,
     Color textSecondary,
-    Color textMuted,
   ) {
     return Form(
       key: _formKey,
@@ -478,7 +476,7 @@ class _AuthSheetState extends State<AuthSheet> {
             Text(
               AuthSheet._kSendingHint,
               textAlign: TextAlign.center,
-              style: AppTextStyles.caption.copyWith(color: textMuted),
+              style: AppTextStyles.caption.copyWith(color: textSecondary),
             ),
           ],
           if (_passwordMode)
@@ -509,7 +507,6 @@ class _AuthSheetState extends State<AuthSheet> {
     ThemeData theme,
     Color textPrimary,
     Color textSecondary,
-    Color textMuted,
   ) {
     final body = AuthSheet._kSentBodyTemplate.replaceAll(
       '{email}',
@@ -555,7 +552,7 @@ class _AuthSheetState extends State<AuthSheet> {
             child: Text(
               _resendInfo!,
               textAlign: TextAlign.center,
-              style: AppTextStyles.caption.copyWith(color: textMuted),
+              style: AppTextStyles.caption.copyWith(color: textSecondary),
             ),
           ),
         TextButton(

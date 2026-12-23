@@ -3,7 +3,7 @@
 // Background: the CVE screen shipped a bespoke chip whose label was
 // kTextMuted #555555 on a transparent fill — 2.61:1 against the dark
 // background, failing WCAG's 4.5:1 for text and its 3:1 for UI. The fix
-// was to reuse the feed's pill (a surface2 body + kTextSecondary, 4.38:1).
+// was to reuse the feed's pill (a surface2 body + kTextSecondary, 4.62:1).
 //
 // The trap that makes this more than a copy-paste: the feed's pill
 // hardcoded `Colors.white` on the selected fill. That's fine for every

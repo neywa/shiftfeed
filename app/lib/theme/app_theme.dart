@@ -13,7 +13,7 @@ const kSurface = Color(0xFF1A1A1A);
 const kSurface2 = Color(0xFF242424);
 const kBorder = Color(0xFF2A2A2A);
 const kTextPrimary = Color(0xFFFFFFFF);
-const kTextSecondary = Color(0xFF888888);
+const kTextSecondary = Color(0xFF8C8C8C);
 const kTextMuted = Color(0xFF555555);
 const kStatusGreen = Color(0xFF00FF88);
 
@@ -39,6 +39,17 @@ Color textPrimaryOf(BuildContext context) =>
     isDark(context) ? kTextPrimary : kLightTextPrimary;
 Color textSecondaryOf(BuildContext context) =>
     isDark(context) ? kTextSecondary : kLightTextSecondary;
+
+/// The faintest grey: 2.08 to 2.85:1 on the app's surfaces. **Never for
+/// text**, or for a small icon that carries meaning: use [textSecondaryOf],
+/// which clears 4.5:1 on all of them. Only for:
+/// - large empty-state and error icons (48 to 64dp);
+/// - sheet grab handles;
+/// - the icons of disabled controls;
+/// - the unknown fix-status ring, and the last fallback of the OCP row icon.
+///
+/// Call it right where the colour is painted, not through a local or a
+/// parameter. `test/muted_text_test.dart` holds the list of allowed uses.
 Color textMutedOf(BuildContext context) =>
     isDark(context) ? kTextMuted : kLightTextMuted;
 
@@ -116,17 +127,17 @@ class AppTextStyles {
   );
 
   /// Uppercase tracked mini-header that labels a body section (e.g. "SOURCES",
-  /// "TOP STORIES"). Muted color is theme-aware so it can't live in a const —
-  /// call sites add `.copyWith(color: textMutedOf(context))`.
+  /// "TOP STORIES"). Its color is theme-aware so it can't live in a const —
+  /// call sites add `.copyWith(color: textSecondaryOf(context))`.
   static const TextStyle sectionLabel = TextStyle(
     fontFamily: kFontSans,
     fontSize: 10,
     letterSpacing: 2,
   );
 
-  /// Small muted metadata line (timestamps, counts, hints). Same theme-aware
-  /// color rule as [sectionLabel] — call sites supply the muted color via
-  /// `.copyWith(color: ...)`.
+  /// Small metadata line (timestamps, counts, hints). Same theme-aware color
+  /// rule as [sectionLabel] — call sites add
+  /// `.copyWith(color: textSecondaryOf(context))`.
   static const TextStyle caption = TextStyle(
     fontFamily: kFontSans,
     fontSize: 11,

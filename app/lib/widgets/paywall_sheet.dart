@@ -402,7 +402,6 @@ class _PaywallSheetState extends State<PaywallSheet> {
     final surface = isDark ? kSurface : kLightSurface;
     final textPrimary = isDark ? kTextPrimary : kLightTextPrimary;
     final textSecondary = isDark ? kTextSecondary : kLightTextSecondary;
-    final textMuted = isDark ? kTextMuted : kLightTextMuted;
     final border = isDark ? kBorder : kLightBorder;
 
     // Drives the trial subtitle, CTA label and renewal disclosure entirely
@@ -433,7 +432,7 @@ class _PaywallSheetState extends State<PaywallSheet> {
               height: 4,
               margin: const EdgeInsets.only(bottom: 16),
               decoration: BoxDecoration(
-                color: textMuted.withValues(alpha: 0.4),
+                color: textMutedOf(context).withValues(alpha: 0.4),
                 borderRadius: BorderRadius.circular(2),
               ),
             ),
@@ -509,7 +508,7 @@ class _PaywallSheetState extends State<PaywallSheet> {
           ),
           const SizedBox(height: 16),
           if (selected.fromSdk) ...[
-            _disclosure(selected, textSecondary, textMuted),
+            _disclosure(selected, textSecondary),
             const SizedBox(height: 14),
           ],
           SizedBox(
@@ -572,11 +571,7 @@ class _PaywallSheetState extends State<PaywallSheet> {
   /// Store-compliant renewal disclosure for the selected plan, built from live
   /// store data. Only rendered once offerings have loaded
   /// ([_PlanPricing.fromSdk]).
-  Widget _disclosure(
-    _PlanPricing pricing,
-    Color textSecondary,
-    Color textMuted,
-  ) {
+  Widget _disclosure(_PlanPricing pricing, Color textSecondary) {
     final trial = pricing.trial;
     final renewal = trial != null
         ? '${trial.label} free trial, then '
@@ -594,7 +589,7 @@ class _PaywallSheetState extends State<PaywallSheet> {
         const SizedBox(height: 6),
         Text(
           _smallPrint,
-          style: TextStyle(color: textMuted, fontSize: 10, height: 1.4),
+          style: TextStyle(color: textSecondary, fontSize: 10, height: 1.4),
         ),
         const SizedBox(height: 6),
         GestureDetector(

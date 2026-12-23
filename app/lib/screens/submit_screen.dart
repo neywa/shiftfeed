@@ -101,11 +101,11 @@ class _SubmitScreenState extends State<SubmitScreen> {
     required IconData icon,
     required Color surface,
     required Color border,
-    required Color muted,
+    required Color secondary,
   }) {
     return InputDecoration(
       hintText: hint,
-      hintStyle: TextStyle(color: muted),
+      hintStyle: TextStyle(color: secondary),
       filled: true,
       fillColor: surface,
       border: OutlineInputBorder(
@@ -120,7 +120,7 @@ class _SubmitScreenState extends State<SubmitScreen> {
         borderRadius: BorderRadius.circular(6),
         borderSide: const BorderSide(color: kRed),
       ),
-      prefixIcon: Icon(icon, color: muted, size: 18),
+      prefixIcon: Icon(icon, color: secondary, size: 18),
     );
   }
 
@@ -128,7 +128,6 @@ class _SubmitScreenState extends State<SubmitScreen> {
   Widget build(BuildContext context) {
     final primary = textPrimaryOf(context);
     final secondary = textSecondaryOf(context);
-    final muted = textMutedOf(context);
     final surface = surfaceOf(context);
     final border = borderOf(context);
 
@@ -152,7 +151,7 @@ class _SubmitScreenState extends State<SubmitScreen> {
         padding: const EdgeInsets.all(20),
         child: _submitted
             ? _buildSuccess(primary, secondary)
-            : _buildForm(primary, secondary, muted, surface, border),
+            : _buildForm(primary, secondary, surface, border),
       ),
     );
   }
@@ -200,20 +199,19 @@ class _SubmitScreenState extends State<SubmitScreen> {
   Widget _buildForm(
     Color primary,
     Color secondary,
-    Color muted,
     Color surface,
     Color border,
   ) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _infoCard(secondary, muted, surface, border),
+        _infoCard(secondary, surface, border),
         const SizedBox(height: 24),
         Text(
           'ARTICLE URL *',
           style: TextStyle(
             fontSize: 10,
-            color: muted,
+            color: secondary,
             letterSpacing: 1.5,
           ),
         ),
@@ -225,7 +223,7 @@ class _SubmitScreenState extends State<SubmitScreen> {
             icon: Icons.link,
             surface: surface,
             border: border,
-            muted: muted,
+            secondary: secondary,
           ),
           style: TextStyle(color: primary, fontSize: 13),
           keyboardType: TextInputType.url,
@@ -236,7 +234,7 @@ class _SubmitScreenState extends State<SubmitScreen> {
           'TITLE (OPTIONAL)',
           style: TextStyle(
             fontSize: 10,
-            color: muted,
+            color: secondary,
             letterSpacing: 1.5,
           ),
         ),
@@ -248,14 +246,14 @@ class _SubmitScreenState extends State<SubmitScreen> {
             icon: Icons.title,
             surface: surface,
             border: border,
-            muted: muted,
+            secondary: secondary,
           ),
           style: TextStyle(color: primary, fontSize: 13),
         ),
         const SizedBox(height: 8),
         Text(
           'Adding a title helps reviewers understand the article faster.',
-          style: AppTextStyles.caption.copyWith(color: muted),
+          style: AppTextStyles.caption.copyWith(color: secondary),
         ),
         if (_errorMessage != null) ...[
           const SizedBox(height: 16),
@@ -308,14 +306,13 @@ class _SubmitScreenState extends State<SubmitScreen> {
           ),
         ),
         const SizedBox(height: 24),
-        _guidelinesCard(secondary, muted, surface, border),
+        _guidelinesCard(secondary, surface, border),
       ],
     );
   }
 
   Widget _infoCard(
     Color secondary,
-    Color muted,
     Color surface,
     Color border,
   ) {
@@ -331,11 +328,11 @@ class _SubmitScreenState extends State<SubmitScreen> {
         children: [
           Row(
             children: [
-              Icon(Icons.info_outline, size: 16, color: muted),
+              Icon(Icons.info_outline, size: 16, color: secondary),
               const SizedBox(width: 8),
               Text(
                 'COMMUNITY SUBMISSIONS',
-                style: AppTextStyles.sectionLabel.copyWith(color: muted),
+                style: AppTextStyles.sectionLabel.copyWith(color: secondary),
               ),
             ],
           ),
@@ -357,7 +354,6 @@ class _SubmitScreenState extends State<SubmitScreen> {
 
   Widget _guidelinesCard(
     Color secondary,
-    Color muted,
     Color surface,
     Color border,
   ) {
@@ -379,7 +375,7 @@ class _SubmitScreenState extends State<SubmitScreen> {
         children: [
           Text(
             'SUBMISSION GUIDELINES',
-            style: AppTextStyles.sectionLabel.copyWith(color: muted),
+            style: AppTextStyles.sectionLabel.copyWith(color: secondary),
           ),
           const SizedBox(height: 12),
           for (final g in guidelines)

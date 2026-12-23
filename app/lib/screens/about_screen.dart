@@ -170,7 +170,7 @@ class AboutScreen extends StatelessWidget {
             child: Text(
               'Made with ♥ by Neywa',
               style: theme.textTheme.bodySmall?.copyWith(
-                color: onSurface.withValues(alpha: 0.5),
+                color: textSecondaryOf(context),
               ),
             ),
           ),
@@ -249,7 +249,6 @@ class _RevenueCatIdCardState extends State<_RevenueCatIdCard> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     return FutureBuilder<String?>(
       future: _idFuture,
       builder: (context, snapshot) {
@@ -265,7 +264,7 @@ class _RevenueCatIdCardState extends State<_RevenueCatIdCard> {
             subtitle: Text(
               id,
               style: AppTextStyles.technicalLabel.copyWith(
-                color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
+                color: textSecondaryOf(context),
               ),
             ),
             trailing: const Icon(Icons.copy, size: 18),

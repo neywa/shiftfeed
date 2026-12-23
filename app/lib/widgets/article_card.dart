@@ -213,13 +213,13 @@ class ArticleCard extends StatelessWidget {
   // The save button. Lives in the footer row, right-aligned. Capped to the
   // 20dp source-icon height: `constraints` alone isn't enough because
   // IconButton's ButtonStyle enforces a 48dp tap target, so shrinkWrap it too.
-  Widget _buildBookmarkButton(Color muted,
+  Widget _buildBookmarkButton(Color secondary,
       {AlignmentGeometry alignment = Alignment.center}) {
     return IconButton(
       onPressed: onBookmarkToggle,
       icon: Icon(
         isBookmarked ? Icons.bookmark : Icons.bookmark_outline,
-        color: isBookmarked ? kRed : muted,
+        color: isBookmarked ? kRed : secondary,
       ),
       iconSize: 20,
       padding: EdgeInsets.zero,
@@ -244,7 +244,6 @@ class ArticleCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final secondary = textSecondaryOf(context);
-    final muted = textMutedOf(context);
     final border = theme.dividerColor;
     final titleColor = theme.colorScheme.onSurface;
 
@@ -319,7 +318,7 @@ class ArticleCard extends StatelessWidget {
                           const SizedBox(width: 8),
                           Text(
                             timeago.format(when),
-                            style: AppTextStyles.caption.copyWith(color: muted),
+                            style: AppTextStyles.caption.copyWith(color: secondary),
                           ),
                         ],
                       ),
@@ -371,7 +370,7 @@ class ArticleCard extends StatelessWidget {
                             ),
                             if (showBookmarkButton)
                               _buildBookmarkButton(
-                                muted,
+                                secondary,
                                 alignment: Alignment.centerRight,
                               ),
                           ],
