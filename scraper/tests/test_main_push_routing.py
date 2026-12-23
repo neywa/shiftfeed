@@ -42,9 +42,10 @@ class FakeCache:
     def is_notified(self, url: str) -> bool:
         return url in self.notified
 
-    def mark_notified(self, url: str) -> None:
-        self.marked.append(url)
-        self.notified.add(url)
+    def mark_notified(self, urls) -> None:
+        for url in urls:
+            self.marked.append(url)
+            self.notified.add(url)
 
 
 class TestRouting:

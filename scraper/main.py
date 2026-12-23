@@ -69,27 +69,33 @@ def curated_only(articles: list[Article]) -> list[Article]:
     return [a for a in articles if a.submitted_by is None]
 
 
-def stored_private_urls(client, urls: set[str]) -> set[str]:
-    """Which of ``urls`` are stored as someone's custom feed article.
+def stored_unpushed_urls(client, urls: set[str]) -> set[str]:
+    """Which of ``urls`` have a stored row that never got a CVE topic push:
+    someone's custom feed article, or an article without the ``cve`` tag.
 
-    Call it before the upserts, which overwrite ``submitted_by``. Returns an
-    empty set on any error.
+    Call it before the upserts, which overwrite both. Returns an empty set
+    on any error.
     """
     if not urls:
         return set()
     try:
         rows = (
             client.client.table("articles")
-            .select("url,submitted_by")
+            .select("url,submitted_by,tags")
             .in_("url", sorted(urls))
             .execute()
             .data
             or []
         )
     except Exception as e:
-        print(f"Private url lookup failed: {type(e).__name__}")
+        print(f"Stored url lookup failed: {type(e).__name__}")
         return set()
-    return {r["url"] for r in rows if r.get("submitted_by") is not None}
+    return {
+        r["url"]
+        for r in rows
+        if r.get("submitted_by") is not None
+        or "cve" not in (r.get("tags") or [])
+    }
 
 
 def push_cve_alerts(
@@ -180,8 +186,7 @@ def push_cve_alerts(
     if not dry_run:
         # Every new CVE article is marked, including the unroutable and
         # the private ones.
-        for article in new_cves:
-            cache.mark_notified(article.url)
+        cache.mark_notified([a.url for a in new_cves])
 
     return routed, unroutable
 
@@ -483,12 +488,23 @@ def main(dry_run_push: bool = False) -> None:
     if dropped:
         print(f"Dropped {len(dropped)} rejected CVE record(s)")
 
+    # Read before the upserts, because a VEX article must wait if this fails:
+    # once upserted and announced, no later run would push it.
+    cache = NotifiedCache(client)
+    flags_loaded = cache.load({a.url for a in all_articles})
+    if not flags_loaded:
+        print(
+            "Notified flags not loaded: no CVE, release or alert rule pushes "
+            "in this run"
+        )
+
     # A dry run writes nothing new: VEX articles are reported, not upserted.
+    hold_vex = dry_run_push or not flags_loaded
     vex_urls = {a.url for a in vex_articles}
-    private_before = stored_private_urls(client, vex_urls)
+    unpushed_before = stored_unpushed_urls(client, vex_urls)
     upserted_urls: set[str] = set()
     for article in all_articles:
-        if dry_run_push and article.url in vex_urls:
+        if hold_vex and article.url in vex_urls:
             continue
         if client.upsert_article(article):
             upserted_urls.add(article.url)
@@ -503,15 +519,17 @@ def main(dry_run_push: bool = False) -> None:
         dry_run=dry_run_push,
     )
 
-    fcm = FCMSender()
-    cache = NotifiedCache(client)
+    if dry_run_push and not flags_loaded:
+        return  # nothing to report: a real run would send nothing
 
-    # A custom feed entry with the same url may have marked a VEX url
-    # notified, with no topic push. The public announcement is still new
-    # then. Each CVE is announced once, so this can't repeat; a failed
-    # upsert is announced again next run, so it waits for that.
+    fcm = FCMSender()
+
+    # A custom feed entry or an ordinary article with the same url may have
+    # marked a VEX url notified, with no topic push. The public announcement
+    # is still new then. Each CVE is announced once, so this can't repeat; a
+    # failed upsert is announced again next run, so it waits for that.
     announce_anyway = (
-        private_before if dry_run_push else private_before & upserted_urls
+        unpushed_before if dry_run_push else unpushed_before & upserted_urls
     )
 
     def is_new(article: Article) -> bool:
@@ -565,25 +583,34 @@ def main(dry_run_push: bool = False) -> None:
         )
 
     # The private ones too, so they don't come back as new.
-    for article in new_releases:
-        cache.mark_notified(article.url)
+    cache.mark_notified([a.url for a in new_releases])
 
     print(f"Notified: {cve_count} CVEs, {release_count} releases")
 
     # --- Custom alert rules (Pro users) ---
+    # An article whose upsert failed may have no row to mark, so a rule would
+    # fire for it every run. It waits until it is stored.
+    rule_articles = [a for a in new_articles if a.url in upserted_urls]
+    rules_loaded = True
     try:
         rules = fetch_active_rules(client.client)
     except Exception as e:
         print(f"[alert_rules] failed to fetch rules: {type(e).__name__}")
         rules = []
+        rules_loaded = False
 
-    if rules and new_articles:
+    if rules and rule_articles:
         custom_pushes = 0
-        for article in new_articles:
+        # The same url can come from a curated source and a custom feed.
+        fired: set[tuple[str, str]] = set()
+        for article in rule_articles:
             try:
                 for rule in rules:
+                    if (rule.rule_id, article.url) in fired:
+                        continue
                     if not article_matches_rule(article, rule):
                         continue
+                    fired.add((rule.rule_id, article.url))
                     body = (article.summary or "")[:120]
                     for token in rule.fcm_tokens:
                         result = fcm.send_to_token(
@@ -606,7 +633,14 @@ def main(dry_run_push: bool = False) -> None:
                 )
         print(
             f"Custom rule pushes: {custom_pushes} "
-            f"({len(rules)} rules x {len(new_articles)} new articles)"
+            f"({len(rules)} rules x {len(rule_articles)} new articles)"
+        )
+
+    # Every tag, and also without any rule: a rule added later must not fire
+    # for old articles. If the rules didn't load, the articles stay new.
+    if rules_loaded:
+        cache.mark_notified(
+            a.url for a in rule_articles if not cache.is_notified(a.url)
         )
 
     print("Generating AI daily digest...")
