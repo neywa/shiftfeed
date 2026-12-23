@@ -271,7 +271,10 @@ class _SubmitScreenState extends State<SubmitScreen> {
                 Expanded(
                   child: Text(
                     _errorMessage!,
-                    style: const TextStyle(fontSize: 13, color: Colors.red),
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: accentTextOf(context, Colors.red),
+                    ),
                   ),
                 ),
               ],
