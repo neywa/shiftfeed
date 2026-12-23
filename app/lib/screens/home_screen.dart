@@ -23,6 +23,7 @@ import '../theme/text_metrics.dart';
 import '../theme/theme_notifier.dart';
 import '../utils/open_article.dart';
 import '../widgets/article_card.dart';
+import '../widgets/back_to_top_button.dart';
 import '../widgets/brand_title.dart';
 import '../widgets/cve_record_row.dart'
     show CveBadge, CveSeverityLetter, cveHeaderStyle;
@@ -1234,11 +1235,21 @@ class _HomeScreenState extends State<HomeScreen> {
                 children: [
                   _buildLeftSidebar(),
                   Expanded(
-                    child: DesktopSectionStack(
-                      current: _desktopSection,
-                      builder: _buildDesktopSection,
-                      onBack: _onDesktopBack,
-                      scroll: _pageScroll,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        DesktopSectionStack(
+                          current: _desktopSection,
+                          builder: _buildDesktopSection,
+                          onBack: _onDesktopBack,
+                          scroll: _pageScroll,
+                        ),
+                        Positioned(
+                          right: BackToTopButton.inset,
+                          bottom: BackToTopButton.inset,
+                          child: _buildBackToTop(),
+                        ),
+                      ],
                     ),
                   ),
                   _buildRightSidebar(),
@@ -1247,6 +1258,22 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  /// Floats over the centre column, on every section and sub-page.
+  Widget _buildBackToTop() {
+    return Actions(
+      actions: _pageScroll.scrollActions,
+      child: ValueListenableBuilder<bool>(
+        valueListenable: _pageScroll.showBackToTop,
+        builder: (context, visible, _) => BackToTopButton(
+          visible: visible,
+          onPressed: () => _pageScroll.backToTop(
+            animate: !MediaQuery.disableAnimationsOf(context),
+          ),
+        ),
       ),
     );
   }

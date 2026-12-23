@@ -7,7 +7,11 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
+import '../widgets/back_to_top_button.dart';
 import 'desktop_sections.dart';
+
+/// The page offset above which the Back to top button shows.
+const double kBackToTopOffset = 400;
 
 /// One scrollable centre page: a section, or a page open on a section's
 /// nested Navigator (a CVE detail, About, CVE notifications). Registered by
@@ -67,6 +71,22 @@ class DesktopPageScroll extends ChangeNotifier {
   /// Relayouts the fillers when a side column's extent changes.
   final ValueNotifier<double> _sideRange = ValueNotifier(0);
 
+  /// Whether the Back to top button shows: the page is past
+  /// [kBackToTopOffset] and no sheet is open over it.
+  ValueListenable<bool> get showBackToTop => _showBackToTop;
+  final ValueNotifier<bool> _showBackToTop = ValueNotifier(false);
+
+  /// Flutter's scroll keys, for a widget in the shell that has no page
+  /// Scrollable around it.
+  late final Map<Type, Action<Intent>> scrollActions = {
+    ScrollIntent: CallbackAction<ScrollIntent>(
+      onInvoke: (intent) {
+        _onScrollIntent(intent);
+        return null;
+      },
+    ),
+  };
+
   /// The controller of the page showing, for the scrollbar.
   ScrollController? get controller => _shown?.controller;
 
@@ -85,6 +105,7 @@ class DesktopPageScroll extends ChangeNotifier {
     left.dispose();
     right.dispose();
     _sideRange.dispose();
+    _showBackToTop.dispose();
     super.dispose();
   }
 
@@ -166,6 +187,7 @@ class DesktopPageScroll extends ChangeNotifier {
 
   void _sync() {
     final offset = _position?.pixels;
+    _showBackToTop.value = !_blocked && (offset ?? 0) > kBackToTopOffset;
     if (offset == null) return;
     left._follow(offset);
     right._follow(offset);
@@ -189,6 +211,17 @@ class DesktopPageScroll extends ChangeNotifier {
 
   /// The page showing goes to its top.
   void toTop() => _position?.jumpTo(0);
+
+  /// The Back to top button: [toTop], scrolling there unless [animate] is
+  /// false. The side columns follow as they follow every scroll.
+  void backToTop({required bool animate}) {
+    if (!animate) return toTop();
+    _position?.animateTo(
+      0,
+      duration: const Duration(milliseconds: 300),
+      curve: Curves.easeInOut,
+    );
+  }
 
   /// [section]'s page goes to its top, showing or not. False when the
   /// section has none, which is always so on mobile.
@@ -418,14 +451,7 @@ class _DesktopSideColumnState extends State<DesktopSideColumn> {
   @override
   Widget build(BuildContext context) {
     return Actions(
-      actions: {
-        ScrollIntent: CallbackAction<ScrollIntent>(
-          onInvoke: (intent) {
-            widget.scroll._onScrollIntent(intent);
-            return null;
-          },
-        ),
-      },
+      actions: widget.scroll.scrollActions,
       child: GestureDetector(
         behavior: HitTestBehavior.translucent,
         excludeFromSemantics: true,
@@ -585,32 +611,53 @@ class _DesktopPageScrollViewState extends State<DesktopPageScrollView> {
       physics: widget.physics,
       slivers: [
         ...widget.slivers,
-        _SideFiller(key: const ValueKey('desktop-page-filler'), scroll: scroll),
+        _SideFiller(
+          key: const ValueKey('desktop-page-filler'),
+          scroll: scroll,
+          buttonRoom: BackToTopButton.roomOf(context),
+        ),
       ],
     );
   }
 }
 
 /// The page's last sliver: empty room, only as much as the longer side
-/// column needs to reach its end when the page itself is shorter.
+/// column needs to reach its end when the page itself is shorter. On a page
+/// long enough for the Back to top button, at least [buttonRoom], so that
+/// at the end of the page the button covers nothing.
 class _SideFiller extends LeafRenderObjectWidget {
   final DesktopPageScroll scroll;
 
-  const _SideFiller({super.key, required this.scroll});
+  final double buttonRoom;
+
+  const _SideFiller({
+    super.key,
+    required this.scroll,
+    required this.buttonRoom,
+  });
 
   @override
   RenderObject createRenderObject(BuildContext context) =>
-      _RenderSideFiller(scroll);
+      _RenderSideFiller(scroll, buttonRoom);
 
   @override
   void updateRenderObject(
     BuildContext context,
     covariant _RenderSideFiller renderObject,
-  ) => renderObject.scroll = scroll;
+  ) => renderObject
+    ..scroll = scroll
+    ..buttonRoom = buttonRoom;
 }
 
 class _RenderSideFiller extends RenderSliver {
-  _RenderSideFiller(this._scroll);
+  _RenderSideFiller(this._scroll, this._buttonRoom);
+
+  double _buttonRoom;
+  set buttonRoom(double value) {
+    if (value == _buttonRoom) return;
+    _buttonRoom = value;
+    markNeedsLayout();
+  }
 
   DesktopPageScroll _scroll;
   set scroll(DesktopPageScroll value) {
@@ -637,12 +684,14 @@ class _RenderSideFiller extends RenderSliver {
 
   @override
   void performLayout() {
-    final extent = math.max(
-      0.0,
-      constraints.viewportMainAxisExtent +
-          _scroll.sideRange -
-          constraints.precedingScrollExtent,
-    );
+    final viewport = constraints.viewportMainAxisExtent;
+    final content = constraints.precedingScrollExtent;
+    var extent = math.max(0.0, viewport + _scroll.sideRange - content);
+    // Only where the button can show: a shorter page must end where the
+    // longer side column does.
+    if (content + extent - viewport > kBackToTopOffset) {
+      extent = math.max(extent, _buttonRoom);
+    }
     geometry = SliverGeometry(
       scrollExtent: extent,
       paintExtent: calculatePaintOffset(constraints, from: 0, to: extent),
