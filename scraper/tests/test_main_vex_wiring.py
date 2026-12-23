@@ -7,7 +7,8 @@ digest stubbed out, over the fake Supabase client. They pin:
 * a dry run upserts no VEX article and sets no announced_at;
 * when another source builds the same url, the VEX article is kept;
 * nothing reads or writes the retired cve_alerts table;
-* VEX CVEs reach the ordinary severity routing (no new push code).
+* VEX CVEs reach the ordinary severity routing (no new push code);
+* the custom alert rules loop prunes only tokens Firebase says are gone.
 """
 
 from __future__ import annotations
@@ -17,8 +18,10 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 import scraper.main as main_mod
+from scraper.fcm import TokenSendResult
 from scraper.main import merge_vex_articles
 from scraper.models import Article
+from scraper.sources.alert_rules import AlertRule
 from scraper.tests.fake_supabase import FakeClient
 
 CVE_URL = "https://access.redhat.com/security/cve/{}"
@@ -77,9 +80,12 @@ class FakeSupabase:
 
 
 class FakeFCM:
-    def __init__(self):
+    def __init__(self, token_results=None):
         self.cve: list[tuple[str, str]] = []
         self.topics: list[str] = []
+        self.token_results = token_results or {}
+        self.token_sends: list[str] = []
+        self.pruned: list[str] = []
 
     def send_cve_alert(self, topic, cve_id, title, severity, url):
         self.cve.append((topic, cve_id))
@@ -90,11 +96,12 @@ class FakeFCM:
     def send_release_alert(self, title, url):
         pass
 
-    def send_to_token(self, **_):
-        return True
+    def send_to_token(self, token, title, body, data=None):
+        self.token_sends.append(token)
+        return self.token_results.get(token, TokenSendResult.SENT)
 
-    def prune_stale_token(self, *_):
-        pass
+    def prune_stale_token(self, supabase, token):
+        self.pruned.append(token)
 
 
 class FakeCache:
@@ -118,18 +125,26 @@ class FakeDigest:
 
 @pytest.fixture
 def run_main(monkeypatch):
-    """Returns run(records, rss=[], fail_urls=set(), dry_run=False)."""
+    """Returns run(records, rss=[], fail_urls=set(), dry_run=False,
+    rules=[], token_results={})."""
 
-    def run(records, rss=(), fail_urls=frozenset(), dry_run=False):
+    def run(
+        records,
+        rss=(),
+        fail_urls=frozenset(),
+        dry_run=False,
+        rules=(),
+        token_results=None,
+    ):
         db = FakeSupabase(records, fail_urls)
-        fcm = FakeFCM()
+        fcm = FakeFCM(token_results)
         m = main_mod
         monkeypatch.setattr(m, "SupabaseClient", lambda: db)
         monkeypatch.setattr(m, "FCMSender", lambda: fcm)
         monkeypatch.setattr(m, "NotifiedCache", FakeCache)
         monkeypatch.setattr(m, "DigestGenerator", FakeDigest)
         monkeypatch.setattr(m, "run_personal_digests", lambda *a: None)
-        monkeypatch.setattr(m, "fetch_active_rules", lambda *a: [])
+        monkeypatch.setattr(m, "fetch_active_rules", lambda *a: list(rules))
         monkeypatch.setattr(m, "fetch_all_rss", lambda: list(rss))
         monkeypatch.setattr(m, "fetch_github_releases", lambda: [])
         monkeypatch.setattr(m, "fetch_ocp_version_updates", lambda *a, **k: [])
@@ -219,3 +234,30 @@ class TestPushRouting:
     def test_vex_cve_routes_through_the_ordinary_push(self, run_main):
         _, fcm = run_main([_record("CVE-2026-1", severity="important")])
         assert fcm.cve == [("cve_high", "CVE-2026-1")]
+
+
+class TestCustomRulePruning:
+    def test_only_a_gone_token_is_pruned_and_only_sent_counts(
+        self, run_main, capsys
+    ):
+        rule = AlertRule(
+            rule_id="fake-rule",
+            user_id="fake-user",
+            name="Everything",
+            categories=[],
+            cvss_minimum=None,
+            keywords=[],
+            fcm_tokens=["fake-failed", "fake-gone", "fake-sent"],
+        )
+        _, fcm = run_main(
+            [],
+            rss=[_rss("CVE-2026-9")],
+            rules=[rule],
+            token_results={
+                "fake-failed": TokenSendResult.FAILED,
+                "fake-gone": TokenSendResult.TOKEN_GONE,
+            },
+        )
+        assert fcm.token_sends == rule.fcm_tokens
+        assert fcm.pruned == ["fake-gone"]
+        assert "Custom rule pushes: 1 " in capsys.readouterr().out

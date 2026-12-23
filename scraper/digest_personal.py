@@ -15,7 +15,7 @@ import re
 from datetime import date
 
 from scraper.digest import DigestGenerator
-from scraper.fcm import FCMSender
+from scraper.fcm import FCMSender, TokenSendResult
 from scraper.sources.digest_prefs import UserDigestPref, fetch_due_prefs
 from scraper.supabase_client import SupabaseClient
 
@@ -132,6 +132,6 @@ def _deliver_for_user(
     body = _notification_body(digest_text)
 
     for token in pref.fcm_tokens:
-        success = fcm.send_to_token(token=token, title=title, body=body)
-        if not success:
+        result = fcm.send_to_token(token=token, title=title, body=body)
+        if result is TokenSendResult.TOKEN_GONE:
             fcm.prune_stale_token(supabase.client, token)

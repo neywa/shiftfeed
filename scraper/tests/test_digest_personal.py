@@ -12,6 +12,7 @@ from scraper.digest_personal import (
     _deliver_for_user,
     _notification_body,
 )
+from scraper.fcm import TokenSendResult
 from scraper.sources.digest_prefs import UserDigestPref
 
 BRIEFING = """🔴 ShiftFeed Daily Briefing — Wednesday, December 23 2026
@@ -104,14 +105,14 @@ class TestLength:
 class FakeFCM:
     """Records sends and prunes instead of calling Firebase."""
 
-    def __init__(self, failing: set[str]):
-        self.failing = failing
+    def __init__(self, results: dict[str, TokenSendResult]):
+        self.results = results
         self.sent: list[dict] = []
         self.pruned: list[str] = []
 
     def send_to_token(self, token, title, body):
         self.sent.append({"token": token, "title": title, "body": body})
-        return token not in self.failing
+        return self.results.get(token, TokenSendResult.SENT)
 
     def prune_stale_token(self, supabase, token):
         self.pruned.append(token)
@@ -121,7 +122,7 @@ class FakeSupabase:
     client = object()
 
 
-def _deliver(monkeypatch, digest_text, failing=frozenset()) -> FakeFCM:
+def _deliver(monkeypatch, digest_text, results=None) -> FakeFCM:
     class FakeGenerator:
         def __init__(self, supabase):
             pass
@@ -130,7 +131,7 @@ def _deliver(monkeypatch, digest_text, failing=frozenset()) -> FakeFCM:
             return digest_text
 
     monkeypatch.setattr(digest_personal, "DigestGenerator", FakeGenerator)
-    fcm = FakeFCM(set(failing))
+    fcm = FakeFCM(results or {})
     pref = UserDigestPref(
         user_id="fake-user",
         delivery_hour=8,
@@ -151,10 +152,17 @@ class TestDeliverForUser:
         ]
         assert fcm.pruned == []
 
-    def test_a_failed_send_prunes_only_that_token(self, monkeypatch):
-        fcm = _deliver(monkeypatch, BRIEFING, failing={"fake-1"})
+    @pytest.mark.parametrize(
+        "result, pruned",
+        [
+            (TokenSendResult.TOKEN_GONE, ["fake-1"]),
+            (TokenSendResult.FAILED, []),
+        ],
+    )
+    def test_only_a_gone_token_is_pruned(self, monkeypatch, result, pruned):
+        fcm = _deliver(monkeypatch, BRIEFING, results={"fake-1": result})
         assert len(fcm.sent) == 2
-        assert fcm.pruned == ["fake-1"]
+        assert fcm.pruned == pruned
 
     def test_no_digest_sends_nothing(self, monkeypatch):
         assert _deliver(monkeypatch, None).sent == []
