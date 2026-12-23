@@ -93,6 +93,8 @@ flutter:
   # is what the wordmark/app-bar titles use. Bold Italic (700 italic) is
   # bundled for the "Feed" half of the wordmark (see brand_title.dart) — a
   # true italic, not Flutter's synthetic skew.
+  # Regular Italic (400) is for the briefing's closing note: without it, a
+  # regular-weight italic is drawn with the Bold Italic file.
   fonts:
     - family: IBM Plex Sans
       fonts:
@@ -102,6 +104,9 @@ flutter:
           weight: 500
         - asset: assets/fonts/IBMPlexSans-Bold.ttf
           weight: 700
+        - asset: assets/fonts/IBMPlexSans-Italic.ttf
+          weight: 400
+          style: italic
         - asset: assets/fonts/IBMPlexSans-BoldItalic.ttf
           weight: 700
           style: italic
