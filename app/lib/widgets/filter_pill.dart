@@ -7,10 +7,10 @@ import '../theme/app_theme.dart';
 ///
 /// Extracted from `HomeScreen._mobileChip` so the two screens can't drift
 /// apart again. They already had: the CVE screen shipped a bespoke chip
-/// with a transparent fill and `kTextMuted` text, which in dark mode is a
+/// with a transparent fill and muted-grey text, which in dark mode is a
 /// 2.61:1 contrast ratio against the background — under WCAG's 4.5:1 for
 /// text and even its 3:1 for UI. The shape here (a `surface2` body, so
-/// the pill reads as an object, plus `textSecondary` at 4.38:1) is the
+/// the pill reads as an object, plus `textSecondary` at 4.62:1) is the
 /// feed's, and is what makes it legible.
 ///
 /// Selected renders as a solid [selectedColor] fill with an [onAccent]

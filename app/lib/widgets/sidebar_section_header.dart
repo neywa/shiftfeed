@@ -22,7 +22,7 @@ class SidebarSectionHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final muted = textMutedOf(context);
+    final secondary = textSecondaryOf(context);
     return Semantics(
       button: true,
       label: '$title, view all',
@@ -50,12 +50,12 @@ class SidebarSectionHeader extends StatelessWidget {
                         softWrap: false,
                         overflow: TextOverflow.ellipsis,
                         style: AppTextStyles.sectionLabel.copyWith(
-                          color: muted,
+                          color: secondary,
                         ),
                       ),
                     ),
                     const SizedBox(width: 6),
-                    Icon(Icons.arrow_forward, size: 11, color: muted),
+                    Icon(Icons.arrow_forward, size: 11, color: secondary),
                   ],
                 ),
               ),

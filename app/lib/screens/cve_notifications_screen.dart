@@ -94,7 +94,7 @@ class _CveNotificationsScreenState extends State<CveNotificationsScreen> {
                     'level is off until you turn it on.',
                     style: TextStyle(
                       fontSize: 13,
-                      color: textMutedOf(context),
+                      color: textSecondaryOf(context),
                     ),
                   ),
                 ),

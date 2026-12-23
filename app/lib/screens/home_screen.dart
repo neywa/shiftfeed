@@ -218,7 +218,6 @@ class _HomeScreenState extends State<HomeScreen> {
   Color get _textPrimary => _isDark ? kTextPrimary : kLightTextPrimary;
   Color get _textSecondary =>
       _isDark ? kTextSecondary : kLightTextSecondary;
-  Color get _textMuted => _isDark ? kTextMuted : kLightTextMuted;
 
   @override
   void initState() {
@@ -868,7 +867,7 @@ class _HomeScreenState extends State<HomeScreen> {
         backgroundColor: _surface,
         type: BottomNavigationBarType.fixed,
         selectedItemColor: kRed,
-        unselectedItemColor: _textMuted,
+        unselectedItemColor: _textSecondary,
         showUnselectedLabels: true,
         currentIndex: _bottomNavIndex,
         selectedLabelStyle: const TextStyle(fontSize: 10, letterSpacing: 1.0),
@@ -926,7 +925,7 @@ class _HomeScreenState extends State<HomeScreen> {
         cursorColor: kRed,
         decoration: InputDecoration(
           hintText: 'Search articles or #tag...',
-          hintStyle: TextStyle(color: _textMuted, fontSize: 15),
+          hintStyle: TextStyle(color: _textSecondary, fontSize: 15),
           border: InputBorder.none,
           isDense: true,
         ),
@@ -959,7 +958,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   alignment: Alignment.centerLeft,
                   child: Text(
                     '${_searchResults.length} results',
-                    style: AppTextStyles.caption.copyWith(color: _textMuted),
+                    style: AppTextStyles.caption.copyWith(color: _textSecondary),
                   ),
                 ),
               ),
@@ -1059,7 +1058,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 const SizedBox(height: 12),
                 Text(
                   'Searching...',
-                  style: AppTextStyles.caption.copyWith(color: _textMuted),
+                  style: AppTextStyles.caption.copyWith(color: _textSecondary),
                 ),
               ],
             ),
@@ -1107,7 +1106,7 @@ class _HomeScreenState extends State<HomeScreen> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.rss_feed, size: 56, color: _textMuted),
+                Icon(Icons.rss_feed, size: 56, color: textMutedOf(context)),
                 const SizedBox(height: 12),
                 Text(
                   'No articles yet',
@@ -1116,7 +1115,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 const SizedBox(height: 4),
                 Text(
                   'Pull to refresh',
-                  style: AppTextStyles.caption.copyWith(color: _textMuted),
+                  style: AppTextStyles.caption.copyWith(color: _textSecondary),
                 ),
               ],
             ),
@@ -1172,7 +1171,7 @@ class _HomeScreenState extends State<HomeScreen> {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(Icons.search_off, size: 48, color: _textMuted),
+        Icon(Icons.search_off, size: 48, color: textMutedOf(context)),
         const SizedBox(height: 16),
         Text(
           'No results for "$_searchQuery"',
@@ -1183,7 +1182,7 @@ class _HomeScreenState extends State<HomeScreen> {
           _searchQuery.startsWith('#')
               ? 'No articles found with tag $_searchQuery'
               : 'Try a different search term or use #tag to search by tag',
-          style: AppTextStyles.caption.copyWith(color: _textMuted),
+          style: AppTextStyles.caption.copyWith(color: _textSecondary),
           textAlign: TextAlign.center,
         ),
         const SizedBox(height: 16),
@@ -1561,7 +1560,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 alignment: Alignment.centerLeft,
                 child: Text(
                   'SOURCES',
-                  style: AppTextStyles.sectionLabel.copyWith(color: _textMuted),
+                  style: AppTextStyles.sectionLabel.copyWith(color: _textSecondary),
                 ),
               ),
             ),
@@ -2003,7 +2002,7 @@ class _HomeScreenState extends State<HomeScreen> {
             const SizedBox(height: 12),
             Text(
               'Searching...',
-              style: AppTextStyles.caption.copyWith(color: _textMuted),
+              style: AppTextStyles.caption.copyWith(color: _textSecondary),
             ),
           ],
         ),
@@ -2131,7 +2130,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             Text(
               "THIS WEEK'S TOP SOURCES",
-              style: AppTextStyles.sectionLabel.copyWith(color: _textMuted),
+              style: AppTextStyles.sectionLabel.copyWith(color: _textSecondary),
             ),
             const SizedBox(height: 16),
             if (_stableSourceCounts.isEmpty)
@@ -2139,7 +2138,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 padding: const EdgeInsets.only(top: 8),
                 child: Text(
                   'Loading...',
-                  style: AppTextStyles.caption.copyWith(color: _textMuted),
+                  style: AppTextStyles.caption.copyWith(color: _textSecondary),
                 ),
               )
             else
@@ -2154,13 +2153,13 @@ class _HomeScreenState extends State<HomeScreen> {
             const SizedBox(height: 24),
             Text(
               'POPULAR TAGS',
-              style: AppTextStyles.sectionLabel.copyWith(color: _textMuted),
+              style: AppTextStyles.sectionLabel.copyWith(color: _textSecondary),
             ),
             const SizedBox(height: 16),
             if (_topTags.isEmpty)
               Text(
                 'Loading...',
-                style: AppTextStyles.caption.copyWith(color: _textMuted),
+                style: AppTextStyles.caption.copyWith(color: _textSecondary),
               )
             else
               Wrap(
@@ -2277,7 +2276,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
                 Text(
                   '$count posts',
-                  style: AppTextStyles.caption.copyWith(color: _textMuted),
+                  style: AppTextStyles.caption.copyWith(color: _textSecondary),
                 ),
               ],
             ),
@@ -2358,7 +2357,7 @@ class _HomeScreenState extends State<HomeScreen> {
             scraperStatusDetail(lastRun, now),
             style: TextStyle(
               fontSize: 11,
-              color: _textMuted,
+              color: _textSecondary,
               height: 1.5,
             ),
           ),
@@ -2373,7 +2372,7 @@ class _PollingIndicator extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final muted = textMutedOf(context);
+    final secondary = textSecondaryOf(context);
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -2385,7 +2384,7 @@ class _PollingIndicator extends StatelessWidget {
         const SizedBox(height: 12),
         Text(
           'POLLING SOURCES...',
-          style: AppTextStyles.sectionLabel.copyWith(color: muted),
+          style: AppTextStyles.sectionLabel.copyWith(color: secondary),
         ),
         const SizedBox(height: 20),
       ],
@@ -2525,7 +2524,7 @@ class LatestCvesSidebar extends StatelessWidget {
   /// its slack pushes the date to the right edge.
   Widget _row(BuildContext context, CveRecord r) {
     final primary = textPrimaryOf(context);
-    final muted = textMutedOf(context);
+    final secondary = textSecondaryOf(context);
     final severity = r.severity;
     final published = r.publicDate;
     return Material(
@@ -2563,7 +2562,7 @@ class LatestCvesSidebar extends StatelessWidget {
                       formatDate(published),
                       maxLines: 1,
                       softWrap: false,
-                      style: AppTextStyles.caption.copyWith(color: muted),
+                      style: AppTextStyles.caption.copyWith(color: secondary),
                     ),
                   ],
                 ],
@@ -2703,7 +2702,7 @@ class LatestOcpReleasesSidebar extends StatelessWidget {
           const SizedBox(width: 4),
           Text(
             timeago.format(version.updatedAt),
-            style: AppTextStyles.caption.copyWith(color: textMutedOf(context)),
+            style: AppTextStyles.caption.copyWith(color: textSecondaryOf(context)),
           ),
         ],
       ),
@@ -2780,7 +2779,7 @@ class LatestReleasesSidebar extends StatelessWidget {
               Text(
                 timeago.format(when),
                 style: AppTextStyles.caption.copyWith(
-                  color: textMutedOf(context),
+                  color: textSecondaryOf(context),
                 ),
               ),
             ],

@@ -21,7 +21,6 @@ class ErrorState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final textMuted = textMutedOf(context);
     final textSecondary = textSecondaryOf(context);
     return Center(
       child: Padding(
@@ -29,7 +28,7 @@ class ErrorState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.cloud_off_outlined, size: 48, color: textMuted),
+            Icon(Icons.cloud_off_outlined, size: 48, color: textMutedOf(context)),
             const SizedBox(height: 16),
             Text(
               title,
@@ -44,7 +43,7 @@ class ErrorState extends StatelessWidget {
             Text(
               body,
               textAlign: TextAlign.center,
-              style: AppTextStyles.caption.copyWith(color: textMuted),
+              style: AppTextStyles.caption.copyWith(color: textSecondary),
             ),
             const SizedBox(height: 16),
             OutlinedButton.icon(

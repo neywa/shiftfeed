@@ -50,7 +50,7 @@ class LeftPanelLinks extends StatelessWidget {
             child: Text(
               'LINKS',
               style: AppTextStyles.sectionLabel.copyWith(
-                color: textMutedOf(context),
+                color: secondary,
               ),
             ),
           ),

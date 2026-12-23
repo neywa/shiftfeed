@@ -247,7 +247,6 @@ class _BookmarksScreenState extends State<BookmarksScreen>
   @override
   Widget build(BuildContext context) {
     final secondary = textSecondaryOf(context);
-    final muted = textMutedOf(context);
     return StreamBuilder<List<String>>(
       stream: BookmarkService.instance.watchBookmarks(),
       initialData: const [],
@@ -287,7 +286,7 @@ class _BookmarksScreenState extends State<BookmarksScreen>
             children: [
               const OfflineBanner(),
               Expanded(
-                child: _buildBody(urls, articles, secondary, muted),
+                child: _buildBody(urls, articles, secondary),
               ),
             ],
           ),
@@ -300,7 +299,6 @@ class _BookmarksScreenState extends State<BookmarksScreen>
     List<String> urls,
     List<Article> articles,
     Color secondary,
-    Color muted,
   ) {
     if (urls.isEmpty) {
       return DesktopPageScrollView.message(
@@ -308,7 +306,7 @@ class _BookmarksScreenState extends State<BookmarksScreen>
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.bookmark_outline, size: 64, color: muted),
+              Icon(Icons.bookmark_outline, size: 64, color: textMutedOf(context)),
               const SizedBox(height: 16),
               Text(
                 'No saved articles',
@@ -322,7 +320,7 @@ class _BookmarksScreenState extends State<BookmarksScreen>
               Text(
                 'Tap the bookmark icon on any article to save it',
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 13, color: muted),
+                style: TextStyle(fontSize: 13, color: secondary),
               ),
             ],
           ),
@@ -425,7 +423,7 @@ class _BookmarksScreenState extends State<BookmarksScreen>
   Widget _deleteReveal(BuildContext context) => Container(
     alignment: Alignment.centerRight,
     padding: const EdgeInsets.only(right: 20),
-    child: Icon(Icons.delete_outline, color: textMutedOf(context)),
+    child: Icon(Icons.delete_outline, color: textSecondaryOf(context)),
   );
 
   /// Drives the first card through the swipe demo. The overlay only exists

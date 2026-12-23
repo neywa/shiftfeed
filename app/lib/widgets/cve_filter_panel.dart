@@ -421,7 +421,7 @@ class _CveFilterPanelState extends State<CveFilterPanel> {
       ),
       subtitle: Text(
         'CVEs whose only exposure is the node OS',
-        style: AppTextStyles.caption.copyWith(color: textMutedOf(context)),
+        style: AppTextStyles.caption.copyWith(color: textSecondaryOf(context)),
       ),
       value: sel.hideNodeOsOnly,
       activeTrackColor: kRed,
@@ -464,7 +464,7 @@ class _CveFilterPanelState extends State<CveFilterPanel> {
           widget.familyFacetsFailed
               ? "Couldn't load product families"
               : 'No product families yet',
-          style: AppTextStyles.caption.copyWith(color: textMutedOf(context)),
+          style: AppTextStyles.caption.copyWith(color: textSecondaryOf(context)),
         ),
       );
     }
@@ -537,7 +537,7 @@ class _CveFilterPanelState extends State<CveFilterPanel> {
   /// and so the decorated field, exactly that tall, and centred text puts
   /// the text, hint and cursor on the icon's line at any text scale.
   Widget _searchField({double? compactHeight}) {
-    final muted = textMutedOf(context);
+    final secondary = textSecondaryOf(context);
     final h = compactHeight;
     OutlineInputBorder outline(Color color) => OutlineInputBorder(
       borderRadius: BorderRadius.circular(6),
@@ -552,8 +552,8 @@ class _CveFilterPanelState extends State<CveFilterPanel> {
         isDense: true,
         contentPadding: h == null ? null : EdgeInsets.zero,
         hintText: 'Search components, e.g. kube-apiserver',
-        hintStyle: TextStyle(color: muted, fontSize: 13),
-        prefixIcon: Icon(Icons.search, size: 18, color: muted),
+        hintStyle: TextStyle(color: secondary, fontSize: 13),
+        prefixIcon: Icon(Icons.search, size: 18, color: secondary),
         prefixIconConstraints: h == null
             ? null
             : BoxConstraints.tightFor(width: h, height: h),
@@ -575,7 +575,7 @@ class _CveFilterPanelState extends State<CveFilterPanel> {
     CveFilterSelection sel, {
     required bool compact,
   }) {
-    final muted = textMutedOf(context);
+    final secondary = textSecondaryOf(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -633,7 +633,7 @@ class _CveFilterPanelState extends State<CveFilterPanel> {
             ),
             trailing: Text(
               '${s.count}',
-              style: AppTextStyles.caption.copyWith(color: muted),
+              style: AppTextStyles.caption.copyWith(color: secondary),
             ),
             onTap: () => _addComponent(s.value),
           ),

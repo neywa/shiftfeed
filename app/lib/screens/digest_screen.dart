@@ -111,13 +111,12 @@ class _DigestScreenState extends State<DigestScreen> {
     }
 
     if (_digest == null) {
-      final textMuted = textMutedOf(context);
       final textSecondary = textSecondaryOf(context);
       return Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.article_outlined, size: 48, color: textMuted),
+            Icon(Icons.article_outlined, size: 48, color: textMutedOf(context)),
             const SizedBox(height: 16),
             Text(
               'No digest available yet',
@@ -126,7 +125,7 @@ class _DigestScreenState extends State<DigestScreen> {
             const SizedBox(height: 4),
             Text(
               'Check back after the next scrape run',
-              style: AppTextStyles.caption.copyWith(color: textMuted),
+              style: AppTextStyles.caption.copyWith(color: textSecondary),
             ),
           ],
         ),
@@ -148,7 +147,6 @@ class _DigestScreenState extends State<DigestScreen> {
   Widget _buildHeader(BuildContext context, Digest digest) {
     final surface = surfaceOf(context);
     final border = borderOf(context);
-    final textMuted = textMutedOf(context);
     final textSecondary = textSecondaryOf(context);
 
     return Container(
@@ -183,7 +181,7 @@ class _DigestScreenState extends State<DigestScreen> {
               const Spacer(),
               Text(
                 timeago.format(digest.generatedAt),
-                style: AppTextStyles.caption.copyWith(color: textMuted),
+                style: AppTextStyles.caption.copyWith(color: textSecondary),
               ),
             ],
           ),
@@ -318,7 +316,7 @@ class _DigestScreenState extends State<DigestScreen> {
     if (digest.topArticles.isEmpty) return const SizedBox.shrink();
 
     final border = borderOf(context);
-    final textMuted = textMutedOf(context);
+    final textSecondary = textSecondaryOf(context);
     final textPrimary = textPrimaryOf(context);
 
     return Container(
@@ -331,7 +329,7 @@ class _DigestScreenState extends State<DigestScreen> {
         children: [
           Text(
             'TOP STORIES',
-            style: AppTextStyles.sectionLabel.copyWith(color: textMuted),
+            style: AppTextStyles.sectionLabel.copyWith(color: textSecondary),
           ),
           const SizedBox(height: 16),
           for (final article in digest.topArticles) ...[
@@ -361,7 +359,7 @@ class _DigestScreenState extends State<DigestScreen> {
                     Icon(
                       Icons.open_in_new,
                       size: 14,
-                      color: textMuted,
+                      color: textSecondary,
                     ),
                   ],
                 ),

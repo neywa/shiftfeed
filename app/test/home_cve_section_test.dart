@@ -37,6 +37,7 @@ import 'package:shiftfeed/widgets/source_icon.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'cve_test_support.dart';
+import 'painted_text.dart';
 
 Map<String, dynamic> _row(String id) => {
   'cve_id': id,
@@ -1784,5 +1785,55 @@ void main() {
       await nav(tester, 'All News');
       expect(controller().offset, 0, reason: 'a menu click starts at the top');
     });
+  });
+
+  // Muted is under 3:1, so it is never a text colour. The rule and the uses
+  // that are left are in muted_text_test.dart; this checks what is painted.
+  group('no painted text is muted', () {
+    for (final theme in [appTheme(), lightTheme()]) {
+      final name = theme.brightness.name;
+      void check(WidgetTester tester, String where, int atLeast) {
+        final home = find.byType(HomeScreen);
+        expect(
+          paintedTexts(tester, home).length,
+          greaterThan(atLeast),
+          reason: where,
+        );
+        expectNoMutedText(tester, home, where: where);
+      }
+
+      testWidgets('desktop, every section ($name)', (tester) async {
+        await pumpHome(tester, theme: theme);
+        check(tester, 'All News', 40);
+        for (final section in [
+          'OCP Versions',
+          'CVE Alerts',
+          'Releases',
+          'Saved',
+          'Submit a Link',
+          'Settings',
+        ]) {
+          await nav(tester, section);
+          check(tester, section, 40);
+          if (section != 'CVE Alerts') continue;
+          await tester.tap(
+            find.byKey(const ValueKey('cve-more-filters-toggle')),
+          );
+          await tester.pumpAndSettle();
+          expect(find.textContaining('Search components'), findsOneWidget);
+          check(tester, 'CVE Alerts, filters expanded', 40);
+        }
+      });
+
+      testWidgets('mobile, every tab ($name)', (tester) async {
+        await pumpHome(tester, width: 390, height: 844, theme: theme);
+        for (final tab in ['Feed', 'Versions', 'CVEs', 'Saved', 'Settings']) {
+          await tester.tap(find.text(tab).hitTestable().last);
+          await tester.pumpAndSettle();
+          // The five nav labels, plus the tab's own text.
+          check(tester, tab, 6);
+        }
+      });
+    }
   });
 }

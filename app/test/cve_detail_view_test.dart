@@ -14,6 +14,7 @@ import 'package:shiftfeed/widgets/cve_record_row.dart' show CveDot;
 import 'package:shiftfeed/widgets/error_state.dart';
 
 import 'cve_test_support.dart';
+import 'painted_text.dart';
 
 const _ocp = 'OpenShift Container Platform';
 
@@ -312,7 +313,7 @@ void main() {
 
         testWidgets('type scale: $tag', (tester) async {
           await _pumpLoaded(tester, width: width, textScale: scale);
-          final texts = _paintedTexts(tester);
+          final texts = paintedTexts(tester, find.byType(CveDetailView));
           expect(texts, isNotEmpty);
           var sixteen = 0;
           final identifiers = _identifierTexts();
@@ -744,14 +745,9 @@ void main() {
             find.text('8 components + entire product · 9 not fixed'),
           );
           await tester.pumpAndSettle();
-          final muted = textMutedOf(tester.element(find.byType(CveDetailView)));
-          final texts = _paintedTexts(tester);
-          expect(texts.length, greaterThan(40));
-          for (final t in texts) {
-            for (final (text, st) in t.spans) {
-              expect(st.color, isNot(muted), reason: '"$text" is muted');
-            }
-          }
+          final page = find.byType(CveDetailView);
+          expect(paintedTexts(tester, page).length, greaterThan(40));
+          expectNoMutedText(tester, page);
         });
       }
     }
@@ -1134,57 +1130,6 @@ Future<void> _pumpLoaded(
   );
   await tester.pumpAndSettle();
   expect(tester.takeException(), isNull);
-}
-
-/// One painted paragraph: its plain text and each non-empty span's text
-/// with its resolved style.
-class _PaintedText {
-  final String text;
-  final List<(String, TextStyle)> spans;
-  _PaintedText(this.text, this.spans);
-}
-
-/// Every visible paragraph on the loaded page: RenderParagraph, and
-/// RenderEditable for SelectableText.
-///
-/// Skipped, by widget ancestry and nothing else:
-/// - invisible reserve copies, under `Visibility(visible: false)`;
-/// - icon glyphs: an [Icon] paints its glyph as a RichText, so the walk
-///   stops at any `Icon` widget and never reaches it. Font size and family
-///   play no part, so a stray 16dp Text anywhere still fails the scale.
-List<_PaintedText> _paintedTexts(WidgetTester tester) {
-  final seen = <RenderObject>{};
-  final out = <_PaintedText>[];
-  void visit(Element e) {
-    final w = e.widget;
-    if (w is Visibility && !w.visible) return;
-    if (w is Icon) return;
-    final ro = e.renderObject;
-    if (ro != null && seen.add(ro)) {
-      InlineSpan? span;
-      if (ro is RenderParagraph) span = ro.text;
-      if (ro is RenderEditable) span = ro.text;
-      if (span != null) {
-        final spans = <(String, TextStyle)>[];
-        void walk(InlineSpan s, TextStyle inherited) {
-          final st = s.style == null ? inherited : inherited.merge(s.style);
-          if (s is TextSpan) {
-            if (s.text != null && s.text!.isNotEmpty) spans.add((s.text!, st));
-            for (final c in s.children ?? const <InlineSpan>[]) {
-              walk(c, st);
-            }
-          }
-        }
-
-        walk(span, const TextStyle());
-        out.add(_PaintedText(span.toPlainText(), spans));
-      }
-    }
-    e.visitChildren(visit);
-  }
-
-  visit(tester.element(find.byType(CveDetailView)));
-  return out;
 }
 
 /// Every string the page may set in mono: the id, the CVSS vector, version

@@ -566,7 +566,7 @@ class _CveScreenState extends State<CveScreen> {
         cursorColor: kRed,
         decoration: InputDecoration(
           hintText: 'Search CVE number, e.g. 2026-1234',
-          hintStyle: TextStyle(color: textMutedOf(context), fontSize: 15),
+          hintStyle: TextStyle(color: textSecondaryOf(context), fontSize: 15),
           border: InputBorder.none,
           isDense: true,
         ),
