@@ -6,6 +6,7 @@ import '../models/digest.dart';
 import '../repositories/article_repository.dart';
 import '../services/export_service.dart';
 import '../theme/app_theme.dart';
+import '../utils/briefing_text.dart';
 import '../utils/open_article.dart';
 import '../widgets/error_state.dart';
 import '../widgets/offline_banner.dart';
@@ -14,14 +15,18 @@ const Color _kSecurityOrange = Color(0xFFFF6600);
 const Color _kReleaseGreen = Color(0xFF00AA44);
 
 class DigestScreen extends StatefulWidget {
-  const DigestScreen({super.key});
+  /// Test seam; production passes nothing.
+  final ArticleRepository? repository;
+
+  const DigestScreen({super.key, this.repository});
 
   @override
   State<DigestScreen> createState() => _DigestScreenState();
 }
 
 class _DigestScreenState extends State<DigestScreen> {
-  final ArticleRepository _repository = ArticleRepository();
+  late final ArticleRepository _repository =
+      widget.repository ?? ArticleRepository();
 
   Digest? _digest;
   bool _isLoading = true;
@@ -77,7 +82,9 @@ class _DigestScreenState extends State<DigestScreen> {
             tooltip: 'Share briefing',
             onPressed: (_isLoading || _digest == null)
                 ? null
-                : () => ExportService.instance.shareDigest(_digest!.summary),
+                : () => ExportService.instance.shareDigest(
+                      briefingPlainText(_digest!.summary),
+                    ),
           ),
         ],
         backgroundColor: bgOf(context),
@@ -212,6 +219,33 @@ class _DigestScreenState extends State<DigestScreen> {
     );
   }
 
+  /// One line's [text] without its marks, as a single [Text], so a screen
+  /// reader reads it as one. Bold parts are w700 in [boldColor], or in
+  /// [style]'s own colour without one; code keeps [style]'s size and colour.
+  Widget _formatted(String text, TextStyle style, {Color? boldColor}) {
+    return Text.rich(
+      TextSpan(
+        children: [
+          for (final span in parseBriefingSpans(text))
+            TextSpan(
+              text: span.text,
+              style: switch (span.kind) {
+                BriefingSpanKind.plain => null,
+                BriefingSpanKind.bold => TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: boldColor,
+                  ),
+                BriefingSpanKind.code => const TextStyle(
+                    fontFamily: kFontMono,
+                  ),
+              },
+            ),
+        ],
+      ),
+      style: style,
+    );
+  }
+
   Widget _renderLine(BuildContext context, String raw) {
     final line = raw.trimRight();
     final textPrimary = textPrimaryOf(context);
@@ -222,9 +256,9 @@ class _DigestScreenState extends State<DigestScreen> {
     }
 
     if (line.startsWith('🔴')) {
-      return Text(
+      return _formatted(
         line,
-        style: TextStyle(
+        TextStyle(
           fontSize: 18,
           fontWeight: FontWeight.w700,
           color: textPrimary,
@@ -232,19 +266,34 @@ class _DigestScreenState extends State<DigestScreen> {
       );
     }
 
-    final trimmed = line.trim();
-    if (trimmed.startsWith('**') &&
-        trimmed.endsWith('**') &&
-        trimmed.length > 4) {
-      final inner = trimmed.substring(2, trimmed.length - 2);
+    if (isBriefingRule(line)) {
+      return Divider(height: 1, thickness: 1, color: borderOf(context));
+    }
+
+    final heading = briefingHeading(line);
+    if (heading != null) {
       return Text(
-        inner,
+        heading,
         style: const TextStyle(
           fontSize: 13,
           fontWeight: FontWeight.w700,
           color: kRed,
           letterSpacing: 1,
         ),
+      );
+    }
+
+    final note = briefingNote(line);
+    if (note != null) {
+      return _formatted(
+        note,
+        TextStyle(
+          fontSize: 13,
+          fontStyle: FontStyle.italic,
+          color: textSecondary,
+          height: 1.6,
+        ),
+        boldColor: textPrimary,
       );
     }
 
@@ -267,13 +316,14 @@ class _DigestScreenState extends State<DigestScreen> {
           ),
           const SizedBox(width: 8),
           Expanded(
-            child: Text(
+            child: _formatted(
               text,
-              style: TextStyle(
+              TextStyle(
                 fontSize: 13,
                 color: textSecondary,
                 height: 1.6,
               ),
+              boldColor: textPrimary,
             ),
           ),
         ],
@@ -281,9 +331,9 @@ class _DigestScreenState extends State<DigestScreen> {
     }
 
     if (line.startsWith('⚠️')) {
-      return Text(
+      return _formatted(
         line,
-        style: TextStyle(
+        TextStyle(
           fontSize: 13,
           color: accentTextOf(context, _kSecurityOrange),
           height: 1.6,
@@ -292,9 +342,9 @@ class _DigestScreenState extends State<DigestScreen> {
     }
 
     if (line.startsWith('🚀')) {
-      return Text(
+      return _formatted(
         line,
-        style: TextStyle(
+        TextStyle(
           fontSize: 13,
           color: accentTextOf(context, _kReleaseGreen),
           height: 1.6,
@@ -302,13 +352,14 @@ class _DigestScreenState extends State<DigestScreen> {
       );
     }
 
-    return Text(
+    return _formatted(
       line,
-      style: TextStyle(
+      TextStyle(
         fontSize: 13,
         color: textSecondary,
         height: 1.6,
       ),
+      boldColor: textPrimary,
     );
   }
 
