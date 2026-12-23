@@ -337,7 +337,8 @@ class CveStreamStatus {
 ///   [CveStreamStatus.productLabel] alone.
 /// - A major-only stream ("4") gives "4.x (other versions)" when [siblings]
 ///   hold a minor stream of the same product and major (so "other" has a
-///   referent), else plain "4.x".
+///   referent), else plain "4.x". Same product means the same
+///   [CveStreamStatus.productLabel]: some products have two CPE tokens.
 ///
 /// Deliberately differs from Python's `stream_label` in
 /// scraper/sources/vex/parser.py, which feeds the measurement report: that
@@ -348,9 +349,9 @@ String streamLabel(CveStreamStatus s, Iterable<CveStreamStatus> siblings) {
   final prefix = '${s.stream}.';
   final hasMinorSibling = siblings.any((o) =>
       !identical(o, s) &&
-      o.product == s.product &&
       !o.majorOnly &&
-      o.stream.startsWith(prefix));
+      o.stream.startsWith(prefix) &&
+      o.productLabel == s.productLabel);
   return hasMinorSibling
       ? '${s.stream}.x (other versions)'
       : '${s.stream}.x';

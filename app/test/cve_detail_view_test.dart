@@ -83,10 +83,115 @@ void main() {
         _s('4.16'),
       ]);
       expect(groups.map((g) => g.family), ['ACM', _ocp]);
+      // Two labels, so two groups, although both are ACM.
       expect(groups.first.products.map((p) => p.product), [
-        'acm',
-        'multicluster_engine',
+        'Advanced Cluster Management',
+        'Multicluster Engine',
       ]);
+    });
+
+    const other = 'Other Red Hat operators';
+    // Red Hat uses two CPE tokens for each of these products.
+    for (final (label, a, b) in [
+      ('OpenShift Serverless', 'openshift_serverless', 'serverless'),
+      (
+        'Node Health Check Operator',
+        'workload_availability_nhc',
+        'workload_availability_node_healthcheck',
+      ),
+    ]) {
+      group('$label has two tokens', () {
+        CveProductGroup only(List<CveStreamStatus> streams) =>
+            groupStreams(streams).single.products.single;
+
+        test('one group, versions in order across both', () {
+          final p = only([
+            _s('1.31', family: other, product: a),
+            _s('1.9', family: other, product: a),
+            _s('1.0', family: other, product: b),
+            _s('1.10', family: other, product: b),
+          ]);
+          expect(p.product, label);
+          expect(p.streams.map((s) => s.stream), [
+            '1.0',
+            '1.9',
+            '1.10',
+            '1.31',
+          ]);
+        });
+
+        test('a major-only 1 follows the other token\'s 1.33', () {
+          for (final (one, two) in [(a, b), (b, a)]) {
+            final p = only([
+              _s('1', majorOnly: true, family: other, product: one),
+              _s('1.33', family: other, product: two),
+            ]);
+            expect(
+              [for (final s in p.streams) streamDisplayLabel(s, p.streams)],
+              ['1.33', '1.x (other versions)'],
+            );
+          }
+        });
+
+        test('the same version under both stays two rows, as arrived', () {
+          final p = only([
+            _s('1.33', family: other, product: b),
+            _s('1.33', family: other, product: a),
+          ]);
+          expect(p.streams.map((s) => s.product), [b, a]);
+        });
+      });
+    }
+
+    test('equal versions keep their arrival order in a long list too', () {
+      // Above 32 entries List.sort switches to an unstable sort.
+      final rows = [
+        for (final p in ['serverless', 'openshift_serverless'])
+          for (var i = 0; i < 30; i++) _s('1.$i', family: other, product: p),
+      ];
+      final streams = groupStreams(rows).single.products.single.streams;
+      expect(streams, hasLength(60));
+      expect(
+        [for (final s in streams) (s.stream, s.product)],
+        [
+          for (var i = 0; i < 30; i++) ...[
+            ('1.$i', 'serverless'),
+            ('1.$i', 'openshift_serverless'),
+          ],
+        ],
+      );
+    });
+
+    test('a token without a label keeps its own group', () {
+      final products = groupStreams([
+        _s('1.0', family: other, product: 'brand_new_a'),
+        _s('1.0', family: other, product: 'brand_new_b'),
+      ]).single.products;
+      expect(products.map((p) => p.product), ['brand_new_a', 'brand_new_b']);
+    });
+
+    testWidgets('CVE-2023-49569: one OpenShift Serverless heading', (
+      tester,
+    ) async {
+      await _pumpDetail(
+        tester,
+        streams: [
+          _s('1.0', family: other, product: 'openshift_builds'),
+          _s('1.1', family: other, product: 'openshift_builds'),
+          _s('1.31', family: other, product: 'openshift_serverless'),
+          _s('1.0', family: other, product: 'serverless'),
+        ],
+      );
+      expect(find.text('Builds for OpenShift'), findsOneWidget);
+      final heading = find.text('OpenShift Serverless');
+      expect(heading, findsOneWidget);
+      // Both versions sit under it, 1.0 first. (Builds has a 1.0 too.)
+      final y = tester.getTopLeft(heading).dy;
+      final v10 = tester.getTopLeft(find.text('1.0').last).dy;
+      final v131 = tester.getTopLeft(find.text('1.31')).dy;
+      expect(find.text('1.0'), findsNWidgets(2));
+      expect(v10, greaterThan(y));
+      expect(v131, greaterThan(v10));
     });
 
     test('an unversioned stream shows its product name', () {
