@@ -25,11 +25,16 @@ const _kSourceIconGap = 8.0;
 // of the icon's left edge.
 const _kSourceNameIndent = _kSourceIconSize + _kSourceIconGap;
 
-// The title's line box is trimmed down to roughly the glyph box: a height below
-// the font's natural 1.3em means the glyphs overflow their box slightly, which
-// is safe here (one line, no clipping) and is what keeps the 8dp gaps from
-// going negative.
-const _kTitleHeight = 1.0;
+// The title's line box is 20dp, tall enough to hold the whole glyph. It has to
+// be: a title that doesn't fit ends in "…", and Flutter clips an ellipsised
+// paragraph to its line box, so a shorter box cuts off the bottoms of g, y, p
+// and q and the ring of an Å. (A title that fits is not clipped.)
+//
+// It is a whole number of dp because line boxes are rounded to one: the font's
+// natural 1.3em is 19.5dp, renders as 20, and makes every card 0.5dp taller
+// than the gaps below account for. The gaps subtract the box's blank strips,
+// so the box's height doesn't change the card's.
+const _kTitleHeight = 20 / _kTitleSize;
 
 // The card spaces its contents optically: the gap is measured to the glyphs,
 // not to the line boxes. A line box carries a blank strip above the glyphs and
