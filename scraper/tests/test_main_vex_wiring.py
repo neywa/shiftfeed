@@ -9,7 +9,8 @@ digest stubbed out, over the fake Supabase client. They pin:
 * nothing reads or writes the retired cve_alerts table;
 * VEX CVEs reach the ordinary severity routing (no new push code);
 * the custom alert rules loop prunes only tokens Firebase says are gone;
-* a custom feed article is pushed only to its owner, and never logged.
+* a custom feed article is pushed only to its owner, and never logged;
+* a custom alert rule fires at most once per article, across runs too.
 """
 
 from __future__ import annotations
@@ -65,12 +66,11 @@ class FakeSupabase:
         self,
         records: list[dict],
         fail_urls: set[str] = frozenset(),
-        stored: dict[str, str | None] | None = None,
+        stored: list[dict] = (),
     ):
         self.client = FakeClient()
         self.client.tables["articles"] = {
-            (url,): {"url": url, "submitted_by": owner}
-            for url, owner in (stored or {}).items()
+            (row["url"],): dict(row) for row in stored
         }
         table = self.client.tables.setdefault("cve_records", {})
         for r in records:
@@ -82,7 +82,15 @@ class FakeSupabase:
         if article.url in self.fail_urls:
             return False
         self.upserted[article.url] = article
+        self.client.table("articles").upsert(
+            [article.to_dict()], on_conflict="url"
+        ).execute()
         return True
+
+    def notified(self) -> set[str]:
+        return {
+            r["url"] for r in self.client.rows("articles") if r.get("notified")
+        }
 
     def announced(self) -> set[str]:
         return {
@@ -122,18 +130,6 @@ class FakeFCM:
         self.pruned.append(token)
 
 
-class FakeCache:
-    def __init__(self, notified=()):
-        self.notified = set(notified)
-        self.marked: list[str] = []
-
-    def is_notified(self, url):
-        return url in self.notified
-
-    def mark_notified(self, url):
-        self.marked.append(url)
-
-
 class FakeDigest:
     def __init__(self, _client):
         pass
@@ -145,11 +141,12 @@ class FakeDigest:
 @pytest.fixture
 def run_main(monkeypatch):
     """Returns run(records, rss=[], fail_urls=set(), dry_run=False,
-    rules=[], token_results={}, private=[], notified=set(), stored={}).
+    rules=[], token_results={}, private=[], stored=[], db=None).
 
-    ``private`` are custom feed articles, ``notified`` the urls the ledger
-    already has, ``stored`` the articles rows as {url: submitted_by}. The
-    ledger is on the returned db as ``db.cache``."""
+    ``private`` are custom feed articles, ``stored`` the articles rows from
+    before the run. Pass the returned ``db`` back in for a second run on the
+    same data (``records`` and ``stored`` are then ignored). ``rules=None``
+    makes the rules query fail. The ledger is the real NotifiedCache."""
 
     def run(
         records,
@@ -159,19 +156,25 @@ def run_main(monkeypatch):
         rules=(),
         token_results=None,
         private=(),
-        notified=(),
-        stored=None,
+        stored=(),
+        db=None,
     ):
-        db = FakeSupabase(records, fail_urls, stored)
-        db.cache = FakeCache(notified)
+        if db is None:
+            db = FakeSupabase(records, stored=stored)
+        db.fail_urls = set(fail_urls)
+
+        def load_rules(*_):
+            if rules is None:
+                raise RuntimeError("no rules")
+            return list(rules)
+
         fcm = FakeFCM(token_results)
         m = main_mod
         monkeypatch.setattr(m, "SupabaseClient", lambda: db)
         monkeypatch.setattr(m, "FCMSender", lambda: fcm)
-        monkeypatch.setattr(m, "NotifiedCache", lambda _c: db.cache)
         monkeypatch.setattr(m, "DigestGenerator", FakeDigest)
         monkeypatch.setattr(m, "run_personal_digests", lambda *a: None)
-        monkeypatch.setattr(m, "fetch_active_rules", lambda *a: list(rules))
+        monkeypatch.setattr(m, "fetch_active_rules", load_rules)
         monkeypatch.setattr(m, "fetch_all_rss", lambda: list(rss))
         monkeypatch.setattr(m, "fetch_github_releases", lambda: [])
         monkeypatch.setattr(m, "fetch_ocp_version_updates", lambda *a, **k: [])
@@ -337,13 +340,13 @@ class TestPrivateArticles:
         db, fcm = run_main([], private=[private])
         assert private.url in db.upserted
         assert fcm.cve == [] and fcm.topics == []
-        assert db.cache.marked == [private.url]
+        assert db.notified() == {private.url}
 
     def test_release_goes_to_no_topic_but_is_marked(self, run_main):
         private = _article("private", ["release"], OWNER)
         db, fcm = run_main([], private=[private])
         assert fcm.releases == [] and fcm.topics == []
-        assert db.cache.marked == [private.url]
+        assert db.notified() == {private.url}
 
     def test_cve_batch_counts_only_curated(self, run_main):
         _, fcm = run_main(
@@ -435,7 +438,7 @@ class TestPrivateArticles:
         assert "WOULD SEND -> cve_high: CVE-2026-1 " in out
         assert "CVE-2026-2" not in out
         assert fcm.cve == [] and fcm.topics == []
-        assert db.cache.marked == []
+        assert db.notified() == set()
 
 
 class TestVexOverPrivateRow:
@@ -443,31 +446,43 @@ class TestVexOverPrivateRow:
     public announcement of the same CVE page must still go out."""
 
     URL = CVE_URL.format("CVE-2026-1")
+    PRIVATE_ROW = {
+        "url": URL, "submitted_by": OWNER, "tags": ["cve"], "notified": True
+    }
 
     def test_pushed_although_the_private_row_was_notified(self, run_main):
         db, fcm = run_main(
             [_record("CVE-2026-1")],
-            notified={self.URL},
-            stored={self.URL: OWNER},
+            stored=[self.PRIVATE_ROW],
             rules=[_rule(OTHER)],
         )
         assert fcm.cve == [("cve_high", "CVE-2026-1")]
         assert fcm.token_sends == [f"token-{OTHER}"]
-        assert db.cache.marked == [self.URL]
+        assert db.notified() == {self.URL}
 
     def test_not_pushed_again_over_a_curated_row(self, run_main):
         _, fcm = run_main(
             [_record("CVE-2026-1")],
-            notified={self.URL},
-            stored={self.URL: None},
+            stored=[{**self.PRIVATE_ROW, "submitted_by": None, "tags": ["cve"]}],
         )
+        assert fcm.cve == []
+
+    def test_pushed_over_an_ordinary_curated_row(self, run_main):
+        # A blog entry linking the CVE page without naming a CVE.
+        ordinary = _article("blog", ["blog"])
+        ordinary.url = self.URL
+        db, fcm = run_main([], rss=[ordinary])
+        assert db.notified() == {self.URL} and fcm.cve == []
+        db.client.tables["cve_records"][("CVE-2026-1",)] = _record("CVE-2026-1")
+        _, fcm = run_main([], db=db)
+        assert fcm.cve == [("cve_high", "CVE-2026-1")]
+        _, fcm = run_main([], db=db)
         assert fcm.cve == []
 
     def test_waits_for_a_failed_upsert(self, run_main):
         db, fcm = run_main(
             [_record("CVE-2026-1")],
-            notified={self.URL},
-            stored={self.URL: OWNER},
+            stored=[self.PRIVATE_ROW],
             fail_urls={self.URL},
         )
         assert fcm.cve == []
@@ -476,10 +491,140 @@ class TestVexOverPrivateRow:
     def test_dry_run_reports_it(self, run_main, capsys):
         run_main(
             [_record("CVE-2026-1")],
-            notified={self.URL},
-            stored={self.URL: OWNER},
+            stored=[self.PRIVATE_ROW],
             dry_run=True,
         )
         out = capsys.readouterr().out
         assert "WOULD SEND -> cve_high: CVE-2026-1 " in out
         assert "already notified (no push): 0" in out
+
+
+def _fail_articles(op: str):
+    return lambda q: q.table == "articles" and q.op == op
+
+
+def _is_flag_read(q) -> bool:
+    return q.op == "select" and q.columns == "url,notified"
+
+
+class TestRulesFireOnce:
+    BLOG = _article("blog", ["blog"])
+    RULE = _rule(OTHER)
+    PUSH = (f"token-{OTHER}", "[Everything] blog title")
+
+    def test_same_article_in_two_runs(self, run_main):
+        db, fcm = run_main([], rss=[self.BLOG], rules=[self.RULE])
+        assert fcm.token_pushes == [self.PUSH]
+        assert db.notified() == {self.BLOG.url}
+        _, fcm = run_main([], rss=[self.BLOG], rules=[self.RULE], db=db)
+        assert fcm.token_pushes == []
+
+    def test_rule_added_later(self, run_main):
+        db, _ = run_main([], rss=[self.BLOG])
+        _, fcm = run_main([], rss=[self.BLOG], rules=[self.RULE], db=db)
+        assert fcm.token_pushes == []
+
+    def test_failed_rules_load_leaves_ordinary_articles_new(self, run_main):
+        cve = _cve("public", 1)
+        db, fcm = run_main([], rss=[self.BLOG, cve], rules=None)
+        assert fcm.cve == [("cve_high", "CVE-2026-1")]
+        assert db.notified() == {cve.url}, "marked right after its topic push"
+        _, fcm = run_main([], rss=[self.BLOG, cve], rules=[self.RULE], db=db)
+        assert fcm.token_pushes == [self.PUSH]
+        assert fcm.cve == []
+
+    def test_url_from_a_curated_source_and_a_custom_feed(self, run_main):
+        copy = _article("blog", ["custom_feed"], OWNER)
+        _, fcm = run_main(
+            [],
+            rss=[self.BLOG],
+            private=[copy],
+            rules=[_rule(OWNER), self.RULE],
+        )
+        assert sorted(fcm.token_sends) == [f"token-{OTHER}", f"token-{OWNER}"]
+
+    def test_two_rules_of_one_user_both_fire(self, run_main):
+        second = _rule(OTHER)
+        second.rule_id = "rule-second"
+        _, fcm = run_main([], rss=[self.BLOG], rules=[self.RULE, second])
+        assert len(fcm.token_pushes) == 2
+
+    def test_failed_upsert_waits_until_stored(self, run_main):
+        db, fcm = run_main(
+            [], rss=[self.BLOG], rules=[self.RULE], fail_urls={self.BLOG.url}
+        )
+        assert fcm.token_pushes == [] and db.notified() == set()
+        _, fcm = run_main([], rss=[self.BLOG], rules=[self.RULE], db=db)
+        assert fcm.token_pushes == [self.PUSH]
+
+    def test_failed_mark_does_not_stop_the_run(self, run_main, capsys):
+        db = FakeSupabase([])
+        db.client.fail = _fail_articles("update")
+        run_main([], rss=[self.BLOG], rules=[self.RULE], db=db)
+        out = capsys.readouterr().out
+        assert "Failed to mark 1 article(s) notified: FakeError" in out
+        assert "=== Scraper finished ===" in out
+
+    def test_dry_run_writes_no_flags(self, run_main):
+        db, fcm = run_main(
+            [], rss=[self.BLOG], rules=[self.RULE], dry_run=True
+        )
+        assert fcm.token_pushes == [] and db.notified() == set()
+
+    def test_flags_are_read_and_written_in_batches(self, run_main):
+        blogs = [_article(f"blog-{i}", ["blog"]) for i in range(150)]
+        db, _ = run_main([], rss=blogs)
+        assert len(db.notified()) == 150
+        ops = [c[0] for c in db.client.calls if c[1] == "articles"]
+        assert ops.count("select") < 10 and ops.count("update") < 10
+
+
+class TestFailedFlagLoad:
+    ARTICLES = [
+        _article("blog", ["blog"]),
+        _cve("public", 5),
+        _article("public-release", ["release"]),
+    ]
+    URL = CVE_URL.format("CVE-2026-1")
+
+    @pytest.mark.parametrize("stored", [
+        [],
+        [{"url": URL, "submitted_by": OWNER, "tags": ["cve"],
+          "notified": True}],
+    ])
+    def test_sends_and_marks_nothing_then_catches_up(
+        self, run_main, capsys, stored
+    ):
+        db = FakeSupabase([_record("CVE-2026-1", "critical")], stored=stored)
+        before = db.notified()
+        db.client.fail = _is_flag_read
+        _, fcm = run_main(
+            [], rss=self.ARTICLES, rules=[_rule(OTHER)], db=db
+        )
+        assert fcm.cve == [] and fcm.topics == [] and fcm.releases == []
+        assert fcm.token_pushes == []
+        assert db.notified() == before
+        assert set(db.upserted) == {a.url for a in self.ARTICLES}
+        assert db.announced() == set(), "the VEX article waits"
+        assert "Notified flags not loaded" in capsys.readouterr().out
+
+        db.client.fail = None
+        _, fcm = run_main(
+            [], rss=self.ARTICLES, rules=[_rule(OTHER)], db=db
+        )
+        assert sorted(fcm.cve) == [
+            ("cve_critical", "CVE-2026-1"), ("cve_high", "CVE-2026-5")
+        ]
+        assert fcm.releases == ["public-release title"]
+        assert len(fcm.token_pushes) == 4
+        assert db.announced() == {"CVE-2026-1"}
+
+    def test_dry_run_does_not_claim_there_is_nothing_new(
+        self, run_main, capsys
+    ):
+        db = FakeSupabase([])
+        db.client.fail = _is_flag_read
+        run_main([], rss=self.ARTICLES, db=db, dry_run=True)
+        out = capsys.readouterr().out
+        assert "Notified flags not loaded" in out
+        assert "nothing new" not in out

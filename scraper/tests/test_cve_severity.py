@@ -120,8 +120,8 @@ class TestUnmappedSeverity:
             def __init__(self):
                 self.marked = []
 
-            def mark_notified(self, url):
-                self.marked.append(url)
+            def mark_notified(self, urls):
+                self.marked.extend(urls)
 
         cache = FakeCache()
         article = _article(["cve"], url="https://example.com/no-severity")

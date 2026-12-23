@@ -1,8 +1,8 @@
 """In-memory stand-in for the supabase client, enough for the VEX store.
 
-Supports ``table(t).select(cols, count=...).eq().neq().in_().is_().gte()
-.order().limit().range().execute()``, ``upsert(rows, on_conflict=...,
-returning=...)``, ``update(values).<filters>`` and ``delete().eq()``, with
+Supports ``table(t).select(cols, count=...).eq().neq().in_().filter()
+.is_().gte().order().limit().range().execute()``, ``upsert(rows,
+on_conflict=..., returning=...)``, ``update(values).<filters>`` and ``delete().eq()``, with
 the phase9 primary keys and the cve_product_status cascade. No network.
 """
 
@@ -18,11 +18,37 @@ PRIMARY_KEYS = {
     "rh_advisories": ("advisory_id",),
     "vex_sync_state": ("id",),
     "vex_sync_failures": ("path",),
+    "articles": ("url",),
 }
 
 
 class FakeError(Exception):
     pass
+
+
+def parse_in_list(literal: str) -> list[str]:
+    """The values of a PostgREST ``(a,"b")`` list, read the way PostgREST
+    does: a backslash inside quotes escapes the next character."""
+    assert literal[0] == "(" and literal[-1] == ")", literal
+    body, values, i = literal[1:-1], [], 0
+    while i < len(body):
+        value = ""
+        if body[i] == '"':
+            i += 1
+            while body[i] != '"':
+                if body[i] == "\\":
+                    i += 1
+                value += body[i]
+                i += 1
+            i += 1
+        else:
+            while i < len(body) and body[i] != ",":
+                value += body[i]
+                i += 1
+        values.append(value)
+        assert i == len(body) or body[i] == ",", f"malformed list: {literal}"
+        i += 1
+    return values
 
 
 class _Query:
@@ -72,6 +98,10 @@ class _Query:
         values = set(values)
         self.filters.append(lambda r: r.get(column) in values)
         return self
+
+    def filter(self, column, operator, criteria):
+        assert operator == "in", "only the in operator is supported"
+        return self.in_(column, parse_in_list(criteria))
 
     def is_(self, column, value):
         assert value == "null", "only is_(col, 'null') is supported"

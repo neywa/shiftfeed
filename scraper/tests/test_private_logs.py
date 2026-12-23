@@ -163,8 +163,12 @@ def test_token_send_and_prune(monkeypatch, output):
     assert SECRET not in out
 
 
-def test_mark_notified_failure(output):
-    NotifiedCache(SimpleNamespace(client=_BrokenDb())).mark_notified(URL)
+def test_notified_cache_failures(monkeypatch, output):
+    monkeypatch.setattr("scraper.notified_cache.time.sleep", lambda _s: None)
+    cache = NotifiedCache(SimpleNamespace(client=_BrokenDb()))
+    assert cache.load([URL]) is False
+    cache.mark_notified([URL])
     out = output()
-    assert "Failed to mark notified: RuntimeError" in out
+    assert "Failed to load notified flags: RuntimeError" in out
+    assert "Failed to mark 1 article(s) notified: RuntimeError" in out
     assert SECRET not in out
