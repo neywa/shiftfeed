@@ -143,7 +143,9 @@ class FCMSender:
                 timeout=10,
             )
             if response.status_code == 200:
-                print(f"FCM sent to token: {title}")
+                # No title: it can hold a user's rule name and a private
+                # article's title, and the logs are public.
+                print("FCM sent to token")
                 return TokenSendResult.SENT
             if response.status_code in (404, 410):
                 # UNREGISTERED / NOT_FOUND — caller should prune.
@@ -161,7 +163,11 @@ class FCMSender:
                 "fcm_token", token
             ).execute()
         except Exception as e:
-            print(f"[FCM] Failed to prune stale token: {e}")
+            # Only the type: the error can quote the token, and the logs are
+            # public.
+            print(
+                f"[FCM] Failed to prune stale token: {type(e).__name__}"
+            )
 
     def send_cve_alert(
         self, topic: str, cve_id: str, title: str, severity: str, url: str

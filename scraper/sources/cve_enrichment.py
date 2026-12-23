@@ -629,7 +629,7 @@ def enrich_articles(articles: list, supabase_client) -> tuple[list, list]:
                 add_severity="vex" not in article.tags,
             )
         except Exception:
-            _logger.exception("Failed to enrich %s", article.url)
+            _logger.exception("Failed to enrich %s", article.log_url)
 
     for article in articles:
         d = decisions.get(article.url)
@@ -637,7 +637,10 @@ def enrich_articles(articles: list, supabase_client) -> tuple[list, list]:
             keep.append(article)
             continue
         if d.action == "drop":
-            print(f"[cve_enrichment] DROP rejected CVE record: {article.url}")
+            print(
+                "[cve_enrichment] DROP rejected CVE record: "
+                f"{article.log_url}"
+            )
             dropped.append(article)
             continue
         keep.append(

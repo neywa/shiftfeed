@@ -64,6 +64,7 @@ def fetch_articles_for_source(source: UserSource) -> list[Article]:
             "url": source.url,
             "source": source.label,
             "tags": ["custom_feed"],
+            "private": True,
         }
         articles = global_rss.fetch_single_feed(feed_config)
         result: list[Article] = []
@@ -81,10 +82,8 @@ def fetch_articles_for_source(source: UserSource) -> list[Article]:
             )
         return result
     except Exception as e:
-        print(
-            f"[UserRSS] Failed to fetch {source.url} "
-            f"for user {source.user_id}: {e}"
-        )
+        # No url (it can hold a token) and no user id: the logs are public.
+        print(f"[UserRSS] Failed to fetch a custom feed: {type(e).__name__}")
         return []
 
 

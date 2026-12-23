@@ -27,4 +27,6 @@ class NotifiedCache:
                 .execute()
             )
         except Exception as e:
-            print(f"Failed to mark notified: {e}")
+            # Only the type: the error can quote the url, and the logs are
+            # public.
+            print(f"Failed to mark notified: {type(e).__name__}")

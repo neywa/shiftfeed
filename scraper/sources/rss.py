@@ -136,11 +136,26 @@ def _entry_content_text(entry) -> str:
     return " ".join(parts)
 
 
+def _log_feed_exception(
+    message: str, url: str, private: bool, exc: Exception
+) -> None:
+    """Logs a feed failure. ``message`` has one ``%s``, for the feed.
+
+    A custom feed's url can hold an access token, and an exception's text or
+    traceback can quote the url, so a private failure logs only its type.
+    """
+    if private:
+        _logger.error(message + " (%s)", "custom feed", type(exc).__name__)
+    else:
+        _logger.error(message, url, exc_info=exc)
+
+
 def fetch_rss_articles(
     url: str,
     source: str,
     tags: list[str],
     content_filter: bool = False,
+    private: bool = False,
 ) -> list[Article]:
     """Fetches and parses one feed.
 
@@ -149,6 +164,8 @@ def fetch_rss_articles(
     :data:`~scraper.sources.relevance.RELEVANCE_KEYWORDS` are dropped — for
     broad feeds that would otherwise flood the firehose. Defaults to False,
     so narrow curated feeds and Pro users' custom feeds keep every entry.
+
+    ``private`` (Pro users' custom feeds) keeps the feed url out of the logs.
     """
     articles: list[Article] = []
     # Fetch the bytes ourselves through the SSRF/DoS guard rather than
@@ -159,16 +176,22 @@ def fetch_rss_articles(
     try:
         content = fetch_feed_bytes(url)
     except FeedFetchError as e:
-        _logger.warning("Blocked or failed feed fetch %s: %s", url, e)
+        if private:
+            _logger.warning(
+                "Blocked or failed feed fetch: custom feed (%s)",
+                type(e).__name__,
+            )
+        else:
+            _logger.warning("Blocked or failed feed fetch %s: %s", url, e)
         return articles
-    except Exception:
-        _logger.exception("Failed to fetch RSS feed: %s", url)
+    except Exception as e:
+        _log_feed_exception("Failed to fetch RSS feed: %s", url, private, e)
         return articles
 
     try:
         feed = feedparser.parse(content)
-    except Exception:
-        _logger.exception("Failed to parse RSS feed: %s", url)
+    except Exception as e:
+        _log_feed_exception("Failed to parse RSS feed: %s", url, private, e)
         return articles
 
     for entry in feed.entries:
@@ -215,8 +238,10 @@ def fetch_rss_articles(
                     published_at=published_at,
                 )
             )
-        except Exception:
-            _logger.exception("Failed to process RSS entry from %s", url)
+        except Exception as e:
+            _log_feed_exception(
+                "Failed to process RSS entry from %s", url, private, e
+            )
 
     return articles
 
@@ -241,7 +266,8 @@ def fetch_single_feed(feed_config: dict) -> list[Article]:
 
     ``feed_config`` must have keys ``url``, ``source`` and ``tags`` — the
     same shape as entries in :data:`RSS_SOURCES`, including the optional
-    ``content_filter`` flag (default False). Returns an empty list on any
+    ``content_filter`` flag (default False), plus ``private`` (default
+    False), which keeps the url out of the logs. Returns an empty list on any
     fetch/parse failure (the underlying :func:`fetch_rss_articles` already
     swallows and logs per-entry errors)."""
     try:
@@ -250,10 +276,13 @@ def fetch_single_feed(feed_config: dict) -> list[Article]:
             feed_config["source"],
             list(feed_config.get("tags", [])),
             content_filter=feed_config.get("content_filter", False),
+            private=feed_config.get("private", False),
         )
-    except Exception:
-        _logger.exception(
+    except Exception as e:
+        _log_feed_exception(
             "Failed to fetch single feed: %s",
             feed_config.get("url"),
+            feed_config.get("private", False),
+            e,
         )
         return []

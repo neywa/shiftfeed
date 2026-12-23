@@ -35,8 +35,14 @@ class SupabaseClient:
                 .upsert(row, on_conflict="url")
                 .execute()
             )
-            print(f"Saved: {article.title}")
+            print(f"Saved: {article.log_title}")
             return True
-        except Exception:
-            _logger.exception("Failed to upsert article")
+        except Exception as e:
+            if article.submitted_by is None:
+                _logger.exception("Failed to upsert article")
+            else:
+                # A Postgres error can quote the row, so only its type.
+                _logger.error(
+                    "Failed to upsert private article (%s)", type(e).__name__
+                )
             return False
