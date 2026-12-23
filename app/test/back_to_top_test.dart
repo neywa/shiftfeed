@@ -24,6 +24,7 @@ import 'package:shiftfeed/widgets/article_card.dart';
 import 'package:shiftfeed/widgets/back_to_top_button.dart';
 import 'package:shiftfeed/widgets/cve_detail_view.dart';
 import 'package:shiftfeed/widgets/cve_record_row.dart';
+import 'package:shiftfeed/widgets/filter_pill.dart';
 import 'package:shiftfeed/screens/releases_screen.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -404,6 +405,45 @@ void main() {
       });
     }
   }
+
+  testWidgets('its corners are FilterPill\'s, 6dp, on the fill and the ink', (
+    tester,
+  ) async {
+    await pumpHome(tester);
+    // Read before scrolling: the pills scroll away with the page.
+    final filterPill = tester.widget<Material>(
+      find
+          .descendant(
+            of: find.widgetWithText(FilterPill, 'LATEST'),
+            matching: find.byType(Material),
+          )
+          .first,
+    );
+    final pillRadius =
+        (filterPill.shape! as RoundedRectangleBorder).borderRadius;
+    expect(pillRadius, BorderRadius.circular(6));
+
+    await scrollTo(tester, 401);
+    await settle(tester);
+    expect(shown(tester), isTrue);
+    final material = tester.widget<Material>(
+      find.descendant(of: button, matching: find.byType(Material)),
+    );
+    for (final (part, shape) in [
+      ('Material', material.shape),
+      ('InkWell', tester.widget<InkWell>(pill).customBorder),
+    ]) {
+      expect(
+        shape,
+        isA<RoundedRectangleBorder>().having(
+          (s) => s.borderRadius,
+          'borderRadius',
+          pillRadius,
+        ),
+        reason: part,
+      );
+    }
+  });
 
   testWidgets('a click scrolls all three columns to their top in 300 ms', (
     tester,

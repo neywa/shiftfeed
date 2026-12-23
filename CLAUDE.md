@@ -350,6 +350,7 @@ Notification channel ID is `shiftfeed_alerts` and must match between [scraper/fc
     - **Where:** in a `Stack` over `DesktopSectionStack`, 16dp from the centre column's right edge and the window's bottom. It never reaches a side column. Mid-page it can lie over a row.
     - **A click** runs `backToTop(animate:)`: 300 ms to 0, with the side columns following through `_sync`. With `MediaQuery.disableAnimations` it jumps, and the 150 ms fade is off.
     - **Hidden means gone at once,** also during the fade out: no clicks, focus or semantics. Shown, it is one button node, "Back to top", and scroll keys still move the page while it has focus.
+    - **Its corners are 6dp,** matching `FilterPill`. One `_shape` serves the `Material` and the `InkWell`, so fill, shadow, hover, focus and splash share them. The side padding is 14dp on both sides, also like the pill.
     - **Its height is measured** (`heightOf`, like `FilterPill.heightOf`), because `roomOf` depends on it.
     - **A sheet on the root Navigator** (the paywall opened from the feed) covers the whole window. The button stays drawn under its barrier there, but can't be used.
     - `test/back_to_top_test.dart` pins all of this.
