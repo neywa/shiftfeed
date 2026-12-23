@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 
 from scraper.digest import DigestGenerator
 from scraper.digest_personal import run_personal_digests
-from scraper.fcm import FCMSender
+from scraper.fcm import FCMSender, TokenSendResult
 from scraper.models import Article
 from scraper.notified_cache import NotifiedCache
 from scraper.sources.alert_rule_matcher import article_matches_rule
@@ -530,7 +530,7 @@ def main(dry_run_push: bool = False) -> None:
                         continue
                     body = (article.summary or "")[:120]
                     for token in rule.fcm_tokens:
-                        success = fcm.send_to_token(
+                        result = fcm.send_to_token(
                             token=token,
                             title=f"[{rule.name}] {article.title}",
                             body=body,
@@ -539,9 +539,9 @@ def main(dry_run_push: bool = False) -> None:
                                 "rule_id": rule.rule_id,
                             },
                         )
-                        if success:
+                        if result is TokenSendResult.SENT:
                             custom_pushes += 1
-                        else:
+                        elif result is TokenSendResult.TOKEN_GONE:
                             fcm.prune_stale_token(client.client, token)
             except Exception as e:
                 print(

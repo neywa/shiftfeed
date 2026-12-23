@@ -1,5 +1,6 @@
 import json
 import os
+from enum import Enum
 
 import google.auth.transport.requests
 import httpx
@@ -7,6 +8,22 @@ from google.oauth2 import service_account
 
 FCM_SCOPES = ["https://www.googleapis.com/auth/firebase.messaging"]
 FCM_URL = "https://fcm.googleapis.com/v1/projects/shiftfeed-98680/messages:send"
+
+
+class TokenSendResult(Enum):
+    """Outcome of a push to one device token.
+
+    Compare with ``is``. Testing a result for truth raises, because every
+    plain Enum member is truthy and ``if result:`` would read a failure as
+    a success.
+    """
+
+    SENT = "sent"
+    TOKEN_GONE = "token_gone"  # Firebase answered 404 or 410
+    FAILED = "failed"  # anything else; the token may still be good
+
+    def __bool__(self) -> bool:
+        raise TypeError("Compare a TokenSendResult with `is`, not for truth")
 
 
 class FCMSender:
@@ -86,16 +103,17 @@ class FCMSender:
         title: str,
         body: str,
         data: dict | None = None,
-    ) -> bool:
+    ) -> TokenSendResult:
         """
         Sends a targeted FCM push to a single device token.
 
-        Returns True on success, False on failure (token expired/invalid).
-        Invalid tokens (404/410) are silently treated as False so the caller
-        can prune them from ``user_device_tokens``.
+        Only ``TOKEN_GONE`` (404/410) means the caller should prune the
+        token from ``user_device_tokens``. Every other failure is logged
+        here and returned as ``FAILED``: the token must be kept.
         """
         if not self.credentials:
-            return False
+            print("FCM token-send failed: no Firebase credentials")
+            return TokenSendResult.FAILED
         try:
             access_token = self._get_access_token()
             message = {
@@ -126,15 +144,15 @@ class FCMSender:
             )
             if response.status_code == 200:
                 print(f"FCM sent to token: {title}")
-                return True
+                return TokenSendResult.SENT
             if response.status_code in (404, 410):
                 # UNREGISTERED / NOT_FOUND — caller should prune.
-                return False
+                return TokenSendResult.TOKEN_GONE
             print(f"FCM token-send error {response.status_code}: {response.text}")
-            return False
+            return TokenSendResult.FAILED
         except Exception as e:
             print(f"FCM token-send exception: {e}")
-            return False
+            return TokenSendResult.FAILED
 
     def prune_stale_token(self, supabase, token: str) -> None:
         """Removes a stale/invalid FCM token from user_device_tokens."""
