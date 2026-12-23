@@ -10,6 +10,7 @@ import '../widgets/cve_record_row.dart'
 import '../widgets/error_state.dart';
 import '../widgets/filter_pill.dart';
 import '../widgets/offline_banner.dart';
+import 'desktop_page_scroll.dart';
 import 'desktop_sections.dart';
 
 /// The feed's release green (also a private constant in home_screen,
@@ -145,15 +146,19 @@ class _ReleasesScreenState extends State<ReleasesScreen> {
   }
 
   /// Page one for the current project. Every project change comes through
-  /// here, which is what resets pagination.
-  Future<void> _load() async {
+  /// here, which is what resets pagination. The list restarts at the top,
+  /// except on desktop with [keepOffset], as on the CVE screen.
+  Future<void> _load({bool keepOffset = false}) async {
     final gen = ++_loadGen;
     setState(() {
       _isLoading = true;
       _loadFailed = false;
       _isLoadingMore = false;
     });
-    if (_scrollController.hasClients) _scrollController.jumpTo(0);
+    if (!(keepOffset && DesktopSectionScope.contains(context)) &&
+        _scrollController.hasClients) {
+      _scrollController.jumpTo(0);
+    }
     try {
       final rows = await _repository.fetchReleases(
         limit: _pageSize,
@@ -203,7 +208,7 @@ class _ReleasesScreenState extends State<ReleasesScreen> {
   void _setProject(ReleaseProject project) {
     if (project == _project) return;
     setState(() => _project = project);
-    _load();
+    _load(keepOffset: true);
   }
 
   void _open(Article article, {required bool desktop}) {
@@ -255,16 +260,21 @@ class _ReleasesScreenState extends State<ReleasesScreen> {
     final controls = SliverToBoxAdapter(
       child: _buildControls(desktop: false, hPad: hPad, divider: true),
     );
-    if (_loadFailed && _articles.isEmpty) {
+    final failed = _loadFailed && _articles.isEmpty;
+    // The desktop shell needs its one registered scroll view here too.
+    if (failed && !DesktopSectionScope.contains(context)) {
       return CustomScrollView(slivers: [controls, _errorSliver()]);
     }
     return _refreshable(
-      CustomScrollView(
+      DesktopPageScrollView(
         controller: _scrollController,
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
           controls,
-          ..._bodySlivers(desktop: false, hPad: hPad),
+          if (failed)
+            _errorSliver()
+          else
+            ..._bodySlivers(desktop: false, hPad: hPad),
         ],
       ),
     );
@@ -279,7 +289,7 @@ class _ReleasesScreenState extends State<ReleasesScreen> {
   Widget _buildDesktopList(double hPad) {
     final showHeader = !_isLoading && _articles.isNotEmpty;
     return _refreshable(
-      CustomScrollView(
+      DesktopPageScrollView(
         controller: _scrollController,
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [

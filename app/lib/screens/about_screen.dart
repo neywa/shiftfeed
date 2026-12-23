@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../release_info.dart';
 import '../services/entitlement_service.dart';
 import '../theme/app_theme.dart';
+import 'desktop_page_scroll.dart';
 import 'desktop_sections.dart';
 
 /// The developer's contact address, shown on the About screen's Links card.
@@ -84,7 +85,7 @@ class AboutScreen extends StatelessWidget {
       appBar: DesktopSectionScope.maybeOf(context) != null
           ? null
           : AppBar(title: const Text('About')),
-      body: ListView(
+      body: DesktopPageScrollView.list(
         padding: const EdgeInsets.all(16),
         children: [
           Card(

@@ -37,6 +37,7 @@ import '../widgets/sidebar_section_header.dart';
 import '../widgets/source_icon.dart';
 import 'bookmarks_screen.dart';
 import 'cve_screen.dart';
+import 'desktop_page_scroll.dart';
 import 'desktop_sections.dart';
 import 'nav_tabs.dart';
 import 'releases_screen.dart';
@@ -112,15 +113,6 @@ const Color _kReleaseGreen = Color(0xFF00AA44);
 const Color _kSecurityOrange = Color(0xFFFF6600);
 const String _kOcpVersionsSource = 'OCP Versions';
 
-
-/// The least room below the left panel's SOURCES heading at which the LINKS
-/// block ([LeftPanelLinks]) is pinned at the bottom of the panel, with the
-/// sources scrolling above it. LINKS is ~110dp tall, so 240 leaves the
-/// sources ~130dp, three to four rows even at text scale 1.3. With less room
-/// a pinned block would squeeze the sources to nothing, or overflow, so LINKS
-/// becomes the last item of the scrolling sources list instead.
-const double kLeftPanelLinksPinMinHeight = 240;
-
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
@@ -134,6 +126,14 @@ class _HomeScreenState extends State<HomeScreen> {
 
   final ArticleRepository _repository = ArticleRepository();
   final ScrollController _scrollController = ScrollController();
+
+  /// Desktop: everything below the header scrolls as one page. No page
+  /// registers with it on mobile.
+  late final DesktopPageScroll _pageScroll = DesktopPageScroll(
+    section: () => _desktopSection,
+    topRoute: (section) => _nestedObserver(section)?.top,
+    topPageRoute: (section) => _nestedObserver(section)?.topPage,
+  );
   final TextEditingController _searchController = TextEditingController();
 
   /// The desktop header band's text on the CVE section: a CVE number search
@@ -362,6 +362,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void dispose() {
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
+    _pageScroll.dispose();
     _searchController.dispose();
     _cveSearchController.dispose();
     _searchDebounce?.cancel();
@@ -516,6 +517,9 @@ class _HomeScreenState extends State<HomeScreen> {
         if (!fromPullToRefresh) _isLoading = true;
         _loadFailed = false;
       });
+      // Desktop: a restarted list starts at its top. No page is registered
+      // on mobile.
+      _pageScroll.sectionToTop(DesktopSection.feed);
     } else {
       setState(() => _isLoading = true);
     }
@@ -610,6 +614,7 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() => _searchQuery = value);
 
     if (value.isEmpty) {
+      _pageScroll.sectionToTop(DesktopSection.feed);
       setState(() {
         _isSearchMode = false;
         _searchResults = [];
@@ -626,6 +631,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _performSearch(String query) async {
     if (query.isEmpty) return;
+    _pageScroll.sectionToTop(DesktopSection.feed);
     setState(() {
       _isSearchMode = true;
       _isSearching = true;
@@ -681,6 +687,8 @@ class _HomeScreenState extends State<HomeScreen> {
       offset: tagQuery.length,
     );
     _onSearchChanged(tagQuery);
+    // Desktop: at once, like every other start of the page.
+    if (_pageScroll.sectionToTop(DesktopSection.feed)) return;
     if (_scrollController.hasClients) {
       _scrollController.animateTo(
         0,
@@ -696,16 +704,21 @@ class _HomeScreenState extends State<HomeScreen> {
   /// bookmark states, because articles may have been removed there. What a
   /// nested Navigator has open (a CVE detail, About) is still open on
   /// return.
-  void _showSection(DesktopSection section) {
+  ///
+  /// The page starts at its top, also when the section was already showing.
+  /// Going back passes [toTop] false: it returns to where the user was.
+  void _showSection(DesktopSection section, {bool toTop = true}) {
     final previous = _desktopSection;
     if (section == previous) {
       // Clicked again: from a CVE detail back to the list, from About back
       // to Settings.
       _popToFirst(section);
-      return;
+    } else {
+      setState(() => _desktopSection = section);
+      if (previous == DesktopSection.saved) _loadBookmarkStates();
     }
-    setState(() => _desktopSection = section);
-    if (previous == DesktopSection.saved) _loadBookmarkStates();
+    _pageScroll.refresh();
+    if (toTop) _pageScroll.toTop();
   }
 
   /// The sections with their own Navigator, so a screen they push opens in
@@ -749,14 +762,15 @@ class _HomeScreenState extends State<HomeScreen> {
       nested.maybePop();
       return;
     }
-    _showSection(DesktopSection.feed);
+    _showSection(DesktopSection.feed, toTop: false);
   }
 
   /// A LATEST CVES row: the CVE section with that CVE's detail on top, so
   /// back lands on the list. After the frame, because on a first visit the
-  /// section's Navigator doesn't exist until then.
+  /// section's Navigator doesn't exist until then. The list under the
+  /// detail stays where it was.
   void _openCveDetail(String cveId) {
-    _showSection(DesktopSection.cves);
+    _showSection(DesktopSection.cves, toTop: false);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final cves = _cveNavigatorKey.currentState;
       if (!mounted || cves == null) return;
@@ -1210,21 +1224,26 @@ class _HomeScreenState extends State<HomeScreen> {
           // One band over all three columns, on every section.
           _buildDesktopTopBar(),
           Expanded(
-            child: Row(
-              // The right sidebar's scroll view shrink-wraps: without this a
-              // short one would float in the middle of a tall window.
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _buildLeftSidebar(),
-                Expanded(
-                  child: DesktopSectionStack(
-                    current: _desktopSection,
-                    builder: _buildDesktopSection,
-                    onBack: _onDesktopBack,
+            // All three columns scroll as one page.
+            child: DesktopPageFrame(
+              scroll: _pageScroll,
+              child: Row(
+                // The side columns shrink-wrap: without this a short one
+                // would float in the middle of a tall window.
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildLeftSidebar(),
+                  Expanded(
+                    child: DesktopSectionStack(
+                      current: _desktopSection,
+                      builder: _buildDesktopSection,
+                      onBack: _onDesktopBack,
+                      scroll: _pageScroll,
+                    ),
                   ),
-                ),
-                _buildRightSidebar(),
-              ],
+                  _buildRightSidebar(),
+                ],
+              ),
             ),
           ),
         ],
@@ -1300,6 +1319,7 @@ class _HomeScreenState extends State<HomeScreen> {
   /// A nested Navigator pushed, popped, removed or replaced a route.
   /// After the frame, because that can happen during a build.
   void _onNestedStackChanged() {
+    _pageScroll.refresh();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) setState(() {});
     });
@@ -1319,10 +1339,13 @@ class _HomeScreenState extends State<HomeScreen> {
       DesktopSection.versions ||
       DesktopSection.cves ||
       DesktopSection.releases =>
-        () => setState(
-              () => _refreshTokens[section] =
-                  (_refreshTokens[section] ?? 0) + 1,
-            ),
+        () {
+          _pageScroll.toTop();
+          setState(
+            () => _refreshTokens[section] =
+                (_refreshTokens[section] ?? 0) + 1,
+          );
+        },
       DesktopSection.saved ||
       DesktopSection.submit ||
       DesktopSection.settings =>
@@ -1447,6 +1470,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  /// The menu, SOURCES and LINKS, one column in its natural height.
   Widget _buildLeftSidebar() {
     return Container(
       width: _kLeftSidebarWidth,
@@ -1454,96 +1478,70 @@ class _HomeScreenState extends State<HomeScreen> {
         color: _surface,
         border: Border(right: BorderSide(color: _border)),
       ),
-      child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 16),
-            child: Column(
-              children: [
-                _navItem(
-                  icon: Icons.grid_view_rounded,
-                  label: 'All News',
-                  selected: _desktopSection == DesktopSection.feed &&
-                      _selectedSource == null,
-                  onTap: () => _showFeedFor(null),
-                ),
-                _sectionNavItem(
-                  icon: Icons.verified_outlined,
-                  label: 'OCP Versions',
-                  section: DesktopSection.versions,
-                ),
-                _sectionNavItem(
-                  icon: Icons.shield_outlined,
-                  label: 'CVE Alerts',
-                  section: DesktopSection.cves,
-                ),
-                _sectionNavItem(
-                  icon: Icons.new_releases_outlined,
-                  label: 'Releases',
-                  section: DesktopSection.releases,
-                ),
-                _sectionNavItem(
-                  icon: Icons.bookmark_outline,
-                  label: 'Saved',
-                  section: DesktopSection.saved,
-                ),
-                _sectionNavItem(
-                  icon: Icons.add_link_outlined,
-                  label: 'Submit a Link',
-                  section: DesktopSection.submit,
-                ),
-                _sectionNavItem(
-                  icon: Icons.settings_outlined,
-                  label: 'Settings',
-                  section: DesktopSection.settings,
-                ),
-              ],
-            ),
-          ),
-          Divider(color: _border, height: 1),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                'SOURCES',
-                style: AppTextStyles.sectionLabel.copyWith(color: _textMuted),
+      child: DesktopSideColumn(
+        scroll: _pageScroll,
+        controller: _pageScroll.left,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              child: Column(
+                children: [
+                  _navItem(
+                    icon: Icons.grid_view_rounded,
+                    label: 'All News',
+                    selected: _desktopSection == DesktopSection.feed &&
+                        _selectedSource == null,
+                    onTap: () => _showFeedFor(null),
+                  ),
+                  _sectionNavItem(
+                    icon: Icons.verified_outlined,
+                    label: 'OCP Versions',
+                    section: DesktopSection.versions,
+                  ),
+                  _sectionNavItem(
+                    icon: Icons.shield_outlined,
+                    label: 'CVE Alerts',
+                    section: DesktopSection.cves,
+                  ),
+                  _sectionNavItem(
+                    icon: Icons.new_releases_outlined,
+                    label: 'Releases',
+                    section: DesktopSection.releases,
+                  ),
+                  _sectionNavItem(
+                    icon: Icons.bookmark_outline,
+                    label: 'Saved',
+                    section: DesktopSection.saved,
+                  ),
+                  _sectionNavItem(
+                    icon: Icons.add_link_outlined,
+                    label: 'Submit a Link',
+                    section: DesktopSection.submit,
+                  ),
+                  _sectionNavItem(
+                    icon: Icons.settings_outlined,
+                    label: 'Settings',
+                    section: DesktopSection.settings,
+                  ),
+                ],
               ),
             ),
-          ),
-          Expanded(
-            // Where LINKS goes depends on the room below the SOURCES heading.
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                if (constraints.maxHeight >= kLeftPanelLinksPinMinHeight) {
-                  // Pinned at the bottom; the sources scroll above it.
-                  return Column(
-                    children: [
-                      Expanded(
-                        child: ListView(
-                          padding: EdgeInsets.zero,
-                          children: [
-                            for (final s in _sources) _sourceItem(s),
-                          ],
-                        ),
-                      ),
-                      const LeftPanelLinks(),
-                    ],
-                  );
-                }
-                // A short window: LINKS is the list's last item, so it never
-                // squeezes the sources or overflows.
-                return ListView(
-                  padding: EdgeInsets.zero,
-                  children: [
-                    for (final s in _sources) _sourceItem(s),
-                    const LeftPanelLinks(),
-                  ],
-                );
-              },
+            Divider(color: _border, height: 1),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'SOURCES',
+                  style: AppTextStyles.sectionLabel.copyWith(color: _textMuted),
+                ),
+              ),
             ),
-          ),
-        ],
+            for (final s in _sources) _sourceItem(s),
+            const LeftPanelLinks(),
+          ],
+        ),
       ),
     );
   }
@@ -1646,7 +1644,7 @@ class _HomeScreenState extends State<HomeScreen> {
   /// loading, searching, empty or error message. The top area is built in
   /// all of them, so its divider never moves at the top of the page.
   Widget _buildDesktopMain() {
-    return CustomScrollView(
+    return DesktopPageScrollView(
       controller: _scrollController,
       slivers: [
         SliverToBoxAdapter(child: _buildDesktopFeedTopArea()),
@@ -2080,7 +2078,9 @@ class _HomeScreenState extends State<HomeScreen> {
         color: _surface,
         border: Border(left: BorderSide(color: _border)),
       ),
-      child: SingleChildScrollView(
+      child: DesktopSideColumn(
+        scroll: _pageScroll,
+        controller: _pageScroll.right,
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -2147,13 +2147,6 @@ class _HomeScreenState extends State<HomeScreen> {
                       final tagQuery = '#$tag';
                       _searchController.text = tagQuery;
                       _onSearchChanged(tagQuery);
-                      if (_scrollController.hasClients) {
-                        _scrollController.animateTo(
-                          0,
-                          duration: const Duration(milliseconds: 300),
-                          curve: Curves.easeOut,
-                        );
-                      }
                     },
                     child: MouseRegion(
                       cursor: SystemMouseCursors.click,
@@ -2379,32 +2372,42 @@ class _PollingIndicator extends StatelessWidget {
 class _CanPopObserver extends NavigatorObserver {
   final VoidCallback onChange;
 
-  /// The Navigator's top route. The first `pages:` route arrives as a push.
-  Route<dynamic>? top;
+  /// The Navigator's routes, bottom first. The first `pages:` route arrives
+  /// as a push.
+  final List<Route<dynamic>> _routes = [];
 
   _CanPopObserver(this.onChange);
 
+  /// The top route, a sheet included.
+  Route<dynamic>? get top => _routes.lastOrNull;
+
+  /// The topmost page: what is showing, under a sheet too.
+  Route<dynamic>? get topPage => _routes.whereType<PageRoute>().lastOrNull;
+
   @override
   void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
-    top = route;
+    // A Navigator built anew (the window crossed 900dp) starts over.
+    if (previousRoute == null) _routes.clear();
+    _routes.add(route);
     onChange();
   }
 
   @override
   void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
-    if (identical(route, top)) top = previousRoute;
+    _routes.remove(route);
     onChange();
   }
 
   @override
   void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
-    if (identical(route, top)) top = previousRoute;
+    _routes.remove(route);
     onChange();
   }
 
   @override
   void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
-    if (identical(oldRoute, top)) top = newRoute;
+    final i = oldRoute == null ? -1 : _routes.indexOf(oldRoute);
+    if (newRoute != null && i >= 0) _routes[i] = newRoute;
     onChange();
   }
 }

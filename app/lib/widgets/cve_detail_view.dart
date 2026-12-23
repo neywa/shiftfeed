@@ -8,6 +8,7 @@ import '../models/cve_fix_status.dart';
 import '../models/cve_record.dart';
 import '../repositories/article_repository.dart' show RepoException;
 import '../repositories/cve_repository.dart';
+import '../screens/desktop_page_scroll.dart';
 import '../theme/app_theme.dart';
 import 'cve_filter_panel.dart' show CveRowAnchor;
 import 'cve_record_row.dart';
@@ -197,8 +198,28 @@ class _CveDetailViewState extends State<CveDetailView> {
     }
   }
 
+  /// The same scroll view in every state, so in the desktop shell the
+  /// page keeps its position object while it loads.
   @override
   Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final d = _detail;
+        if (_loading || _failed || d == null) {
+          return DesktopPageScrollView.message(child: _buildMessage(context));
+        }
+        return _buildLoaded(
+          context,
+          d,
+          _hPadFor(constraints.maxWidth),
+          wide: useWideTable(context, constraints.maxWidth),
+        );
+      },
+    );
+  }
+
+  /// The loading, failed and not-found states.
+  Widget _buildMessage(BuildContext context) {
     if (_loading) {
       return const Center(child: CircularProgressIndicator(color: kRed));
     }
@@ -209,21 +230,10 @@ class _CveDetailViewState extends State<CveDetailView> {
         onRetry: _load,
       );
     }
-    final d = _detail;
-    if (d == null) {
-      return Center(
-        child: Text(
-          '${widget.cveId} is not in the catalogue',
-          style: TextStyle(color: textSecondaryOf(context)),
-        ),
-      );
-    }
-    return LayoutBuilder(
-      builder: (context, constraints) => _buildLoaded(
-        context,
-        d,
-        _hPadFor(constraints.maxWidth),
-        wide: useWideTable(context, constraints.maxWidth),
+    return Center(
+      child: Text(
+        '${widget.cveId} is not in the catalogue',
+        style: TextStyle(color: textSecondaryOf(context)),
       ),
     );
   }
@@ -243,7 +253,7 @@ class _CveDetailViewState extends State<CveDetailView> {
     required bool wide,
   }) {
     final description = d.record.description?.trim();
-    return ListView(
+    return DesktopPageScrollView.list(
       padding: EdgeInsets.fromLTRB(hPad, 16, hPad, 32),
       children: [
         _Header(key: const ValueKey('cve-detail-header'), record: d.record),

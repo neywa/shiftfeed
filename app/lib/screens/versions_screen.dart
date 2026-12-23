@@ -11,6 +11,7 @@ import '../widgets/filter_pill.dart';
 import '../widgets/main_app_bar.dart';
 import '../widgets/ocp_version_row.dart';
 import '../widgets/offline_banner.dart';
+import 'desktop_page_scroll.dart';
 import 'desktop_sections.dart';
 
 class VersionsScreen extends StatefulWidget {
@@ -210,6 +211,9 @@ class _VersionsScreenState extends State<VersionsScreen> {
                   // 12, like the CVE list.
                   return _buildDesktopList(12, state);
                 }
+                if (state != null && DesktopSectionScope.contains(context)) {
+                  return _buildMobileList(16, state: state);
+                }
                 if (state != null) {
                   // The mobile tab's band is a title, not data: it stays
                   // above the loading, error and empty states too.
@@ -280,12 +284,22 @@ class _VersionsScreenState extends State<VersionsScreen> {
   /// which scrolls with the rows; the rows' top [_gap] then puts the first
   /// card 8 below its divider. The desktop narrow fallback (isTab false)
   /// has no band.
-  Widget _buildMobileList(double hPad) => _refreshable(
-    CustomScrollView(
+  ///
+  /// [state] (the loading, error or empty message) replaces the rows in the
+  /// desktop shell, which needs its one scroll view in every state.
+  Widget _buildMobileList(double hPad, {Widget? state}) => _refreshable(
+    DesktopPageScrollView(
+      // Only for the desktop shell; the tab keeps the primary controller.
+      controller: DesktopSectionScope.contains(context)
+          ? _scrollController
+          : null,
       physics: const AlwaysScrollableScrollPhysics(),
       slivers: [
         if (widget.isTab) SliverToBoxAdapter(child: _buildMobileBand(hPad)),
-        ..._rowSlivers(wide: false, hPad: hPad),
+        if (state != null)
+          SliverFillRemaining(hasScrollBody: false, child: state)
+        else
+          ..._rowSlivers(wide: false, hPad: hPad),
       ],
     ),
   );
@@ -348,7 +362,7 @@ class _VersionsScreenState extends State<VersionsScreen> {
   /// y on all three: switching sections must not make it jump. heightOf is
   /// measured in the slot's own context (a Builder), never a number.
   Widget _buildDesktopList(double hPad, Widget? state) => _refreshable(
-    CustomScrollView(
+    DesktopPageScrollView(
       controller: _scrollController,
       physics: const AlwaysScrollableScrollPhysics(),
       slivers: [

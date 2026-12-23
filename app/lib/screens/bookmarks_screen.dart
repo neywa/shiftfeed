@@ -14,6 +14,7 @@ import '../widgets/error_state.dart';
 import '../widgets/main_app_bar.dart';
 import '../widgets/offline_banner.dart';
 import '../widgets/paywall_sheet.dart';
+import 'desktop_page_scroll.dart';
 import 'desktop_sections.dart';
 
 class BookmarksScreen extends StatefulWidget {
@@ -302,27 +303,29 @@ class _BookmarksScreenState extends State<BookmarksScreen>
     Color muted,
   ) {
     if (urls.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.bookmark_outline, size: 64, color: muted),
-            const SizedBox(height: 16),
-            Text(
-              'No saved articles',
-              style: TextStyle(
-                fontSize: 16,
-                color: secondary,
-                fontWeight: FontWeight.w600,
+      return DesktopPageScrollView.message(
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.bookmark_outline, size: 64, color: muted),
+              const SizedBox(height: 16),
+              Text(
+                'No saved articles',
+                style: TextStyle(
+                  fontSize: 16,
+                  color: secondary,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Tap the bookmark icon on any article to save it',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 13, color: muted),
-            ),
-          ],
+              const SizedBox(height: 8),
+              Text(
+                'Tap the bookmark icon on any article to save it',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 13, color: muted),
+              ),
+            ],
+          ),
         ),
       );
     }
@@ -333,22 +336,26 @@ class _BookmarksScreenState extends State<BookmarksScreen>
       // (1) Cache hydration in flight OR a fetch is in flight — short
       // spinner. Both finish quickly in practice.
       if (!_hydratedFromCache || _fetchingArticles) {
-        return const Center(
-          child: CircularProgressIndicator(color: kRed),
+        return DesktopPageScrollView.message(
+          child: const Center(
+            child: CircularProgressIndicator(color: kRed),
+          ),
         );
       }
       // (2) Cache is empty AND the network fetch failed — clear
       // offline-unavailable message with a retry, NOT a stuck spinner
       // or a lone upsell banner.
       if (_resolveFailed) {
-        return ErrorState(
-          title: 'Saved articles unavailable offline',
-          body: 'Open this screen once online to cache your bookmarks '
-              'for offline reading.',
-          onRetry: () {
-            _fetchedUrls.removeAll(urls);
-            _resolveMissing(urls);
-          },
+        return DesktopPageScrollView.message(
+          child: ErrorState(
+            title: 'Saved articles unavailable offline',
+            body: 'Open this screen once online to cache your bookmarks '
+                'for offline reading.',
+            onRetry: () {
+              _fetchedUrls.removeAll(urls);
+              _resolveMissing(urls);
+            },
+          ),
         );
       }
     }
@@ -361,10 +368,9 @@ class _BookmarksScreenState extends State<BookmarksScreen>
     // 12dp of run-off under the last card. The gap sits below each item
     // rather than in a separator so the upsell banner — which collapses to
     // nothing for Pro users and on web — leaves no ghost gap when hidden.
-    return ListView.builder(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-      itemCount: articles.length + 1, // +1 for the upsell banner slot
-      itemBuilder: (context, index) {
+    const padding = EdgeInsets.fromLTRB(16, 8, 16, 12);
+    final itemCount = articles.length + 1; // +1 for the upsell banner slot
+    Widget itemBuilder(BuildContext context, int index) {
         if (index == 0) {
           return const _UpsellBanner();
         }
@@ -393,7 +399,23 @@ class _BookmarksScreenState extends State<BookmarksScreen>
             child: card,
           ),
         );
-      },
+    }
+
+    return DesktopPageScrollView(
+      slivers: [
+        SliverPadding(
+          padding: padding,
+          sliver: SliverList.builder(
+            itemCount: itemCount,
+            itemBuilder: itemBuilder,
+          ),
+        ),
+      ],
+      outside: ListView.builder(
+        padding: padding,
+        itemCount: itemCount,
+        itemBuilder: itemBuilder,
+      ),
     );
   }
 

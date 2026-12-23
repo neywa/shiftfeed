@@ -14,6 +14,7 @@ import '../widgets/error_state.dart';
 import '../widgets/filter_pill.dart';
 import '../widgets/main_app_bar.dart';
 import '../widgets/offline_banner.dart';
+import 'desktop_page_scroll.dart';
 import 'desktop_sections.dart';
 
 /// The widest the pushed detail page's content is drawn, in dp. Advisory
@@ -284,8 +285,13 @@ class _CveScreenState extends State<CveScreen> {
 
   /// Loads page one for the current sort and filters. Every sort or filter
   /// change comes through here, which is what resets pagination.
-  Future<void> _load() async {
+  ///
+  /// The list restarts at the top, except on desktop with [keepOffset]: a
+  /// click on a control in the page must not move the page under the
+  /// pointer.
+  Future<void> _load({bool keepOffset = false}) async {
     final gen = ++_loadGen;
+    final inShell = DesktopSectionScope.contains(context);
     if (_query.isInvalid) {
       // Not a CVE number: no request, the hint state instead of rows. The
       // bumped generation drops any request still in flight.
@@ -296,6 +302,7 @@ class _CveScreenState extends State<CveScreen> {
         _isLoadingMore = false;
         _hasMore = false;
       });
+      if (inShell && _scrollController.hasClients) _scrollController.jumpTo(0);
       return;
     }
     setState(() {
@@ -303,7 +310,9 @@ class _CveScreenState extends State<CveScreen> {
       _loadFailed = false;
       _isLoadingMore = false;
     });
-    if (_scrollController.hasClients) _scrollController.jumpTo(0);
+    if (!(keepOffset && inShell) && _scrollController.hasClients) {
+      _scrollController.jumpTo(0);
+    }
     try {
       final rows = await _repository.fetchCveRecords(
         filters: _filters,
@@ -407,7 +416,7 @@ class _CveScreenState extends State<CveScreen> {
   void _setSort(CveSort sort) {
     if (sort == _sort) return;
     setState(() => _sort = sort);
-    _load();
+    _load(keepOffset: true);
   }
 
   void _toggleSeverity(CveSeverity s) {
@@ -417,13 +426,13 @@ class _CveScreenState extends State<CveScreen> {
       if (!next.remove(s)) next.add(s);
       _severities = next;
     });
-    _load();
+    _load(keepOffset: true);
   }
 
   void _applySelection(CveFilterSelection next) {
     if (next == _selection) return;
     setState(() => _selection = next);
-    _load();
+    _load(keepOffset: true);
   }
 
   void _clearFilters() {
@@ -431,7 +440,7 @@ class _CveScreenState extends State<CveScreen> {
       _severities = {};
       _selection = const CveFilterSelection();
     });
-    _load();
+    _load(keepOffset: true);
   }
 
   /// Mobile: sort, severities and the panel's filters all live in the
@@ -459,7 +468,7 @@ class _CveScreenState extends State<CveScreen> {
       _severities = result.severities;
       _selection = result.selection;
     });
-    _load();
+    _load(keepOffset: true);
   }
 
   void _pushDetail(String cveId) {
@@ -600,18 +609,23 @@ class _CveScreenState extends State<CveScreen> {
     final controls = SliverToBoxAdapter(
       child: _buildControls(desktop: false, hPad: hPad, divider: true),
     );
-    if (_loadFailed && _records.isEmpty) {
+    final failed = _loadFailed && _records.isEmpty;
+    // The desktop shell needs its one registered scroll view here too.
+    if (failed && !DesktopSectionScope.contains(context)) {
       return CustomScrollView(slivers: [controls, _errorSliver()]);
     }
     return _refreshable(
-      CustomScrollView(
+      DesktopPageScrollView(
         controller: _scrollController,
         // Always scrollable so pull-to-refresh works even when the list is
         // empty or short.
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
           controls,
-          ..._bodySlivers(desktop: false, hPad: hPad),
+          if (failed)
+            _errorSliver()
+          else
+            ..._bodySlivers(desktop: false, hPad: hPad),
         ],
       ),
     );
@@ -626,7 +640,7 @@ class _CveScreenState extends State<CveScreen> {
     // not in the empty or error states.
     final showHeader = !_isLoading && _records.isNotEmpty;
     return _refreshable(
-      CustomScrollView(
+      DesktopPageScrollView(
         controller: _scrollController,
         // Always scrollable so pull-to-refresh works in every state.
         physics: const AlwaysScrollableScrollPhysics(),
