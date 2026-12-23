@@ -8,7 +8,8 @@ digest stubbed out, over the fake Supabase client. They pin:
 * when another source builds the same url, the VEX article is kept;
 * nothing reads or writes the retired cve_alerts table;
 * VEX CVEs reach the ordinary severity routing (no new push code);
-* the custom alert rules loop prunes only tokens Firebase says are gone.
+* the custom alert rules loop prunes only tokens Firebase says are gone;
+* a custom feed article is pushed only to its owner, and never logged.
 """
 
 from __future__ import annotations
@@ -22,8 +23,11 @@ from scraper.fcm import TokenSendResult
 from scraper.main import merge_vex_articles
 from scraper.models import Article
 from scraper.sources.alert_rules import AlertRule
+from scraper.sources.user_rss import UserSource
 from scraper.tests.fake_supabase import FakeClient
 
+OWNER = "fake-owner"
+OTHER = "fake-other"
 CVE_URL = "https://access.redhat.com/security/cve/{}"
 
 
@@ -57,8 +61,17 @@ def _rss(cve_id: str) -> Article:
 
 
 class FakeSupabase:
-    def __init__(self, records: list[dict], fail_urls: set[str] = frozenset()):
+    def __init__(
+        self,
+        records: list[dict],
+        fail_urls: set[str] = frozenset(),
+        stored: dict[str, str | None] | None = None,
+    ):
         self.client = FakeClient()
+        self.client.tables["articles"] = {
+            (url,): {"url": url, "submitted_by": owner}
+            for url, owner in (stored or {}).items()
+        }
         table = self.client.tables.setdefault("cve_records", {})
         for r in records:
             table[(r["cve_id"],)] = dict(r)
@@ -83,6 +96,9 @@ class FakeFCM:
     def __init__(self, token_results=None):
         self.cve: list[tuple[str, str]] = []
         self.topics: list[str] = []
+        self.batches: list[tuple[str, str, str]] = []
+        self.releases: list[str] = []
+        self.token_pushes: list[tuple[str, str]] = []
         self.token_results = token_results or {}
         self.token_sends: list[str] = []
         self.pruned: list[str] = []
@@ -92,12 +108,14 @@ class FakeFCM:
 
     def send_to_topic(self, topic, title, body, data=None):
         self.topics.append(topic)
+        self.batches.append((topic, title, body))
 
     def send_release_alert(self, title, url):
-        pass
+        self.releases.append(title)
 
     def send_to_token(self, token, title, body, data=None):
         self.token_sends.append(token)
+        self.token_pushes.append((token, title))
         return self.token_results.get(token, TokenSendResult.SENT)
 
     def prune_stale_token(self, supabase, token):
@@ -105,11 +123,12 @@ class FakeFCM:
 
 
 class FakeCache:
-    def __init__(self, _client=None):
+    def __init__(self, notified=()):
+        self.notified = set(notified)
         self.marked: list[str] = []
 
     def is_notified(self, url):
-        return False
+        return url in self.notified
 
     def mark_notified(self, url):
         self.marked.append(url)
@@ -126,7 +145,11 @@ class FakeDigest:
 @pytest.fixture
 def run_main(monkeypatch):
     """Returns run(records, rss=[], fail_urls=set(), dry_run=False,
-    rules=[], token_results={})."""
+    rules=[], token_results={}, private=[], notified=set(), stored={}).
+
+    ``private`` are custom feed articles, ``notified`` the urls the ledger
+    already has, ``stored`` the articles rows as {url: submitted_by}. The
+    ledger is on the returned db as ``db.cache``."""
 
     def run(
         records,
@@ -135,13 +158,17 @@ def run_main(monkeypatch):
         dry_run=False,
         rules=(),
         token_results=None,
+        private=(),
+        notified=(),
+        stored=None,
     ):
-        db = FakeSupabase(records, fail_urls)
+        db = FakeSupabase(records, fail_urls, stored)
+        db.cache = FakeCache(notified)
         fcm = FakeFCM(token_results)
         m = main_mod
         monkeypatch.setattr(m, "SupabaseClient", lambda: db)
         monkeypatch.setattr(m, "FCMSender", lambda: fcm)
-        monkeypatch.setattr(m, "NotifiedCache", FakeCache)
+        monkeypatch.setattr(m, "NotifiedCache", lambda _c: db.cache)
         monkeypatch.setattr(m, "DigestGenerator", FakeDigest)
         monkeypatch.setattr(m, "run_personal_digests", lambda *a: None)
         monkeypatch.setattr(m, "fetch_active_rules", lambda *a: list(rules))
@@ -150,7 +177,18 @@ def run_main(monkeypatch):
         monkeypatch.setattr(m, "fetch_ocp_version_updates", lambda *a, **k: [])
         monkeypatch.setattr(m, "fetch_ocp_lifecycles", lambda *a: 0)
         monkeypatch.setattr(m, "fetch_operator_lifecycles", lambda *a, **k: [])
-        monkeypatch.setattr(m, "fetch_user_sources", lambda *a: [])
+        monkeypatch.setattr(
+            m,
+            "fetch_user_sources",
+            lambda *a: [UserSource("fake-source", OWNER, "u", "l")]
+            if private
+            else [],
+        )
+        monkeypatch.setattr(
+            m, "fetch_articles_for_source", lambda _s: list(private)
+        )
+        monkeypatch.setattr(m, "update_source_error", lambda *a: None)
+        monkeypatch.setattr(m.time, "sleep", lambda _s: None)
         monkeypatch.setattr(m, "sync_vex", lambda *a, **k: None)
         monkeypatch.setattr(
             m, "enrich_articles", lambda arts, _c: (list(arts), [])
@@ -261,3 +299,187 @@ class TestCustomRulePruning:
         assert fcm.token_sends == rule.fcm_tokens
         assert fcm.pruned == ["fake-gone"]
         assert "Custom rule pushes: 1 " in capsys.readouterr().out
+
+
+def _article(name: str, tags: list[str], owner: str | None = None) -> Article:
+    return Article(
+        title=f"{name} title",
+        url=f"https://feed.example/{name}?token=fake-secret",
+        source="Some Feed",
+        tags=tags,
+        summary=f"{name} summary",
+        published_at=None,
+        submitted_by=owner,
+    )
+
+
+def _cve(name: str, number: int, owner: str | None = None) -> Article:
+    return _article(name, ["cve", "important", f"CVE-2026-{number}"], owner)
+
+
+def _rule(user_id: str) -> AlertRule:
+    return AlertRule(
+        rule_id=f"rule-{user_id}",
+        user_id=user_id,
+        name="Everything",
+        categories=[],
+        cvss_minimum=None,
+        keywords=[],
+        fcm_tokens=[f"token-{user_id}"],
+    )
+
+
+class TestPrivateArticles:
+    """A custom feed article is only ever pushed to its owner."""
+
+    def test_cve_goes_to_no_topic_but_is_marked(self, run_main):
+        private = _cve("private", 1, OWNER)
+        db, fcm = run_main([], private=[private])
+        assert private.url in db.upserted
+        assert fcm.cve == [] and fcm.topics == []
+        assert db.cache.marked == [private.url]
+
+    def test_release_goes_to_no_topic_but_is_marked(self, run_main):
+        private = _article("private", ["release"], OWNER)
+        db, fcm = run_main([], private=[private])
+        assert fcm.releases == [] and fcm.topics == []
+        assert db.cache.marked == [private.url]
+
+    def test_cve_batch_counts_only_curated(self, run_main):
+        _, fcm = run_main(
+            [],
+            rss=[_cve("public-a", 1), _cve("public-b", 2)],
+            private=[_cve("private", 3, OWNER)],
+        )
+        assert fcm.cve == []
+        assert fcm.batches == [
+            ("cve_high", "🔴 2 New High CVEs",
+             "public-a title and 1 more...")
+        ]
+
+    def test_one_curated_cve_beside_a_private_one_is_a_single(self, run_main):
+        _, fcm = run_main(
+            [], rss=[_cve("public", 1)], private=[_cve("private", 2, OWNER)]
+        )
+        assert fcm.cve == [("cve_high", "CVE-2026-1")]
+        assert fcm.batches == []
+
+    def test_release_batch_counts_only_curated(self, run_main, capsys):
+        # The private one comes first in the list, so a "first" title taken
+        # before the filter would be the private one.
+        _, fcm = run_main(
+            [],
+            rss=[
+                _article("private", ["release"], OWNER),
+                _article("public-a", ["release"]),
+                _article("public-b", ["release"]),
+            ],
+        )
+        assert fcm.releases == []
+        assert fcm.batches == [
+            ("releases", "🚀 2 New Releases", "public-a title")
+        ]
+        assert "Notified: 0 CVEs, 2 releases" in capsys.readouterr().out
+
+    def test_one_curated_release_beside_a_private_one_is_a_single(
+        self, run_main
+    ):
+        _, fcm = run_main(
+            [],
+            rss=[
+                _article("private", ["release"], OWNER),
+                _article("public", ["release"]),
+            ],
+        )
+        assert fcm.releases == ["public title"]
+        assert fcm.batches == []
+
+    def test_only_the_owners_rule_fires(self, run_main):
+        _, fcm = run_main(
+            [],
+            rss=[_article("public", ["blog"])],
+            private=[_article("private", ["custom_feed"], OWNER)],
+            rules=[_rule(OWNER), _rule(OTHER)],
+        )
+        assert sorted(fcm.token_pushes) == [
+            (f"token-{OTHER}", "[Everything] public title"),
+            (f"token-{OWNER}", "[Everything] private title"),
+            (f"token-{OWNER}", "[Everything] public title"),
+        ]
+
+    @pytest.mark.parametrize("dry_run", [True, False])
+    def test_nothing_private_is_printed(self, run_main, capsys, dry_run):
+        unroutable = _article("private-b", ["cve", "CVE-2026-7"], OWNER)
+        run_main(
+            [],
+            rss=[_cve("public", 1)],
+            private=[_cve("private-a", 2, OWNER), unroutable],
+            rules=[_rule(OWNER), _rule(OTHER)],
+            dry_run=dry_run,
+        )
+        out = capsys.readouterr().out
+        for word in ("private-a", "private-b", "fake-secret", OWNER):
+            assert word not in out
+
+    def test_dry_run_selects_what_a_real_run_sends(self, run_main, capsys):
+        db, fcm = run_main(
+            [],
+            rss=[_cve("public", 1)],
+            private=[_cve("private", 2, OWNER)],
+            dry_run=True,
+        )
+        out = capsys.readouterr().out
+        assert "routing across ALL 1 cve-tagged" in out
+        assert "(1 from custom feeds left out: private)" in out
+        assert "real would-send set — 1 un-notified" in out
+        assert "WOULD SEND -> cve_high: CVE-2026-1 " in out
+        assert "CVE-2026-2" not in out
+        assert fcm.cve == [] and fcm.topics == []
+        assert db.cache.marked == []
+
+
+class TestVexOverPrivateRow:
+    """A custom feed entry marks its url notified without a topic push. The
+    public announcement of the same CVE page must still go out."""
+
+    URL = CVE_URL.format("CVE-2026-1")
+
+    def test_pushed_although_the_private_row_was_notified(self, run_main):
+        db, fcm = run_main(
+            [_record("CVE-2026-1")],
+            notified={self.URL},
+            stored={self.URL: OWNER},
+            rules=[_rule(OTHER)],
+        )
+        assert fcm.cve == [("cve_high", "CVE-2026-1")]
+        assert fcm.token_sends == [f"token-{OTHER}"]
+        assert db.cache.marked == [self.URL]
+
+    def test_not_pushed_again_over_a_curated_row(self, run_main):
+        _, fcm = run_main(
+            [_record("CVE-2026-1")],
+            notified={self.URL},
+            stored={self.URL: None},
+        )
+        assert fcm.cve == []
+
+    def test_waits_for_a_failed_upsert(self, run_main):
+        db, fcm = run_main(
+            [_record("CVE-2026-1")],
+            notified={self.URL},
+            stored={self.URL: OWNER},
+            fail_urls={self.URL},
+        )
+        assert fcm.cve == []
+        assert db.announced() == set(), "retried next run"
+
+    def test_dry_run_reports_it(self, run_main, capsys):
+        run_main(
+            [_record("CVE-2026-1")],
+            notified={self.URL},
+            stored={self.URL: OWNER},
+            dry_run=True,
+        )
+        out = capsys.readouterr().out
+        assert "WOULD SEND -> cve_high: CVE-2026-1 " in out
+        assert "already notified (no push): 0" in out

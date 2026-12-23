@@ -216,7 +216,9 @@ Today's articles:
                         break
             return filtered
         except Exception as e:
-            print(f"Failed to fetch filtered articles for digest: {e}")
+            # The query holds the owner's id and an error can quote it.
+            detail = e if owner_id is None else type(e).__name__
+            print(f"Failed to fetch filtered articles for digest: {detail}")
             return []
 
     def generate_filtered(

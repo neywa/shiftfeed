@@ -7,9 +7,22 @@ from scraper.models import Article
 from scraper.sources.alert_rules import AlertRule
 
 
+def article_visible_to_rule(article: Article, rule: AlertRule) -> bool:
+    """True if the rule's owner may see the article at all.
+
+    A curated article (``submitted_by`` None) is for everyone. A custom feed
+    article is private to the user who added the feed.
+    """
+    return article.submitted_by is None or article.submitted_by == rule.user_id
+
+
 def article_matches_rule(article: Article, rule: AlertRule) -> bool:
     """
     Returns True if the article satisfies all conditions of the rule.
+
+    Visibility check, before all others:
+      - Another user's custom feed article never matches
+        (see article_visible_to_rule).
 
     Category check:
       - Empty rule.categories means all categories match.
@@ -30,6 +43,9 @@ def article_matches_rule(article: Article, rule: AlertRule) -> bool:
       - At least one keyword must appear in article.title.lower()
         or article.summary.lower().
     """
+    if not article_visible_to_rule(article, rule):
+        return False
+
     article_tags = {t.lower() for t in (article.tags or [])}
 
     if rule.categories:

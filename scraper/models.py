@@ -14,6 +14,16 @@ class Article:
     # owning Pro user. None = global/curated article visible to everyone.
     submitted_by: str | None = None
 
+    # The repo is public, so its Actions logs are too. Log lines use these,
+    # never `title` / `url`: a private feed's url can hold an access token.
+    @property
+    def log_title(self) -> str:
+        return self.title if self.submitted_by is None else "<private>"
+
+    @property
+    def log_url(self) -> str:
+        return self.url if self.submitted_by is None else "<private>"
+
     def to_dict(self) -> dict[str, object]:
         return {
             "title": self.title,

@@ -95,7 +95,7 @@ def run_personal_digests(supabase: SupabaseClient, fcm: FCMSender) -> None:
     try:
         due = fetch_due_prefs(supabase.client)
     except Exception as e:
-        print(f"[PersonalDigest] failed to fetch prefs: {e}")
+        print(f"[PersonalDigest] failed to fetch prefs: {type(e).__name__}")
         return
 
     if not due:
@@ -106,7 +106,9 @@ def run_personal_digests(supabase: SupabaseClient, fcm: FCMSender) -> None:
         try:
             _deliver_for_user(supabase, fcm, pref)
         except Exception as e:
-            print(f"[PersonalDigest] Failed for user {pref.user_id}: {e}")
+            # No user id, and no error text that could quote one: the logs
+            # are public.
+            print(f"[PersonalDigest] Failed for a user: {type(e).__name__}")
 
 
 def _deliver_for_user(
@@ -125,7 +127,7 @@ def _deliver_for_user(
     )
 
     if not digest_text:
-        print(f"[PersonalDigest] No content for user {pref.user_id}, skipping")
+        print("[PersonalDigest] No content for a user, skipping")
         return
 
     title = "Your ShiftFeed Briefing"

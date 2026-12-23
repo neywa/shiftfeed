@@ -60,6 +60,38 @@ def route_cve_articles(
     return routed, unroutable
 
 
+def curated_only(articles: list[Article]) -> list[Article]:
+    """The articles a public topic may carry: none from a custom feed.
+
+    A custom feed article is private to its owner (``submitted_by``). Its
+    only push is through the owner's own alert rules.
+    """
+    return [a for a in articles if a.submitted_by is None]
+
+
+def stored_private_urls(client, urls: set[str]) -> set[str]:
+    """Which of ``urls`` are stored as someone's custom feed article.
+
+    Call it before the upserts, which overwrite ``submitted_by``. Returns an
+    empty set on any error.
+    """
+    if not urls:
+        return set()
+    try:
+        rows = (
+            client.client.table("articles")
+            .select("url,submitted_by")
+            .in_("url", sorted(urls))
+            .execute()
+            .data
+            or []
+        )
+    except Exception as e:
+        print(f"Private url lookup failed: {type(e).__name__}")
+        return set()
+    return {r["url"] for r in rows if r.get("submitted_by") is not None}
+
+
 def push_cve_alerts(
     new_cves: list[Article],
     fcm: FCMSender,
@@ -72,6 +104,9 @@ def push_cve_alerts(
     one new CVE sends a detailed alert, several collapse into one batch. The
     busiest observed day (14 CVEs) becomes ~3 pushes rather than 14.
 
+    Custom feed articles are never sent to a topic (``curated_only``), but
+    they are marked notified like the rest, so they don't come back as new.
+
     Articles with no recognised severity are logged and skipped — never
     guessed into a bucket. They ARE still marked notified, so an article
     that will never be routable doesn't re-log on every hourly run.
@@ -79,7 +114,7 @@ def push_cve_alerts(
     When ``dry_run`` is True this sends nothing and writes nothing (the
     ledger is left untouched), so it can be run against live data safely.
     """
-    routed, unroutable = route_cve_articles(new_cves)
+    routed, unroutable = route_cve_articles(curated_only(new_cves))
 
     for article in unroutable:
         print(
@@ -143,7 +178,8 @@ def push_cve_alerts(
                 )
 
     if not dry_run:
-        # Every new CVE article is marked, including the unroutable ones.
+        # Every new CVE article is marked, including the unroutable and
+        # the private ones.
         for article in new_cves:
             cache.mark_notified(article.url)
 
@@ -247,8 +283,14 @@ def _report_dry_run(
     2. The real would-send set after the notified filter. This is what an
        actual run would do right now — and an empty result here IS the
        idempotency proof.
+
+    Both views leave custom feed articles out, as a real run does. Only
+    their number is printed.
     """
-    all_cves = [a for a in all_articles if "cve" in a.tags]
+    cve_tagged = [a for a in all_articles if "cve" in a.tags]
+    all_cves = curated_only(cve_tagged)
+    private_count = len(cve_tagged) - len(all_cves)
+    new_curated = curated_only(new_cves)
     routed, unroutable = route_cve_articles(all_cves)
 
     print()
@@ -257,6 +299,7 @@ def _report_dry_run(
     print("=" * 60)
     print()
     print(f"View 1: routing across ALL {len(all_cves)} cve-tagged articles")
+    print(f"        ({private_count} from custom feeds left out: private)")
     print("        (notified ledger ignored — proves the mapping)")
     print()
 
@@ -283,16 +326,18 @@ def _report_dry_run(
             print(f"    - {article.url}")
         print()
 
-    print(f"View 2: real would-send set — {len(new_cves)} un-notified CVE(s)")
+    print(f"View 2: real would-send set — {len(new_curated)} un-notified CVE(s)")
     print()
-    if not new_cves:
+    if not new_curated:
         print("  (nothing new — every cve-tagged article is already marked")
         print("   notified, so a real run would send zero pushes. This is")
         print("   the idempotency guarantee holding.)")
     else:
-        push_cve_alerts(new_cves, fcm, cache, dry_run=True)
+        push_cve_alerts(new_curated, fcm, cache, dry_run=True)
     print()
-    _report_vex_announcements(vex_articles or [], {a.url for a in new_cves})
+    _report_vex_announcements(
+        vex_articles or [], {a.url for a in new_curated}
+    )
     print("=" * 60)
 
 
@@ -440,6 +485,7 @@ def main(dry_run_push: bool = False) -> None:
 
     # A dry run writes nothing new: VEX articles are reported, not upserted.
     vex_urls = {a.url for a in vex_articles}
+    private_before = stored_private_urls(client, vex_urls)
     upserted_urls: set[str] = set()
     for article in all_articles:
         if dry_run_push and article.url in vex_urls:
@@ -460,24 +506,33 @@ def main(dry_run_push: bool = False) -> None:
     fcm = FCMSender()
     cache = NotifiedCache(client)
 
+    # A custom feed entry with the same url may have marked a VEX url
+    # notified, with no topic push. The public announcement is still new
+    # then. Each CVE is announced once, so this can't repeat; a failed
+    # upsert is announced again next run, so it waits for that.
+    announce_anyway = (
+        private_before if dry_run_push else private_before & upserted_urls
+    )
+
+    def is_new(article: Article) -> bool:
+        return article.url in announce_anyway or not cache.is_notified(
+            article.url
+        )
+
     # Snapshot of all newly-arrived articles for this run, taken BEFORE
     # mark_notified runs below so custom alert rules can match anything
     # new — not just CVE/release tagged items.
-    new_articles = [a for a in all_articles if not cache.is_notified(a.url)]
+    new_articles = [a for a in all_articles if is_new(a)]
 
-    new_cves = [
-        a
-        for a in all_articles
-        if "cve" in a.tags and not cache.is_notified(a.url)
-    ]
+    new_cves = [a for a in all_articles if "cve" in a.tags and is_new(a)]
     new_releases = [
-        a
-        for a in all_articles
-        if "release" in a.tags and not cache.is_notified(a.url)
+        a for a in all_articles if "release" in a.tags and is_new(a)
     ]
 
-    cve_count = len(new_cves)
-    release_count = len(new_releases)
+    # Topics are public, so only curated articles are sent and counted.
+    curated_releases = curated_only(new_releases)
+    cve_count = len(curated_only(new_cves))
+    release_count = len(curated_releases)
 
     if dry_run_push:
         _report_dry_run(
@@ -495,13 +550,13 @@ def main(dry_run_push: bool = False) -> None:
         time.sleep(1)
 
     if release_count == 1:
-        article = new_releases[0]
+        article = curated_releases[0]
         fcm.send_release_alert(
             title=article.title,
             url=article.url,
         )
     elif release_count > 1:
-        first = new_releases[0]
+        first = curated_releases[0]
         fcm.send_to_topic(
             topic="releases",
             title=f"🚀 {release_count} New Releases",
@@ -509,6 +564,7 @@ def main(dry_run_push: bool = False) -> None:
             data={"type": "release_batch", "count": release_count},
         )
 
+    # The private ones too, so they don't come back as new.
     for article in new_releases:
         cache.mark_notified(article.url)
 
@@ -518,7 +574,7 @@ def main(dry_run_push: bool = False) -> None:
     try:
         rules = fetch_active_rules(client.client)
     except Exception as e:
-        print(f"[alert_rules] failed to fetch rules: {e}")
+        print(f"[alert_rules] failed to fetch rules: {type(e).__name__}")
         rules = []
 
     if rules and new_articles:
@@ -545,7 +601,8 @@ def main(dry_run_push: bool = False) -> None:
                             fcm.prune_stale_token(client.client, token)
             except Exception as e:
                 print(
-                    f"[alert_rules] error matching article {article.url}: {e}"
+                    "[alert_rules] error matching article "
+                    f"{article.log_url}: {e}"
                 )
         print(
             f"Custom rule pushes: {custom_pushes} "
