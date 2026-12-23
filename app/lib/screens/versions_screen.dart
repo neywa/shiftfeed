@@ -11,6 +11,7 @@ import '../widgets/filter_pill.dart';
 import '../widgets/main_app_bar.dart';
 import '../widgets/ocp_version_row.dart';
 import '../widgets/offline_banner.dart';
+import 'desktop_page_scroll.dart';
 import 'desktop_sections.dart';
 
 class VersionsScreen extends StatefulWidget {
@@ -56,6 +57,9 @@ class _VersionsScreenState extends State<VersionsScreen> {
 
   final ArticleRepository _repository = ArticleRepository();
 
+  /// The desktop table's scroll view, one for all its states.
+  final ScrollController _scrollController = ScrollController();
+
   List<OcpVersion> _versions = [];
   List<OcpSupportPhase> _phases = [];
   bool _isLoading = true;
@@ -68,6 +72,12 @@ class _VersionsScreenState extends State<VersionsScreen> {
   void initState() {
     super.initState();
     _loadVersions();
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
   }
 
   @override
@@ -109,6 +119,7 @@ class _VersionsScreenState extends State<VersionsScreen> {
       _isLoading = true;
       _loadFailed = false;
     });
+    if (_scrollController.hasClients) _scrollController.jumpTo(0);
     try {
       final all = await _repository.fetchOcpVersions();
       // All post-fetch transformation lives inside the try so any throw here
@@ -192,6 +203,17 @@ class _VersionsScreenState extends State<VersionsScreen> {
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final state = _buildState();
+                // The table (one-line rows under a column header) or the
+                // narrow rows: the rule shared with the CVE and releases
+                // lists, plus 760dp of own width above text scale 1.0 for
+                // the "OpenShift 10.20" cell (useOcpVersionsTable).
+                if (useOcpVersionsTable(context, constraints.maxWidth)) {
+                  // 12, like the CVE list.
+                  return _buildDesktopList(12, state);
+                }
+                if (state != null && DesktopSectionScope.contains(context)) {
+                  return _buildMobileList(16, state: state);
+                }
                 if (state != null) {
                   // The mobile tab's band is a title, not data: it stays
                   // above the loading, error and empty states too.
@@ -204,20 +226,9 @@ class _VersionsScreenState extends State<VersionsScreen> {
                     ],
                   );
                 }
-                // The table (one-line rows under a fixed column header) or
-                // the two-line rows: the rule shared with the CVE and
-                // releases lists, plus 760dp of own width above text scale
-                // 1.0 for the "OpenShift 10.20" cell (useOcpVersionsTable).
-                final desktop = useOcpVersionsTable(
-                  context,
-                  constraints.maxWidth,
-                );
-                // 12 on desktop, like the CVE list; 16 on mobile. The narrow
-                // row's overflow tests assume 16 on a 384dp phone, no more.
-                final hPad = desktop ? 12.0 : 16.0;
-                return desktop
-                    ? _buildDesktopList(hPad)
-                    : _buildMobileList(hPad);
+                // The narrow row's overflow tests assume 16 on a 384dp phone,
+                // no more.
+                return _buildMobileList(16);
               },
             ),
           ),
@@ -273,12 +284,22 @@ class _VersionsScreenState extends State<VersionsScreen> {
   /// which scrolls with the rows; the rows' top [_gap] then puts the first
   /// card 8 below its divider. The desktop narrow fallback (isTab false)
   /// has no band.
-  Widget _buildMobileList(double hPad) => _refreshable(
-    CustomScrollView(
+  ///
+  /// [state] (the loading, error or empty message) replaces the rows in the
+  /// desktop shell, which needs its one scroll view in every state.
+  Widget _buildMobileList(double hPad, {Widget? state}) => _refreshable(
+    DesktopPageScrollView(
+      // Only for the desktop shell; the tab keeps the primary controller.
+      controller: DesktopSectionScope.contains(context)
+          ? _scrollController
+          : null,
       physics: const AlwaysScrollableScrollPhysics(),
       slivers: [
         if (widget.isTab) SliverToBoxAdapter(child: _buildMobileBand(hPad)),
-        ..._rowSlivers(wide: false, hPad: hPad),
+        if (state != null)
+          SliverFillRemaining(hasScrollBody: false, child: state)
+        else
+          ..._rowSlivers(wide: false, hPad: hPad),
       ],
     ),
   );
@@ -330,59 +351,50 @@ class _VersionsScreenState extends State<VersionsScreen> {
     ],
   );
 
-  /// Desktop: the column header sits in a fixed area above the rows' scroll
-  /// view, so only the rows scroll.
+  /// Desktop: one scroll view in every state, as on the CVE and releases
+  /// screens: the column header, then the rows, or [state] (the loading,
+  /// error or empty message) alone. Nothing is pinned.
   ///
   /// Above the header: [_gap] and an empty slot exactly [FilterPill.heightOf]
-  /// high. Nothing goes in it. It is there so the fixed area has the shape
+  /// high. Nothing goes in it. It is there so the top area has the shape
   /// of the CVE and releases screens' collapsed one (_gap, the pill-high
   /// FILTERS row, the header band), and the header divider sits at the same
   /// y on all three: switching sections must not make it jump. heightOf is
   /// measured in the slot's own context (a Builder), never a number.
-  Widget _buildDesktopList(double hPad) {
-    final fixed = ColoredBox(
-      key: const ValueKey('versions-fixed-area'),
-      color: bgOf(context),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: EdgeInsets.fromLTRB(hPad, _gap, hPad, 0),
-            child: Builder(
-              builder: (context) => SizedBox(
-                key: const ValueKey('versions-controls-slot'),
-                height: FilterPill.heightOf(context),
+  Widget _buildDesktopList(double hPad, Widget? state) => _refreshable(
+    DesktopPageScrollView(
+      controller: _scrollController,
+      physics: const AlwaysScrollableScrollPhysics(),
+      slivers: [
+        if (state != null)
+          SliverFillRemaining(hasScrollBody: false, child: state)
+        else ...[
+          SliverToBoxAdapter(
+            child: ColoredBox(
+              key: const ValueKey('versions-top-area'),
+              color: bgOf(context),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(hPad, _gap, hPad, 0),
+                    child: Builder(
+                      builder: (context) => SizedBox(
+                        key: const ValueKey('versions-controls-slot'),
+                        height: FilterPill.heightOf(context),
+                      ),
+                    ),
+                  ),
+                  _buildHeader(hPad),
+                ],
               ),
             ),
           ),
-          _buildHeader(hPad),
+          ..._rowSlivers(wide: true, hPad: hPad),
         ],
-      ),
-    );
-    final rows = _refreshable(
-      CustomScrollView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        slivers: _rowSlivers(wide: true, hPad: hPad),
-      ),
-    );
-    // As on the CVE and releases screens: nothing scrolls under the app bar
-    // on desktop, so its scrolled-under tint would be a false cue. The
-    // notifications stop here, above the app bar's observer and below the
-    // RefreshIndicator and scrollbar, which still see them.
-    return NotificationListener<ScrollMetricsNotification>(
-      onNotification: (_) => true,
-      child: NotificationListener<ScrollNotification>(
-        onNotification: (_) => true,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            fixed,
-            Expanded(child: rows),
-          ],
-        ),
-      ),
-    );
-  }
+      ],
+    ),
+  );
 
   /// The desktop column header band ([OcpVersionsTableHeader]), built as
   /// the releases screen's: gap, header line, gap, divider.

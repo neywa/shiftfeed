@@ -1,13 +1,13 @@
 // The desktop shell's header band, in the real HomeScreen:
-// - it sits above the centre column on every section, as tall as the left
-//   sidebar's title block, so the two dividers share one row;
+// - one band across the whole window on every section, with one divider,
+//   above all three columns, in three slots as wide as those columns;
 // - search works on the feed and CVEs only;
 // - refresh reloads Versions, CVEs and Releases, and is disabled on Saved,
 //   Submit and Settings, and while a CVE detail is open;
 // - it is the only bar: no section, CVE detail, About or CVE notifications
 //   shows an AppBar or title, and each starts right under the band;
-// - a sub-page on a nested Navigator puts a Back arrow at the band's left,
-//   never over a bottom sheet;
+// - a sub-page on a nested Navigator puts a Back arrow before the search
+//   field, never over a bottom sheet;
 // - the feed list clips its cards to its own viewport.
 //
 // Supabase runs against a fake HTTP client, as in home_cve_section_test.dart.
@@ -153,16 +153,21 @@ void main() {
     WidgetTester tester, {
     double textScale = 1.0,
     double width = 1280,
+    ThemeMode mode = ThemeMode.dark,
   }) async {
     setSurface(tester, width, heightDp: 800);
     await tester.pumpWidget(
       MultiProvider(
         providers: [
           ChangeNotifierProvider(
-            create: (_) => ThemeNotifier(initial: ThemeMode.dark),
+            create: (_) => ThemeNotifier(initial: mode),
           ),
         ],
-        child: host(const HomeScreen(), textScale: textScale),
+        child: host(
+          const HomeScreen(),
+          textScale: textScale,
+          theme: mode == ThemeMode.dark ? appTheme() : lightTheme(),
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -175,9 +180,13 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  final sidebarHeader = find.byKey(const ValueKey('desktop-sidebar-header'));
   final band = find.byKey(const ValueKey('desktop-header-band'));
   final headerBack = find.byKey(const ValueKey('desktop-header-back'));
+  final wordmarkSlot = find.byKey(const ValueKey('desktop-header-wordmark'));
+  final centreSlot = find.byKey(const ValueKey('desktop-header-centre'));
+  final actionsSlot = find.byKey(const ValueKey('desktop-header-actions'));
+  final searchBox = find.byKey(const ValueKey('desktop-search-box'));
+  final rightSidebar = find.byKey(const ValueKey('desktop-right-sidebar'));
   final centre = find.byType(DesktopSectionStack);
   Finder dividerOf(Finder box) =>
       find.descendant(of: box, matching: find.byType(Divider));
@@ -217,10 +226,39 @@ void main() {
     expect(find.byType(CveDetailView).hitTestable(), findsOneWidget);
   }
 
+  /// One band from the window's left edge to its right, with one divider as
+  /// wide, and all three columns starting right under it.
+  void expectFullWidthBand(WidgetTester tester, String reason) {
+    final width = tester.view.physicalSize.width / tester.view.devicePixelRatio;
+    expect(band, findsOneWidget, reason: reason);
+    expect(dividerOf(band), findsOneWidget, reason: reason);
+    for (final box in [band, dividerOf(band)]) {
+      final rect = tester.getRect(box);
+      expect(rect.left, 0, reason: reason);
+      expect(rect.right, moreOrLessEquals(width), reason: reason);
+    }
+    final bottom = bandBottom(tester);
+    final columns = {
+      'left': find
+          .ancestor(of: find.text('SOURCES'), matching: find.byType(Container))
+          .first,
+      'centre': centre,
+      'right': rightSidebar,
+    };
+    for (final MapEntry(key: name, value: column) in columns.entries) {
+      final rect = tester.getRect(column);
+      expect(rect.top, moreOrLessEquals(bottom), reason: '$reason: $name top');
+      expect(
+        rect.bottom,
+        moreOrLessEquals(800, epsilon: 0.5),
+        reason: '$reason: $name bottom',
+      );
+    }
+  }
+
   /// The band is the only bar: no AppBar anywhere (the shell has none
-  /// either), no section title in the centre, the band's divider level
-  /// with the sidebar's, and [screen] (the visible page) starting right
-  /// under the band.
+  /// either), no section title in the centre, one divider across the whole
+  /// window, and [screen] (the visible page) starting right under the band.
   void expectOnlyTheBand(WidgetTester tester, Finder screen, String reason) {
     expect(find.byType(AppBar), findsNothing, reason: reason);
     for (final title in [
@@ -236,14 +274,7 @@ void main() {
         reason: '$reason: $title',
       );
     }
-    expect(
-      tester.getRect(dividerOf(band)).top,
-      moreOrLessEquals(
-        tester.getRect(dividerOf(sidebarHeader)).top,
-        epsilon: 0.5,
-      ),
-      reason: '$reason: dividers',
-    );
+    expectFullWidthBand(tester, reason);
     expect(screen, findsOneWidget, reason: reason);
     expect(
       tester.getRect(screen).top,
@@ -264,41 +295,133 @@ void main() {
 
   group('one header row', () {
     for (final scale in [1.0, 1.3]) {
-      testWidgets('dividers share a row on every section at $scale', (
-        tester,
-      ) async {
+      testWidgets('one divider, one y on every section and sub-page at '
+          '$scale', (tester) async {
         await pumpHome(tester, textScale: scale);
-        final heights = <double>{};
+        final tops = <String, double>{};
+        void check(String where) {
+          expectFullWidthBand(tester, where);
+          tops[where] = tester.getRect(dividerOf(band)).top;
+        }
+
         for (final section in ['All News', ..._sections]) {
           if (section != 'All News') await nav(tester, section);
-          expect(band, findsOneWidget, reason: section);
-          final sidebarTop = tester.getRect(dividerOf(sidebarHeader)).top;
-          final bandTop = tester.getRect(dividerOf(band)).top;
-          expect(
-            bandTop,
-            moreOrLessEquals(sidebarTop, epsilon: 0.5),
-            reason: section,
-          );
-          // The band spans the centre column, between the two sidebars.
-          final rect = tester.getRect(band);
-          expect(rect.left, 240, reason: section);
-          expect(rect.right, 1280 - 280, reason: section);
-          heights.add(tester.getRect(band).height);
+          check(section);
         }
-        expect(heights, hasLength(1), reason: 'one band height: $heights');
-        // ignore: avoid_print
-        print(
-          'desktop header band at text scale $scale: '
-          '${heights.single - 1} + 1 divider, divider top '
-          '${tester.getRect(dividerOf(band)).top}',
+        await openSettingsRow(tester, 'About');
+        check('About');
+        await tester.tap(headerBack);
+        await tester.pumpAndSettle();
+        await openSettingsRow(tester, 'CVE notifications');
+        check('CVE notifications');
+        await openCveDetail(tester);
+        check('CVE detail');
+
+        expect(tops, hasLength(10));
+        // 82.0 / 93.0: where the two dividers were before the bands merged.
+        expect(tops.values.toSet(), {scale == 1.0 ? 82.0 : 93.0});
+        debugPrint('desktop header band at text scale $scale: '
+            'divider top ${tops.values.first}');
+      });
+    }
+
+    for (final mode in [ThemeMode.dark, ThemeMode.light]) {
+      testWidgets('is one bgOf surface in ${mode.name}', (tester) async {
+        await pumpHome(tester, mode: mode);
+        final surface = tester.widget<Material>(
+          find.descendant(of: band, matching: find.byType(Material)).first,
         );
+        expect(surface.color, mode == ThemeMode.dark ? kBg : kLightBg);
+        // No column border runs through it.
+        final bordered = find.descendant(
+          of: band,
+          matching: find.byWidgetPredicate((w) {
+            final d = w is Container ? w.decoration : null;
+            final border = d is BoxDecoration ? d.border : null;
+            return border is Border &&
+                (border.left != BorderSide.none ||
+                    border.right != BorderSide.none);
+          }),
+        );
+        expect(bordered, findsNothing);
       });
     }
   });
 
-  // The sidebar's title block centres the wordmark (plus the PRO badge)
-  // in the 240dp sidebar; the centre band stays left-aligned.
-  group('sidebar wordmark', () {
+  group('the three slots', () {
+    for (final width in [900.0, 1240.0, 1280.0, 1920.0]) {
+      testWidgets('line up with the columns at $width', (tester) async {
+        await pumpHome(tester, width: width);
+        void check(String where) {
+          final word = tester.getRect(wordmarkSlot);
+          final mid = tester.getRect(centreSlot);
+          final actions = tester.getRect(actionsSlot);
+          final column = tester.getRect(centre);
+          expect((word.left, word.right), (0, 240), reason: where);
+          expect(mid.left, moreOrLessEquals(column.left), reason: where);
+          expect(mid.right, moreOrLessEquals(column.right), reason: where);
+          expect(actions.width, 280, reason: where);
+          expect(actions.right, moreOrLessEquals(width), reason: where);
+          final theme = find.descendant(
+            of: actionsSlot,
+            matching: find.widgetWithIcon(IconButton, Icons.light_mode),
+          );
+          expect(
+            tester.getRect(theme).right,
+            moreOrLessEquals(width - 20),
+            reason: where,
+          );
+          // The order: refresh, briefing, notifications, theme.
+          final xs = [
+            for (final icon in [
+              Icons.refresh,
+              Icons.auto_awesome,
+              Icons.notifications_none,
+              Icons.light_mode,
+            ])
+              tester
+                  .getCenter(
+                    find.descendant(
+                      of: actionsSlot,
+                      matching: find.byIcon(icon),
+                    ),
+                  )
+                  .dx,
+          ];
+          expect(xs, [...xs]..sort(), reason: where);
+        }
+
+        for (final section in ['All News', 'CVE Alerts', 'Releases']) {
+          await nav(tester, section);
+          check(section);
+          final field = tester.getRect(searchBox);
+          expect(field.left, 240 + 12, reason: section);
+          expect(
+            field.right,
+            moreOrLessEquals(width - 280 - 12),
+            reason: section,
+          );
+          if (section == 'All News') {
+            final card = tester.getRect(find.byType(ArticleCard).first);
+            expect(field.left, moreOrLessEquals(card.left));
+            expect(field.right, moreOrLessEquals(card.right));
+          }
+        }
+        final without = tester.getRect(searchBox);
+        await openCveDetail(tester);
+        check('CVE detail');
+        // Back takes room at the start only: the right edge stays.
+        final withBack = tester.getRect(searchBox);
+        expect(withBack.left, greaterThan(without.left));
+        expect(withBack.right, moreOrLessEquals(without.right));
+        debugPrint('search field at $width: ${without.width}dp, '
+            'with Back ${withBack.width}dp');
+      });
+    }
+  });
+
+  // The wordmark (plus the PRO badge) is centred in its 240dp slot.
+  group('wordmark', () {
     for (final scale in [1.0, 1.3]) {
       for (final pro in [false, true]) {
         testWidgets('is centred at $scale, ${pro ? 'Pro' : 'signed out'}', (
@@ -306,10 +429,10 @@ void main() {
         ) async {
           await pumpHome(tester, textScale: scale);
           final row = find
-              .descendant(of: sidebarHeader, matching: find.byType(Row))
+              .descendant(of: wordmarkSlot, matching: find.byType(Row))
               .first;
           final badge = find.descendant(
-            of: sidebarHeader,
+            of: wordmarkSlot,
             matching: find.byType(ProBadge),
           );
           expect(badge, findsNothing);
@@ -322,29 +445,19 @@ void main() {
             addTearDown(EntitlementService.instance.toggleDevProOverride);
             expect(badge, findsOneWidget);
           }
-          final box = tester.getRect(
-            find
-                .ancestor(of: row, matching: find.byType(SizedBox))
-                .first,
-          );
-          // The sidebar's 1px right border takes the last of its 240dp.
-          expect(box.left, 0);
           final wordmark = tester.getRect(row);
-          expect(
-            wordmark.center.dx,
-            moreOrLessEquals(box.center.dx, epsilon: 0.5),
-          );
+          expect(wordmark.center.dx, moreOrLessEquals(120, epsilon: 0.5));
           expect(
             wordmark.center.dy,
-            moreOrLessEquals(box.center.dy, epsilon: 0.5),
+            moreOrLessEquals(
+              tester.getRect(dividerOf(band)).top / 2,
+              epsilon: 0.5,
+            ),
           );
-          // ignore: avoid_print
-          print(
-            'sidebar wordmark at $scale${pro ? ' Pro' : ''}: '
+          debugPrint(
+            'wordmark at $scale${pro ? ' Pro' : ''}: '
             '${wordmark.left.toStringAsFixed(1)}..'
-            '${wordmark.right.toStringAsFixed(1)} '
-            '(centre ${wordmark.center.dx.toStringAsFixed(1)}), '
-            'box ${box.left}..${box.right} x ${box.height}',
+            '${wordmark.right.toStringAsFixed(1)}',
           );
         });
       }
@@ -369,10 +482,10 @@ void main() {
           expect(headerBack, findsNothing, reason: section);
         }
 
-        // The CVE desktop fixed area is the first thing under the band.
+        // The CVE desktop top area is the first thing under the band.
         await nav(tester, 'CVE Alerts');
         expect(
-          tester.getRect(find.byKey(const ValueKey('cve-fixed-area'))).top,
+          tester.getRect(find.byKey(const ValueKey('cve-top-area'))).top,
           moreOrLessEquals(bandBottom(tester), epsilon: 0.5),
         );
 
@@ -412,12 +525,13 @@ void main() {
       await pumpHome(tester);
       await nav(tester, 'CVE Alerts');
       expect(headerBack, findsNothing);
-      // No arrow means no gap: the search field starts at the padding.
+      // No arrow means no gap: the search field starts at the slot's
+      // padding.
       final searchLeft = tester.getRect(searchField()).left;
 
       await openCveDetail(tester);
       final back = tester.getRect(headerBack);
-      expect(back.left, 240 + 20, reason: "at the band's left padding");
+      expect(back.left, 240 + 12, reason: "at the centre content's left edge");
       expect(
         tester.getRect(searchField()).left,
         greaterThan(back.right),
@@ -673,7 +787,7 @@ void main() {
       expect(await tabReaches(tester, editable(tester).focusNode), isFalse);
     });
 
-    for (final width in [900.0, 1240.0, 1280.0]) {
+    for (final width in [900.0, 1240.0, 1280.0, 1920.0]) {
       for (final scale in [1.0, 1.3]) {
         testWidgets('no overflow at $width, text scale $scale; the hint is '
             'one line', (tester) async {
@@ -701,6 +815,25 @@ void main() {
               'ellipsised ${paragraph.didExceedMaxLines}',
             );
           }
+          // The other sections, and the sub-pages with Back in the band.
+          for (final section in [
+            'OCP Versions',
+            'Saved',
+            'Submit a Link',
+            'Settings',
+          ]) {
+            await nav(tester, section);
+            expect(tester.takeException(), isNull, reason: section);
+          }
+          for (final row in ['About', 'CVE notifications']) {
+            await openSettingsRow(tester, row);
+            expect(headerBack, findsOneWidget, reason: row);
+            expect(tester.takeException(), isNull, reason: row);
+            await tester.tap(headerBack);
+            await tester.pumpAndSettle();
+          }
+          await openCveDetail(tester);
+          expect(tester.takeException(), isNull, reason: 'CVE detail');
         });
       }
     }
@@ -812,9 +945,9 @@ void main() {
     await pumpHome(tester);
     final feedList = find.ancestor(
       of: find.byType(ArticleCard).first,
-      matching: find.byType(ListView),
+      matching: find.byType(CustomScrollView),
     );
     expect(feedList, findsOneWidget);
-    expect(tester.widget<ListView>(feedList).clipBehavior, isNot(Clip.none));
+    expect(tester.widget<CustomScrollView>(feedList).clipBehavior, isNot(Clip.none));
   });
 }

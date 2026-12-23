@@ -1047,37 +1047,28 @@ void main() {
       );
     }
 
-    testWidgets('a long sources list scrolls to its end; Settings stays', (
+    testWidgets('a long sources list scrolls with the menu, as one column', (
       tester,
     ) async {
       fake.manySources = true;
       await pumpHome(tester);
       final before = navItemRect(tester, 'Settings');
-      // The left panel's Column (SOURCES' first Column ancestor) holds one
-      // Scrollable, the sources list. Not anchored on a row, which scrolls
-      // away.
-      final viewport = find.descendant(
-        of: find
-            .ancestor(of: find.text('SOURCES'), matching: find.byType(Column))
-            .first,
-        matching: find.byType(Scrollable),
-      );
-      expect(viewport, findsOneWidget);
       final last = find.text('Source 39');
-      expect(last.hitTestable(), findsNothing, reason: 'the list overflows');
-      await tester.scrollUntilVisible(last, 100, scrollable: viewport);
+      expect(last.hitTestable(), findsNothing, reason: 'below the window');
+      final sourceTop = tester.getRect(find.text('Source 00')).top;
+      await tester.drag(find.text('Source 03'), const Offset(0, -150));
       await tester.pumpAndSettle();
-      // Drag past the end: the list stops with the last row in view.
-      await tester.drag(viewport, const Offset(0, -400));
-      await tester.pumpAndSettle();
-      final view = tester.getRect(viewport);
-      final row = tester.getRect(
-        find.ancestor(of: last, matching: find.byType(InkWell)).first,
+      final moved = sourceTop - tester.getRect(find.text('Source 00')).top;
+      expect(moved, greaterThan(100));
+      expect(
+        before.top - navItemRect(tester, 'Settings').top,
+        closeTo(moved, 0.5),
+        reason: 'the menu moves with the sources',
       );
-      expect(row.top, greaterThanOrEqualTo(view.top));
-      expect(row.bottom, lessThanOrEqualTo(view.bottom + 0.5));
-      expect(view.bottom, lessThanOrEqualTo(800));
-      expect(navItemRect(tester, 'Settings'), before);
+      await tester.ensureVisible(last);
+      await tester.pumpAndSettle();
+      expect(last.hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
 
     group('LINKS block', () {
@@ -1085,19 +1076,6 @@ void main() {
           'https://docs.redhat.com/en/documentation/openshift_container_platform';
       final links = find.byKey(const ValueKey('left-panel-links'));
       Finder linkRow(int i) => find.byKey(ValueKey('left-panel-link-$i'));
-
-      /// The left panel's one Scrollable: the sources list (and, in a short
-      /// window, LINKS at its end).
-      Finder panelViewport() => find.descendant(
-        of: find
-            .ancestor(of: find.text('SOURCES'), matching: find.byType(Column))
-            .first,
-        matching: find.byType(Scrollable),
-      );
-
-      Rect sourceRow(WidgetTester tester, String name) => tester.getRect(
-        find.ancestor(of: find.text(name), matching: find.byType(InkWell)).first,
-      );
 
       testWidgets('shows on every section, lined up with SOURCES', (
         tester,
@@ -1114,8 +1092,13 @@ void main() {
           'Settings',
         ]) {
           await nav(tester, label);
-          expect(links.hitTestable(), findsOneWidget, reason: label);
+          // Below the 40 sources: the page scrolls to it on every section.
+          await tester.ensureVisible(linkRow(1));
+          await tester.pumpAndSettle();
+          expect(linkRow(1).hitTestable(), findsOneWidget, reason: label);
           expect(find.text('LINKS').hitTestable(), findsOneWidget);
+          await tester.ensureVisible(find.text('All News'));
+          await tester.pumpAndSettle();
         }
         await nav(tester, 'All News');
         final favicon = tester.getRect(
@@ -1169,11 +1152,19 @@ void main() {
               .first,
         );
         final requests = fake.articleRequests.length;
+        await tester.ensureVisible(links);
+        await tester.pumpAndSettle();
         await tester.tap(
           find.descendant(of: links, matching: find.text('Red Hat Blog')),
         );
         await tester.pumpAndSettle();
-        expect(feed, findsOneWidget, reason: 'still on the feed');
+        // The heading may have scrolled away: the feed is the page showing.
+        expect(
+          find.byKey(const ValueKey('feed-header-title'), skipOffstage: false),
+          findsOneWidget,
+          reason: 'still on the feed',
+        );
+        expect(find.byType(ArticleCard).hitTestable(), findsWidgets);
         expect(
           tester
               .widget<Container>(
@@ -1191,81 +1182,53 @@ void main() {
         expect(fake.articleRequests.length, requests, reason: 'no reload');
       });
 
-      testWidgets('1280x800: pinned at the bottom, sources scroll above it', (
-        tester,
-      ) async {
-        fake.manySources = true;
-        await pumpHome(tester);
-        final block = tester.getRect(links);
-        final view = tester.getRect(panelViewport());
-        expect(block.top, greaterThanOrEqualTo(0));
-        expect(block.bottom, closeTo(800, 0.5), reason: 'the panel bottom');
-        expect(view.bottom, closeTo(block.top, 0.5));
-        expect(
-          find.descendant(of: panelViewport(), matching: links),
-          findsNothing,
-          reason: 'pinned, not in the list',
+      for (final (width, height, scale) in [
+        (1280.0, 800.0, 1.0),
+        (900.0, 600.0, 1.0),
+        (900.0, 600.0, 1.3),
+      ]) {
+        testWidgets(
+          '${width.toInt()}x${height.toInt()}, text scale $scale: '
+          'menu, SOURCES, LINKS in one column, LINKS last',
+          (tester) async {
+            fake.manySources = true;
+            await pumpHome(
+              tester,
+              width: width,
+              height: height,
+              textScale: scale,
+            );
+            expect(tester.takeException(), isNull);
+            expect(
+              tester.getRect(find.text('SOURCES')).top,
+              greaterThan(navItemRect(tester, 'Settings').bottom),
+            );
+            expect(links.hitTestable(), findsNothing, reason: 'not pinned');
+            final lastSource = tester.getRect(
+              find
+                  .ancestor(
+                    of: find.text('Source 39'),
+                    matching: find.byType(InkWell),
+                  )
+                  .first,
+            );
+            expect(
+              tester.getRect(links).top,
+              closeTo(lastSource.bottom, 0.5),
+              reason: 'right below the last source, at any window height',
+            );
+            await tester.ensureVisible(links);
+            await tester.pumpAndSettle();
+            expect(tester.takeException(), isNull);
+            for (var i = 0; i < 2; i++) {
+              expect(linkRow(i).hitTestable(), findsOneWidget, reason: '$i');
+              expect(
+                tester.getRect(linkRow(i)).bottom,
+                lessThanOrEqualTo(height + 0.5),
+              );
+            }
+          },
         );
-        for (var i = 0; i < 2; i++) {
-          expect(linkRow(i).hitTestable(), findsOneWidget);
-        }
-        var visible = 0;
-        for (var i = 0; i < 40; i++) {
-          final name = 'Source ${i.toString().padLeft(2, '0')}';
-          if (find.text(name).evaluate().isEmpty) continue;
-          final row = sourceRow(tester, name);
-          if (row.top >= view.top - 0.5 && row.bottom <= view.bottom + 0.5) {
-            visible++;
-          }
-        }
-        // ignore: avoid_print
-        print(
-          'LINKS block at 1280x800: ${block.height}dp tall; '
-          'sources viewport ${view.height}dp, $visible source rows fully '
-          'visible',
-        );
-
-        final last = find.text('Source 39');
-        await tester.scrollUntilVisible(last, 100, scrollable: panelViewport());
-        await tester.drag(panelViewport(), const Offset(0, -400));
-        await tester.pumpAndSettle();
-        final row = sourceRow(tester, 'Source 39');
-        expect(row.top, greaterThanOrEqualTo(view.top));
-        expect(row.bottom, lessThanOrEqualTo(tester.getRect(links).top + 0.5));
-        expect(tester.getRect(links), block, reason: 'LINKS never moves');
-      });
-
-      for (final scale in [1.0, 1.3]) {
-        testWidgets('900x600, text scale $scale: LINKS ends the sources list', (
-          tester,
-        ) async {
-          fake.manySources = true;
-          await pumpHome(tester, width: 900, height: 600, textScale: scale);
-          expect(tester.takeException(), isNull);
-          expect(
-            tester.getSize(panelViewport()).height,
-            lessThan(kLeftPanelLinksPinMinHeight),
-          );
-          await tester.scrollUntilVisible(
-            linkRow(1),
-            100,
-            scrollable: panelViewport(),
-          );
-          await tester.drag(panelViewport(), const Offset(0, -400));
-          await tester.pumpAndSettle();
-          expect(tester.takeException(), isNull);
-          expect(
-            find.descendant(of: panelViewport(), matching: links),
-            findsOneWidget,
-          );
-          final view = tester.getRect(panelViewport());
-          for (var i = 0; i < 2; i++) {
-            final row = tester.getRect(linkRow(i));
-            expect(linkRow(i).hitTestable(), findsOneWidget, reason: '$i');
-            expect(row.top, greaterThanOrEqualTo(view.top - 0.5));
-            expect(row.bottom, lessThanOrEqualTo(view.bottom + 0.5));
-          }
-        });
       }
 
       testWidgets('Settings has no Links card on desktop; About stays', (
@@ -1676,10 +1639,15 @@ void main() {
         tester,
       ) async {
         await pumpHome(tester, width: width);
+        // The header band runs above all three columns.
+        final top = tester
+            .getRect(find.byKey(const ValueKey('desktop-header-band')))
+            .bottom;
+        expect(top, greaterThan(0));
         void expectPanel(String where) {
           expect(
             tester.getRect(find.byKey(panel)),
-            Rect.fromLTRB(width - 280, 0, width, 800),
+            Rect.fromLTRB(width - 280, top, width, 800),
             reason: where,
           );
           expect(
@@ -1726,6 +1694,9 @@ void main() {
 
       // Already the selected source: no reload, but still back to the feed.
       await nav(tester, 'CVE Alerts');
+      // The menu click started the page at its top again.
+      await tester.ensureVisible(row);
+      await tester.pumpAndSettle();
       await tester.tap(row);
       await tester.pumpAndSettle();
       expect(feed, findsOneWidget);
@@ -1793,22 +1764,13 @@ void main() {
     ) async {
       await pumpHome(tester);
       // Scoped to the feed: other sections have lists too.
-      final feedList = find.descendant(
-        of: find
-            .ancestor(
-              of: find.byKey(
-                const ValueKey('feed-fixed-area'),
-                skipOffstage: false,
-              ),
-              matching: find.byType(Column, skipOffstage: false),
-            )
-            .first,
-        matching: find.byType(ListView, skipOffstage: false),
-        skipOffstage: false,
+      final feedList = find.ancestor(
+        of: find.byKey(const ValueKey('feed-top-area'), skipOffstage: false),
+        matching: find.byType(CustomScrollView, skipOffstage: false),
       );
       expect(feedList, findsOneWidget);
       ScrollController controller() =>
-          tester.widget<ListView>(feedList).controller!;
+          tester.widget<CustomScrollView>(feedList).controller!;
       controller().jumpTo(600);
       await tester.pumpAndSettle();
       final width = tester.getSize(feedList).width;
@@ -1816,8 +1778,11 @@ void main() {
 
       await nav(tester, 'CVE Alerts');
       expect(tester.getSize(feedList).width, width);
-      await nav(tester, 'All News');
+      await back(tester);
       expect(controller().offset, 600);
+      await nav(tester, 'CVE Alerts');
+      await nav(tester, 'All News');
+      expect(controller().offset, 0, reason: 'a menu click starts at the top');
     });
   });
 }

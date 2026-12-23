@@ -17,6 +17,7 @@ import '../widgets/main_app_bar.dart';
 import '../widgets/paywall_sheet.dart';
 import 'about_screen.dart';
 import 'cve_notifications_screen.dart';
+import 'desktop_page_scroll.dart';
 import 'desktop_sections.dart';
 import 'submit_screen.dart';
 
@@ -167,7 +168,7 @@ class SettingsScreen extends StatelessWidget {
           // In a desktop section the shell's header band is the only bar.
           ? null
           : AppBar(title: const Text('Settings')),
-      body: ListView(
+      body: DesktopPageScrollView.list(
         // No top padding: the first section title carries the 16dp itself, so
         // the strip above its glyphs can be subtracted from it.
         padding: const EdgeInsets.fromLTRB(16, 0, 16, _kSectionGap),

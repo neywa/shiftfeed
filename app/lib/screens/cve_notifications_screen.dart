@@ -19,6 +19,7 @@ import '../services/entitlement_service.dart';
 import '../services/notification_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/paywall_sheet.dart';
+import 'desktop_page_scroll.dart';
 import 'desktop_sections.dart';
 
 class CveNotificationsScreen extends StatefulWidget {
@@ -75,14 +76,16 @@ class _CveNotificationsScreenState extends State<CveNotificationsScreen> {
           ? null
           : AppBar(title: const Text('CVE notifications')),
       body: !_loaded
-          ? const Center(
-              child: SizedBox(
-                width: 18,
-                height: 18,
-                child: CircularProgressIndicator(strokeWidth: 2),
+          ? DesktopPageScrollView.message(
+              child: const Center(
+                child: SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
               ),
             )
-          : ListView(
+          : DesktopPageScrollView.list(
               children: [
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),

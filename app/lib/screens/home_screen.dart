@@ -23,6 +23,7 @@ import '../theme/text_metrics.dart';
 import '../theme/theme_notifier.dart';
 import '../utils/open_article.dart';
 import '../widgets/article_card.dart';
+import '../widgets/back_to_top_button.dart';
 import '../widgets/brand_title.dart';
 import '../widgets/cve_record_row.dart'
     show CveBadge, CveSeverityLetter, cveHeaderStyle;
@@ -37,6 +38,7 @@ import '../widgets/sidebar_section_header.dart';
 import '../widgets/source_icon.dart';
 import 'bookmarks_screen.dart';
 import 'cve_screen.dart';
+import 'desktop_page_scroll.dart';
 import 'desktop_sections.dart';
 import 'nav_tabs.dart';
 import 'releases_screen.dart';
@@ -46,17 +48,22 @@ import 'versions_screen.dart';
 
 const double _desktopBreakpoint = 900;
 
-/// Width of the desktop right sidebar, shown beside every section.
+/// Width of the desktop left sidebar, and of the header band's wordmark
+/// slot above it.
+const double _kLeftSidebarWidth = 240;
+
+/// Width of the desktop right sidebar, shown beside every section, and of
+/// the header band's actions slot above it.
 const double _kRightSidebarWidth = 280;
 
-/// Font size of the desktop sidebar's wordmark. Its vertical [ProBadge] is
+/// Font size of the header band's wordmark. Its vertical [ProBadge] is
 /// sized off this so the two stay in step.
-const double _kSidebarWordmarkSize = 24;
+const double _kDesktopWordmarkSize = 24;
 
-/// Padding above and below the sidebar wordmark, inside the header band.
+/// Padding above and below the wordmark, inside the header band.
 const double _kDesktopHeaderPadding = 24;
 
-/// Height of the centre header band's search field.
+/// Height of the header band's search field.
 const double _kDesktopSearchHeight = 40;
 
 /// The desktop feed's side padding: the table sections' `hPad`, so the
@@ -69,10 +76,9 @@ const double _kFeedGap = 8;
 /// The least room the band leaves above and below the search field.
 const double _kDesktopSearchMinGap = 8;
 
-/// Height of the desktop header band: the sidebar's title block and the
-/// centre column's top bar, which must match so their dividers share a
-/// pixel row. 24 + the taller of the wordmark's line box and its PRO badge
-/// + 24, or the search field plus 8 above and below if that is more.
+/// Height of the desktop header band, without its divider: 24 + the taller
+/// of the wordmark's line box and its PRO badge + 24, or the search field
+/// plus 8 above and below if that is more.
 ///
 /// Measured, not computed: the wordmark's line box depends on the font's
 /// metrics, the ambient [DefaultTextStyle] and the text scale, the way
@@ -85,7 +91,7 @@ double desktopHeaderHeightOf(BuildContext context) {
       style: DefaultTextStyle.of(context).style.merge(
             const TextStyle(
               fontFamily: kFontSans,
-              fontSize: _kSidebarWordmarkSize,
+              fontSize: _kDesktopWordmarkSize,
               fontWeight: FontWeight.w700,
             ),
           ),
@@ -97,7 +103,7 @@ double desktopHeaderHeightOf(BuildContext context) {
     textDirection: TextDirection.ltr,
     textScaler: MediaQuery.textScalerOf(context),
   )..layout();
-  final content = math.max(painter.height, kFontBox * _kSidebarWordmarkSize);
+  final content = math.max(painter.height, kFontBox * _kDesktopWordmarkSize);
   painter.dispose();
   return math.max(
     _kDesktopHeaderPadding * 2 + content,
@@ -107,15 +113,6 @@ double desktopHeaderHeightOf(BuildContext context) {
 const Color _kReleaseGreen = Color(0xFF00AA44);
 const Color _kSecurityOrange = Color(0xFFFF6600);
 const String _kOcpVersionsSource = 'OCP Versions';
-
-
-/// The least room below the left panel's SOURCES heading at which the LINKS
-/// block ([LeftPanelLinks]) is pinned at the bottom of the panel, with the
-/// sources scrolling above it. LINKS is ~110dp tall, so 240 leaves the
-/// sources ~130dp, three to four rows even at text scale 1.3. With less room
-/// a pinned block would squeeze the sources to nothing, or overflow, so LINKS
-/// becomes the last item of the scrolling sources list instead.
-const double kLeftPanelLinksPinMinHeight = 240;
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -130,6 +127,14 @@ class _HomeScreenState extends State<HomeScreen> {
 
   final ArticleRepository _repository = ArticleRepository();
   final ScrollController _scrollController = ScrollController();
+
+  /// Desktop: everything below the header scrolls as one page. No page
+  /// registers with it on mobile.
+  late final DesktopPageScroll _pageScroll = DesktopPageScroll(
+    section: () => _desktopSection,
+    topRoute: (section) => _nestedObserver(section)?.top,
+    topPageRoute: (section) => _nestedObserver(section)?.topPage,
+  );
   final TextEditingController _searchController = TextEditingController();
 
   /// The desktop header band's text on the CVE section: a CVE number search
@@ -358,6 +363,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void dispose() {
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
+    _pageScroll.dispose();
     _searchController.dispose();
     _cveSearchController.dispose();
     _searchDebounce?.cancel();
@@ -369,6 +375,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _onScroll() {
     if (!_scrollController.hasClients) return;
+    // The desktop scroll view is there in the message states too (searching,
+    // empty, error): nothing to page.
+    if (_isSearching || _displayArticles.isEmpty) return;
     final position = _scrollController.position;
     if (position.pixels >= position.maxScrollExtent - _loadMoreThreshold &&
         !_isLoading &&
@@ -509,6 +518,9 @@ class _HomeScreenState extends State<HomeScreen> {
         if (!fromPullToRefresh) _isLoading = true;
         _loadFailed = false;
       });
+      // Desktop: a restarted list starts at its top. No page is registered
+      // on mobile.
+      _pageScroll.sectionToTop(DesktopSection.feed);
     } else {
       setState(() => _isLoading = true);
     }
@@ -603,6 +615,7 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() => _searchQuery = value);
 
     if (value.isEmpty) {
+      _pageScroll.sectionToTop(DesktopSection.feed);
       setState(() {
         _isSearchMode = false;
         _searchResults = [];
@@ -619,6 +632,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _performSearch(String query) async {
     if (query.isEmpty) return;
+    _pageScroll.sectionToTop(DesktopSection.feed);
     setState(() {
       _isSearchMode = true;
       _isSearching = true;
@@ -674,6 +688,8 @@ class _HomeScreenState extends State<HomeScreen> {
       offset: tagQuery.length,
     );
     _onSearchChanged(tagQuery);
+    // Desktop: at once, like every other start of the page.
+    if (_pageScroll.sectionToTop(DesktopSection.feed)) return;
     if (_scrollController.hasClients) {
       _scrollController.animateTo(
         0,
@@ -689,16 +705,21 @@ class _HomeScreenState extends State<HomeScreen> {
   /// bookmark states, because articles may have been removed there. What a
   /// nested Navigator has open (a CVE detail, About) is still open on
   /// return.
-  void _showSection(DesktopSection section) {
+  ///
+  /// The page starts at its top, also when the section was already showing.
+  /// Going back passes [toTop] false: it returns to where the user was.
+  void _showSection(DesktopSection section, {bool toTop = true}) {
     final previous = _desktopSection;
     if (section == previous) {
       // Clicked again: from a CVE detail back to the list, from About back
       // to Settings.
       _popToFirst(section);
-      return;
+    } else {
+      setState(() => _desktopSection = section);
+      if (previous == DesktopSection.saved) _loadBookmarkStates();
     }
-    setState(() => _desktopSection = section);
-    if (previous == DesktopSection.saved) _loadBookmarkStates();
+    _pageScroll.refresh();
+    if (toTop) _pageScroll.toTop();
   }
 
   /// The sections with their own Navigator, so a screen they push opens in
@@ -742,14 +763,15 @@ class _HomeScreenState extends State<HomeScreen> {
       nested.maybePop();
       return;
     }
-    _showSection(DesktopSection.feed);
+    _showSection(DesktopSection.feed, toTop: false);
   }
 
   /// A LATEST CVES row: the CVE section with that CVE's detail on top, so
   /// back lands on the list. After the frame, because on a first visit the
-  /// section's Navigator doesn't exist until then.
+  /// section's Navigator doesn't exist until then. The list under the
+  /// detail stays where it was.
   void _openCveDetail(String cveId) {
-    _showSection(DesktopSection.cves);
+    _showSection(DesktopSection.cves, toTop: false);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final cves = _cveNavigatorKey.currentState;
       if (!mounted || cves == null) return;
@@ -1200,31 +1222,58 @@ class _HomeScreenState extends State<HomeScreen> {
           if (_showTrialExpiredBanner) _buildTrialBanner(),
           // The other sections' screens bring their own banner.
           if (_desktopSection == DesktopSection.feed) const OfflineBanner(),
+          // One band over all three columns, on every section.
+          _buildDesktopTopBar(),
           Expanded(
-            child: Row(
-              children: [
-                _buildLeftSidebar(),
-                // The header band spans the centre column on every section,
-                // level with the sidebar's title block.
-                Expanded(
-                  child: Column(
-                    children: [
-                      _buildDesktopTopBar(),
-                      Expanded(
-                        child: DesktopSectionStack(
+            // All three columns scroll as one page.
+            child: DesktopPageFrame(
+              scroll: _pageScroll,
+              child: Row(
+                // The side columns shrink-wrap: without this a short one
+                // would float in the middle of a tall window.
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildLeftSidebar(),
+                  Expanded(
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        DesktopSectionStack(
                           current: _desktopSection,
                           builder: _buildDesktopSection,
                           onBack: _onDesktopBack,
+                          scroll: _pageScroll,
                         ),
-                      ),
-                    ],
+                        Positioned(
+                          right: BackToTopButton.inset,
+                          bottom: BackToTopButton.inset,
+                          child: _buildBackToTop(),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                _buildRightSidebar(),
-              ],
+                  _buildRightSidebar(),
+                ],
+              ),
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  /// Floats over the centre column, on every section and sub-page.
+  Widget _buildBackToTop() {
+    return Actions(
+      actions: _pageScroll.scrollActions,
+      child: ValueListenableBuilder<bool>(
+        valueListenable: _pageScroll.showBackToTop,
+        builder: (context, visible, _) => BackToTopButton(
+          visible: visible,
+          onPressed: () => _pageScroll.backToTop(
+            animate: !MediaQuery.disableAnimationsOf(context),
+          ),
+        ),
       ),
     );
   }
@@ -1297,6 +1346,7 @@ class _HomeScreenState extends State<HomeScreen> {
   /// A nested Navigator pushed, popped, removed or replaced a route.
   /// After the frame, because that can happen during a build.
   void _onNestedStackChanged() {
+    _pageScroll.refresh();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) setState(() {});
     });
@@ -1316,10 +1366,13 @@ class _HomeScreenState extends State<HomeScreen> {
       DesktopSection.versions ||
       DesktopSection.cves ||
       DesktopSection.releases =>
-        () => setState(
-              () => _refreshTokens[section] =
-                  (_refreshTokens[section] ?? 0) + 1,
-            ),
+        () {
+          _pageScroll.toTop();
+          setState(
+            () => _refreshTokens[section] =
+                (_refreshTokens[section] ?? 0) + 1,
+          );
+        },
       DesktopSection.saved ||
       DesktopSection.submit ||
       DesktopSection.settings =>
@@ -1444,135 +1497,78 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  /// The menu, SOURCES and LINKS, one column in its natural height.
   Widget _buildLeftSidebar() {
     return Container(
-      width: 240,
+      width: _kLeftSidebarWidth,
       decoration: BoxDecoration(
         color: _surface,
         border: Border(right: BorderSide(color: _border)),
       ),
-      child: Column(
-        children: [
-          // As tall as the centre's header band, with the same divider.
-          _DesktopHeaderBox(
-            key: const ValueKey('desktop-sidebar-header'),
-            // The wordmark (and PRO badge) sit centred in the sidebar.
-            alignment: Alignment.center,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: _kDesktopHeaderPadding,
-              ),
-              child: GestureDetector(
-                onLongPress: kDebugMode ? _toggleDevPro : null,
-                behavior: HitTestBehavior.opaque,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Flexible(
-                      child: WordmarkText(
-                        fontSize: _kSidebarWordmarkSize,
-                        color: _textPrimary,
-                      ),
-                    ),
-                    if (_isPro) ...[
-                      const SizedBox(width: 6),
-                      const ProBadge.vertical(
-                        height: kFontBox * _kSidebarWordmarkSize,
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 16),
-            child: Column(
-              children: [
-                _navItem(
-                  icon: Icons.grid_view_rounded,
-                  label: 'All News',
-                  selected: _desktopSection == DesktopSection.feed &&
-                      _selectedSource == null,
-                  onTap: () => _showFeedFor(null),
-                ),
-                _sectionNavItem(
-                  icon: Icons.verified_outlined,
-                  label: 'OCP Versions',
-                  section: DesktopSection.versions,
-                ),
-                _sectionNavItem(
-                  icon: Icons.shield_outlined,
-                  label: 'CVE Alerts',
-                  section: DesktopSection.cves,
-                ),
-                _sectionNavItem(
-                  icon: Icons.new_releases_outlined,
-                  label: 'Releases',
-                  section: DesktopSection.releases,
-                ),
-                _sectionNavItem(
-                  icon: Icons.bookmark_outline,
-                  label: 'Saved',
-                  section: DesktopSection.saved,
-                ),
-                _sectionNavItem(
-                  icon: Icons.add_link_outlined,
-                  label: 'Submit a Link',
-                  section: DesktopSection.submit,
-                ),
-                _sectionNavItem(
-                  icon: Icons.settings_outlined,
-                  label: 'Settings',
-                  section: DesktopSection.settings,
-                ),
-              ],
-            ),
-          ),
-          Divider(color: _border, height: 1),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                'SOURCES',
-                style: AppTextStyles.sectionLabel.copyWith(color: _textMuted),
+      child: DesktopSideColumn(
+        scroll: _pageScroll,
+        controller: _pageScroll.left,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              child: Column(
+                children: [
+                  _navItem(
+                    icon: Icons.grid_view_rounded,
+                    label: 'All News',
+                    selected: _desktopSection == DesktopSection.feed &&
+                        _selectedSource == null,
+                    onTap: () => _showFeedFor(null),
+                  ),
+                  _sectionNavItem(
+                    icon: Icons.verified_outlined,
+                    label: 'OCP Versions',
+                    section: DesktopSection.versions,
+                  ),
+                  _sectionNavItem(
+                    icon: Icons.shield_outlined,
+                    label: 'CVE Alerts',
+                    section: DesktopSection.cves,
+                  ),
+                  _sectionNavItem(
+                    icon: Icons.new_releases_outlined,
+                    label: 'Releases',
+                    section: DesktopSection.releases,
+                  ),
+                  _sectionNavItem(
+                    icon: Icons.bookmark_outline,
+                    label: 'Saved',
+                    section: DesktopSection.saved,
+                  ),
+                  _sectionNavItem(
+                    icon: Icons.add_link_outlined,
+                    label: 'Submit a Link',
+                    section: DesktopSection.submit,
+                  ),
+                  _sectionNavItem(
+                    icon: Icons.settings_outlined,
+                    label: 'Settings',
+                    section: DesktopSection.settings,
+                  ),
+                ],
               ),
             ),
-          ),
-          Expanded(
-            // Where LINKS goes depends on the room below the SOURCES heading.
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                if (constraints.maxHeight >= kLeftPanelLinksPinMinHeight) {
-                  // Pinned at the bottom; the sources scroll above it.
-                  return Column(
-                    children: [
-                      Expanded(
-                        child: ListView(
-                          padding: EdgeInsets.zero,
-                          children: [
-                            for (final s in _sources) _sourceItem(s),
-                          ],
-                        ),
-                      ),
-                      const LeftPanelLinks(),
-                    ],
-                  );
-                }
-                // A short window: LINKS is the list's last item, so it never
-                // squeezes the sources or overflows.
-                return ListView(
-                  padding: EdgeInsets.zero,
-                  children: [
-                    for (final s in _sources) _sourceItem(s),
-                    const LeftPanelLinks(),
-                  ],
-                );
-              },
+            Divider(color: _border, height: 1),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'SOURCES',
+                  style: AppTextStyles.sectionLabel.copyWith(color: _textMuted),
+                ),
+              ),
             ),
-          ),
-        ],
+            for (final s in _sources) _sourceItem(s),
+            const LeftPanelLinks(),
+          ],
+        ),
       ),
     );
   }
@@ -1669,28 +1665,30 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   /// The feed section. The header band above it belongs to the shell
-  /// ([_buildDesktop]), shared by every section. The fixed area is built in
-  /// every state (loading, searching, empty, error, rows), so its divider
-  /// never moves; the states render below it.
+  /// ([_buildDesktop]), shared by every section.
+  ///
+  /// One scroll view in every state: the top area, then the cards or the
+  /// loading, searching, empty or error message. The top area is built in
+  /// all of them, so its divider never moves at the top of the page.
   Widget _buildDesktopMain() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _buildDesktopFeedFixedArea(),
-        Expanded(child: _buildDesktopFeedList()),
+    return DesktopPageScrollView(
+      controller: _scrollController,
+      slivers: [
+        SliverToBoxAdapter(child: _buildDesktopFeedTopArea()),
+        _buildDesktopFeedBody(),
       ],
     );
   }
 
-  /// The feed's fixed area, in the table sections' collapsed shape
+  /// The feed's top area, in the table sections' collapsed shape
   /// (CLAUDE.md, "One divider position"): [_kFeedGap], one row exactly
   /// [FilterPill.heightOf] high holding LATEST / TOP, then the header band
   /// ([_kFeedGap], the header line, [_kFeedGap], the divider). So the
   /// feed's divider sits at the same y as the CVE, releases and versions
-  /// dividers. Opaque; the list below clips at it.
-  Widget _buildDesktopFeedFixedArea() {
+  /// dividers. It scrolls away with the cards.
+  Widget _buildDesktopFeedTopArea() {
     return ColoredBox(
-      key: const ValueKey('feed-fixed-area'),
+      key: const ValueKey('feed-top-area'),
       color: bgOf(context),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1824,12 +1822,15 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  /// The centre column's header band, on every section, and the only bar on
-  /// desktop: the sections drop their AppBars inside [DesktopSectionScope].
+  /// The header band across the whole window, on every section, and the
+  /// only bar on desktop: the sections drop their AppBars inside
+  /// [DesktopSectionScope]. Three slots, as wide as the columns below them:
+  /// the wordmark, Back and search, and the actions.
+  ///
   /// Search acts on the feed and the CVE list only. Elsewhere it is
   /// disabled, not dropped, in its own [DesktopSearchMode.none] field that
   /// says so (the feed's text stays underneath); see [DesktopSearchField]
-  /// for the four states. A Back arrow leads the row while the current
+  /// for the four states. A Back arrow leads its slot while the current
   /// section's nested Navigator has a page open.
   Widget _buildDesktopTopBar() {
     final onFeed = _desktopSection == DesktopSection.feed;
@@ -1848,89 +1849,144 @@ class _HomeScreenState extends State<HomeScreen> {
     final backTarget = _desktopBackTarget();
     return _DesktopHeaderBox(
       key: const ValueKey('desktop-header-band'),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20),
+      child: Row(
+        children: [
+          SizedBox(
+            key: const ValueKey('desktop-header-wordmark'),
+            width: _kLeftSidebarWidth,
+            child: Center(child: _buildDesktopWordmark()),
+          ),
+          Expanded(
+            key: const ValueKey('desktop-header-centre'),
+            child: Padding(
+              // The sections' own side padding, so the field starts at
+              // their content's left edge.
+              padding: const EdgeInsets.symmetric(horizontal: _kFeedHPad),
+              child: Row(
+                children: [
+                  // The sections have no AppBars on desktop, so a sub-page's
+                  // Back is here. No arrow, and no gap, without one.
+                  if (backTarget != null) ...[
+                    IconButton(
+                      key: const ValueKey('desktop-header-back'),
+                      icon: Icon(Icons.arrow_back, color: _textSecondary),
+                      tooltip: 'Back',
+                      onPressed: () => backTarget.maybePop(),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  Expanded(
+                    child: DesktopSearchField(
+                      // Per mode: a switch builds a new, unfocused field.
+                      key: ValueKey('desktop-search-field-${searchMode.name}'),
+                      mode: searchMode,
+                      enabled: searchEnabled,
+                      height: _kDesktopSearchHeight,
+                      controller: switch (searchMode) {
+                        DesktopSearchMode.feed => _searchController,
+                        DesktopSearchMode.cves => _cveSearchController,
+                        DesktopSearchMode.none => null,
+                      },
+                      onChanged: switch (searchMode) {
+                        DesktopSearchMode.feed => _onSearchChanged,
+                        DesktopSearchMode.cves =>
+                          (v) => setState(() => _cveSearchQuery = v),
+                        DesktopSearchMode.none => null,
+                      },
+                      onClear: switch (searchMode) {
+                        DesktopSearchMode.feed => _clearSearch,
+                        DesktopSearchMode.cves => _clearCveSearch,
+                        DesktopSearchMode.none => null,
+                      },
+                      hint: switch (searchMode) {
+                        DesktopSearchMode.feed => 'Search articles or #tag...',
+                        DesktopSearchMode.cves =>
+                          searchEnabled
+                              ? 'Search CVE number, e.g. 2026-1234'
+                              : 'Go back to the list to search',
+                        DesktopSearchMode.none => 'No search on this screen',
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          SizedBox(
+            key: const ValueKey('desktop-header-actions'),
+            width: _kRightSidebarWidth,
+            child: Padding(
+              padding: const EdgeInsets.only(right: 20),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  IconButton(
+                    icon: Icon(Icons.refresh, color: _textSecondary),
+                    tooltip: 'Refresh',
+                    onPressed: _desktopRefreshHandler(),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.auto_awesome, size: 18, color: kRed),
+                    onPressed: _openDigest,
+                    tooltip: 'AI Daily Briefing',
+                  ),
+                  const SizedBox(width: 4),
+                  IconButton(
+                    icon: Icon(Icons.notifications_none, color: _textSecondary),
+                    onPressed: null,
+                  ),
+                  const SizedBox(width: 8),
+                  Consumer<ThemeNotifier>(
+                    builder: (context, notifier, _) => IconButton(
+                      icon: Icon(
+                        notifier.isDark ? Icons.light_mode : Icons.dark_mode,
+                        size: 18,
+                        color: _textSecondary,
+                      ),
+                      onPressed: notifier.toggle,
+                      tooltip: notifier.isDark ? 'Light mode' : 'Dark mode',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// The header band's wordmark and PRO badge. The long press is the
+  /// debug-only Pro override.
+  Widget _buildDesktopWordmark() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: _kDesktopHeaderPadding),
+      child: GestureDetector(
+        onLongPress: kDebugMode ? _toggleDevPro : null,
+        behavior: HitTestBehavior.opaque,
         child: Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            // The sections have no AppBars on desktop, so a sub-page's
-            // Back is here. No arrow, and no gap, without one.
-            if (backTarget != null) ...[
-              IconButton(
-                key: const ValueKey('desktop-header-back'),
-                icon: Icon(Icons.arrow_back, color: _textSecondary),
-                tooltip: 'Back',
-                onPressed: () => backTarget.maybePop(),
+            Flexible(
+              child: WordmarkText(
+                fontSize: _kDesktopWordmarkSize,
+                color: _textPrimary,
               ),
-              const SizedBox(width: 8),
+            ),
+            if (_isPro) ...[
+              const SizedBox(width: 6),
+              const ProBadge.vertical(
+                height: kFontBox * _kDesktopWordmarkSize,
+              ),
             ],
-            Expanded(
-              child: DesktopSearchField(
-                // Per mode: a section switch builds a new, unfocused field.
-                key: ValueKey('desktop-search-field-${searchMode.name}'),
-                mode: searchMode,
-                enabled: searchEnabled,
-                height: _kDesktopSearchHeight,
-                controller: switch (searchMode) {
-                  DesktopSearchMode.feed => _searchController,
-                  DesktopSearchMode.cves => _cveSearchController,
-                  DesktopSearchMode.none => null,
-                },
-                onChanged: switch (searchMode) {
-                  DesktopSearchMode.feed => _onSearchChanged,
-                  DesktopSearchMode.cves =>
-                    (v) => setState(() => _cveSearchQuery = v),
-                  DesktopSearchMode.none => null,
-                },
-                onClear: switch (searchMode) {
-                  DesktopSearchMode.feed => _clearSearch,
-                  DesktopSearchMode.cves => _clearCveSearch,
-                  DesktopSearchMode.none => null,
-                },
-                hint: switch (searchMode) {
-                  DesktopSearchMode.feed => 'Search articles or #tag...',
-                  DesktopSearchMode.cves =>
-                    searchEnabled
-                        ? 'Search CVE number, e.g. 2026-1234'
-                        : 'Go back to the list to search',
-                  DesktopSearchMode.none => 'No search on this screen',
-                },
-              ),
-            ),
-            const SizedBox(width: 16),
-            IconButton(
-              icon: Icon(Icons.refresh, color: _textSecondary),
-              tooltip: 'Refresh',
-              onPressed: _desktopRefreshHandler(),
-            ),
-            IconButton(
-              icon: const Icon(Icons.auto_awesome, size: 18, color: kRed),
-              onPressed: _openDigest,
-              tooltip: 'AI Daily Briefing',
-            ),
-            const SizedBox(width: 4),
-            IconButton(
-              icon: Icon(Icons.notifications_none, color: _textSecondary),
-              onPressed: null,
-            ),
-            const SizedBox(width: 8),
-            Consumer<ThemeNotifier>(
-              builder: (context, notifier, _) => IconButton(
-                icon: Icon(
-                  notifier.isDark ? Icons.light_mode : Icons.dark_mode,
-                  size: 18,
-                  color: _textSecondary,
-                ),
-                onPressed: notifier.toggle,
-                tooltip: notifier.isDark ? 'Light mode' : 'Dark mode',
-              ),
-            ),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildDesktopFeedList() {
+  /// The state shown in place of the cards, or null when there are cards.
+  Widget? _buildDesktopFeedMessage() {
     if (_isSearchMode && _isSearching) {
       return Center(
         child: Column(
@@ -1979,6 +2035,17 @@ class _HomeScreenState extends State<HomeScreen> {
       );
     }
 
+    return null;
+  }
+
+  /// The feed below its top area, as one sliver: the cards, or the
+  /// state's message filling the rest of the viewport.
+  Widget _buildDesktopFeedBody() {
+    final message = _buildDesktopFeedMessage();
+    if (message != null) {
+      return SliverFillRemaining(hasScrollBody: false, child: message);
+    }
+
     final showLoader = _isLoading && !_isSearchMode;
     final showFreeLimit = !_isSearchMode &&
         !_isLoading &&
@@ -1988,38 +2055,39 @@ class _HomeScreenState extends State<HomeScreen> {
         (showLoader ? 1 : 0) +
         (showFreeLimit ? 1 : 0);
 
-    return ListView.builder(
-      controller: _scrollController,
+    return SliverPadding(
       padding: const EdgeInsets.fromLTRB(
         _kFeedHPad,
         _kFeedGap,
         _kFeedHPad,
         20,
       ),
-      itemCount: listItemCount,
-      itemBuilder: (context, index) {
-        if (index >= _displayArticles.length) {
-          if (showFreeLimit && index == _displayArticles.length) {
-            return _buildFreeLimitTile();
+      sliver: SliverList.builder(
+        itemCount: listItemCount,
+        itemBuilder: (context, index) {
+          if (index >= _displayArticles.length) {
+            if (showFreeLimit && index == _displayArticles.length) {
+              return _buildFreeLimitTile();
+            }
+            return const Padding(
+              padding: EdgeInsets.symmetric(vertical: 16),
+              child: Center(child: _PollingIndicator()),
+            );
           }
-          return const Padding(
-            padding: EdgeInsets.symmetric(vertical: 16),
-            child: Center(child: _PollingIndicator()),
+          final article = _displayArticles[index];
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: ArticleCard(
+              article: article,
+              onTap: () => _onArticleTap(article, desktop: true),
+              showBookmarkButton: true,
+              isBookmarked: _bookmarkStates[article.url] ?? false,
+              onBookmarkToggle: () => _toggleBookmark(article),
+              onTagTap: _onArticleTagTap,
+            ),
           );
-        }
-        final article = _displayArticles[index];
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: ArticleCard(
-            article: article,
-            onTap: () => _onArticleTap(article, desktop: true),
-            showBookmarkButton: true,
-            isBookmarked: _bookmarkStates[article.url] ?? false,
-            onBookmarkToggle: () => _toggleBookmark(article),
-            onTagTap: _onArticleTagTap,
-          ),
-        );
-      },
+        },
+      ),
     );
   }
 
@@ -2037,8 +2105,10 @@ class _HomeScreenState extends State<HomeScreen> {
         color: _surface,
         border: Border(left: BorderSide(color: _border)),
       ),
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 81, 20, 20),
+      child: DesktopSideColumn(
+        scroll: _pageScroll,
+        controller: _pageScroll.right,
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -2104,13 +2174,6 @@ class _HomeScreenState extends State<HomeScreen> {
                       final tagQuery = '#$tag';
                       _searchController.text = tagQuery;
                       _onSearchChanged(tagQuery);
-                      if (_scrollController.hasClients) {
-                        _scrollController.animateTo(
-                          0,
-                          duration: const Duration(milliseconds: 300),
-                          curve: Curves.easeOut,
-                        );
-                      }
                     },
                     child: MouseRegion(
                       cursor: SystemMouseCursors.click,
@@ -2336,61 +2399,66 @@ class _PollingIndicator extends StatelessWidget {
 class _CanPopObserver extends NavigatorObserver {
   final VoidCallback onChange;
 
-  /// The Navigator's top route. The first `pages:` route arrives as a push.
-  Route<dynamic>? top;
+  /// The Navigator's routes, bottom first. The first `pages:` route arrives
+  /// as a push.
+  final List<Route<dynamic>> _routes = [];
 
   _CanPopObserver(this.onChange);
 
+  /// The top route, a sheet included.
+  Route<dynamic>? get top => _routes.lastOrNull;
+
+  /// The topmost page: what is showing, under a sheet too.
+  Route<dynamic>? get topPage => _routes.whereType<PageRoute>().lastOrNull;
+
   @override
   void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
-    top = route;
+    // A Navigator built anew (the window crossed 900dp) starts over.
+    if (previousRoute == null) _routes.clear();
+    _routes.add(route);
     onChange();
   }
 
   @override
   void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
-    if (identical(route, top)) top = previousRoute;
+    _routes.remove(route);
     onChange();
   }
 
   @override
   void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
-    if (identical(route, top)) top = previousRoute;
+    _routes.remove(route);
     onChange();
   }
 
   @override
   void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
-    if (identical(oldRoute, top)) top = newRoute;
+    final i = oldRoute == null ? -1 : _routes.indexOf(oldRoute);
+    if (newRoute != null && i >= 0) _routes[i] = newRoute;
     onChange();
   }
 }
 
-/// The desktop header band's box: [desktopHeaderHeightOf] tall, its child
-/// placed by [alignment] (centre-left by default), then a 1px divider. The
-/// sidebar's title block (centred) and the centre column's top bar both use
-/// it, so their dividers sit on one pixel row by construction.
+/// The desktop header band's box: [desktopHeaderHeightOf] tall on [bgOf],
+/// then a 1px divider, both as wide as the window.
 class _DesktopHeaderBox extends StatelessWidget {
   final Widget child;
-  final AlignmentGeometry alignment;
 
-  const _DesktopHeaderBox({
-    super.key,
-    required this.child,
-    this.alignment = Alignment.centerLeft,
-  });
+  const _DesktopHeaderBox({super.key, required this.child});
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        SizedBox(
-          height: desktopHeaderHeightOf(context),
-          child: Align(alignment: alignment, child: child),
-        ),
-        Divider(height: 1, color: borderOf(context)),
-      ],
+    // A Material, not a ColoredBox, which would paint over the icon
+    // buttons' hover and splash.
+    return Material(
+      color: bgOf(context),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(height: desktopHeaderHeightOf(context), child: child),
+          Divider(height: 1, color: borderOf(context)),
+        ],
+      ),
     );
   }
 }

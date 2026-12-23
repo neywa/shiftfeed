@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../theme/app_theme.dart';
+import 'desktop_page_scroll.dart';
 import 'desktop_sections.dart';
 
 class SubmitScreen extends StatefulWidget {
@@ -147,7 +148,7 @@ class _SubmitScreenState extends State<SubmitScreen> {
                 child: Container(height: 1, color: kRed),
               ),
             ),
-      body: SingleChildScrollView(
+      body: DesktopPageScrollView.box(
         padding: const EdgeInsets.all(20),
         child: _submitted
             ? _buildSuccess(primary, secondary)

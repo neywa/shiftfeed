@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'desktop_page_scroll.dart';
+
 /// What the desktop shell's centre column can show. Picked from the left
 /// nav and from the right sidebar's VIEW ALL headers.
 ///
@@ -40,11 +42,16 @@ class DesktopSectionStack extends StatefulWidget {
   /// hidden sections are still mounted, so one press would act twice.
   final VoidCallback onBack;
 
+  /// The shell's whole-page scrolling, handed to every section's pages.
+  /// Null in a test that pumps the stack alone.
+  final DesktopPageScroll? scroll;
+
   const DesktopSectionStack({
     super.key,
     required this.current,
     required this.builder,
     required this.onBack,
+    this.scroll,
   });
 
   @override
@@ -68,28 +75,30 @@ class _DesktopSectionStackState extends State<DesktopSectionStack> {
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop && !onFeed) widget.onBack();
       },
-      child: DesktopSectionScope(
-        // The shell's header band sits above the sections and owns the top
-        // edge. Until the sections dropped their AppBars, each AppBar ate
-        // the top inset; without one, a ListView would pad by it again.
-        child: MediaQuery.removePadding(
-          context: context,
-          removeTop: true,
-          child: IndexedStack(
-            index: widget.current.index,
-            sizing: StackFit.expand,
-            children: [
-              for (final section in DesktopSection.values)
-                // IndexedStack hides the others from paint, taps and
-                // semantics, but leaves them reachable with the Tab key.
-                ExcludeFocus(
-                  excluding: section != widget.current,
-                  child: _visited.contains(section)
-                      ? widget.builder(section)
-                      : const SizedBox.shrink(),
-                ),
-            ],
-          ),
+      // The shell's header band sits above the sections and owns the top
+      // edge. Until the sections dropped their AppBars, each AppBar ate
+      // the top inset; without one, a ListView would pad by it again.
+      child: MediaQuery.removePadding(
+        context: context,
+        removeTop: true,
+        child: IndexedStack(
+          index: widget.current.index,
+          sizing: StackFit.expand,
+          children: [
+            for (final section in DesktopSection.values)
+              // IndexedStack hides the others from paint, taps and
+              // semantics, but leaves them reachable with the Tab key.
+              ExcludeFocus(
+                excluding: section != widget.current,
+                child: _visited.contains(section)
+                    ? DesktopSectionScope(
+                        section: section,
+                        scroll: widget.scroll,
+                        child: widget.builder(section),
+                      )
+                    : const SizedBox.shrink(),
+              ),
+          ],
         ),
       ),
     );
@@ -105,11 +114,27 @@ class _DesktopSectionStackState extends State<DesktopSectionStack> {
 /// header band is the only bar, and it carries the Back arrow when a
 /// nested Navigator has a page open.
 class DesktopSectionScope extends InheritedWidget {
-  const DesktopSectionScope({super.key, required super.child});
+  final DesktopSection section;
+
+  /// What a page registers its scroll view with ([DesktopPageScrollView]).
+  final DesktopPageScroll? scroll;
+
+  const DesktopSectionScope({
+    super.key,
+    required this.section,
+    this.scroll,
+    required super.child,
+  });
 
   static DesktopSectionScope? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<DesktopSectionScope>();
 
+  /// The same question from an event handler or `initState`, without a
+  /// dependency.
+  static bool contains(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<DesktopSectionScope>() != null;
+
   @override
-  bool updateShouldNotify(DesktopSectionScope oldWidget) => false;
+  bool updateShouldNotify(DesktopSectionScope oldWidget) =>
+      section != oldWidget.section || scroll != oldWidget.scroll;
 }
