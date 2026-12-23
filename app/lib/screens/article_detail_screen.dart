@@ -7,6 +7,7 @@ import 'package:webview_flutter_android/webview_flutter_android.dart';
 
 import '../models/article.dart';
 import '../models/ocp_version.dart';
+import '../theme/app_theme.dart';
 
 const List<String> _monthAbbr = [
   'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
@@ -320,7 +321,7 @@ class _ArticleDetailScreenState extends State<ArticleDetailScreen> {
                         label: Text(article.source),
                         backgroundColor: sourceColor.withValues(alpha: 0.15),
                         labelStyle: TextStyle(
-                          color: sourceColor,
+                          color: accentTextOf(context, sourceColor),
                           fontWeight: FontWeight.w600,
                         ),
                         side: BorderSide(

@@ -249,7 +249,7 @@ class CveBadge extends StatelessWidget {
         label,
         style: TextStyle(
           fontSize: 9,
-          color: color,
+          color: accentTextOf(context, color),
           fontWeight: FontWeight.w700,
           letterSpacing: 1,
         ),

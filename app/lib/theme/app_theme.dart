@@ -100,6 +100,41 @@ Color maxContrastOn(Color fill) {
   return vsBlack >= vsWhite ? Colors.black : Colors.white;
 }
 
+double _contrast(Color a, Color b) {
+  final la = a.computeLuminance();
+  final lb = b.computeLuminance();
+  return la > lb ? (la + 0.05) / (lb + 0.05) : (lb + 0.05) / (la + 0.05);
+}
+
+/// The text colour for a small label in [accent]: a badge, a #tag, a chip.
+/// The raw accents are far too faint as text (amber on its own tint is
+/// 1.60:1 in the light theme), and small text needs 4.5:1.
+///
+/// Mixes [accent] towards black (light theme) or white (dark theme) in 5%
+/// steps and returns the first colour that is at least 4.5:1 on all three
+/// backgrounds such a label sits on: a 15% tint of [accent] over
+/// [surfaceOf], [surfaceOf] itself, and [surface2Of]. An accent that
+/// already passes comes back unchanged.
+///
+/// **Text only.** Fills, borders, stripes, dots and icons keep the raw
+/// accent. (The sidebar's COPY chip is the one exception: its tiny icon
+/// matches its label.) Text on a *solid* accent fill is [onAccent].
+/// `test/accent_text_test.dart` pins this.
+Color accentTextOf(BuildContext context, Color accent) {
+  final surface = surfaceOf(context);
+  final backgrounds = [
+    Color.alphaBlend(accent.withValues(alpha: 0.15), surface),
+    surface,
+    surface2Of(context),
+  ];
+  final target = isDark(context) ? Colors.white : Colors.black;
+  for (var step = 0; step < 20; step++) {
+    final color = step == 0 ? accent : Color.lerp(accent, target, step / 20)!;
+    if (backgrounds.every((bg) => _contrast(color, bg) >= 4.5)) return color;
+  }
+  return target;
+}
+
 /// Named text styles that aren't part of the Material [TextTheme].
 class AppTextStyles {
   AppTextStyles._();

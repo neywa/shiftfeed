@@ -283,9 +283,9 @@ class _DigestScreenState extends State<DigestScreen> {
     if (line.startsWith('⚠️')) {
       return Text(
         line,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 13,
-          color: _kSecurityOrange,
+          color: accentTextOf(context, _kSecurityOrange),
           height: 1.6,
         ),
       );
@@ -294,9 +294,9 @@ class _DigestScreenState extends State<DigestScreen> {
     if (line.startsWith('🚀')) {
       return Text(
         line,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 13,
-          color: _kReleaseGreen,
+          color: accentTextOf(context, _kReleaseGreen),
           height: 1.6,
         ),
       );
