@@ -176,21 +176,29 @@ class ArticleCard extends StatelessWidget {
     return SourceIcon(article.source, size: _kSourceIconSize, radius: 4);
   }
 
-  Widget? _buildBadge() {
+  Widget? _buildBadge(BuildContext context) {
     final severity = _severity;
     if (severity != null) {
-      return _badge(label: severity, color: _severityColor(severity));
+      return _badge(
+        context,
+        label: severity,
+        color: _severityColor(severity),
+      );
     }
     if (_isSecurity) {
-      return _badge(label: 'SECURITY', color: _kSecurityOrange);
+      return _badge(context, label: 'SECURITY', color: _kSecurityOrange);
     }
     if (_isRelease) {
-      return _badge(label: 'RELEASE', color: _kReleaseGreen);
+      return _badge(context, label: 'RELEASE', color: _kReleaseGreen);
     }
     return null;
   }
 
-  Widget _badge({required String label, required Color color}) {
+  Widget _badge(
+    BuildContext context, {
+    required String label,
+    required Color color,
+  }) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
       decoration: BoxDecoration(
@@ -202,7 +210,7 @@ class ArticleCard extends StatelessWidget {
         label,
         style: TextStyle(
           fontSize: 9,
-          color: color,
+          color: accentTextOf(context, color),
           fontWeight: FontWeight.w700,
           letterSpacing: 1.0,
         ),
@@ -249,7 +257,7 @@ class ArticleCard extends StatelessWidget {
 
     final when = article.publishedAt ?? article.createdAt;
     final visibleTags = article.tags.take(2).toList();
-    final badge = _buildBadge();
+    final badge = _buildBadge(context);
     final hasTags = visibleTags.isNotEmpty;
     // The badge, tags and bookmark sit in a single footer row below the
     // title. The header keeps only icon · name · time.
@@ -409,7 +417,7 @@ class _TagPill extends StatelessWidget {
     final label = Text(
       '#$tag',
       style: TextStyle(
-        color: color,
+        color: accentTextOf(context, color),
         fontSize: _kTagSize,
         fontWeight: FontWeight.w600,
       ),

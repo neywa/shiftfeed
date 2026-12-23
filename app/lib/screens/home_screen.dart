@@ -2195,7 +2195,9 @@ class _HomeScreenState extends State<HomeScreen> {
                           '#$tag',
                           style: TextStyle(
                             fontSize: 11,
-                            color: isSelected ? kRed : _textSecondary,
+                            color: isSelected
+                                ? accentTextOf(context, kRed)
+                                : _textSecondary,
                             letterSpacing: 0.5,
                             fontWeight: isSelected
                                 ? FontWeight.w600
@@ -2346,7 +2348,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 style: TextStyle(
                   fontSize: 10,
                   letterSpacing: 1.5,
-                  color: statusColor,
+                  color: accentTextOf(context, statusColor),
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -2640,14 +2642,18 @@ class LatestOcpReleasesSidebar extends StatelessWidget {
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
-                children: const [
-                  Icon(Icons.copy, size: 10, color: Color(0xFF00AA44)),
-                  SizedBox(width: 3),
+                children: [
+                  Icon(
+                    Icons.copy,
+                    size: 10,
+                    color: accentTextOf(context, _kReleaseGreen),
+                  ),
+                  const SizedBox(width: 3),
                   Text(
                     'COPY',
                     style: TextStyle(
                       fontSize: 9,
-                      color: Color(0xFF00AA44),
+                      color: accentTextOf(context, _kReleaseGreen),
                       fontWeight: FontWeight.w700,
                       letterSpacing: 1.0,
                     ),
