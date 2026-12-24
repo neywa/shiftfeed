@@ -1,7 +1,7 @@
 """In-memory stand-in for the supabase client, enough for the VEX store.
 
 Supports ``table(t).select(cols, count=...).eq().neq().in_().filter()
-.is_().gte().order().limit().range().execute()``, ``upsert(rows,
+.is_().gte().like().not_.like().or_().order().limit().range().execute()``, ``upsert(rows,
 on_conflict=..., returning=...)``, ``update(values).<filters>`` and ``delete().eq()``, with
 the phase9 primary keys and the cve_product_status cascade. No network.
 """
@@ -21,6 +21,7 @@ PRIMARY_KEYS = {
     "vex_sync_state": ("id",),
     "vex_sync_failures": ("path",),
     "articles": ("url",),
+    "digests": ("digest_date",),
 }
 
 
@@ -63,7 +64,7 @@ class _Query:
         self.filters = []
         self.window = None
         self.count = None
-        self.ordering = None
+        self.ordering = []
         self.max_rows = None
         self.values = None
 
@@ -77,6 +78,7 @@ class _Query:
         return self
 
     def upsert(self, rows, on_conflict="", returning=None, **_):
+        rows = [rows] if isinstance(rows, dict) else rows
         self.op, self.rows, self.on_conflict = "upsert", rows, on_conflict
         return self
 
@@ -125,8 +127,29 @@ class _Query:
         )
         return self
 
+    def like(self, column, pattern):
+        assert pattern.endswith("%"), "only prefix patterns are supported"
+        prefix = pattern[:-1]
+        assert not set(prefix) & set("%_*\\"), pattern
+        self.filters.append(lambda r: r[column].startswith(prefix))
+        return self
+
+    @property
+    def not_(self):
+        return _Not(self)
+
+    def or_(self, filters):
+        """``column.is.null`` and ``column.eq.value`` terms only."""
+        tests = []
+        for term in filters.split(","):
+            column, operator, value = term.split(".", 2)
+            assert (operator, value) == ("is", "null") or operator == "eq", term
+            tests.append((column, None if operator == "is" else value))
+        self.filters.append(lambda r: any(r.get(c) == v for c, v in tests))
+        return self
+
     def order(self, column, desc=False, **_):
-        self.ordering = (column, desc)
+        self.ordering.append((column, desc))
         return self
 
     def limit(self, n):
@@ -147,10 +170,10 @@ class _Query:
         if client.fail is not None and client.fail(self):
             raise FakeError(f"injected failure on {self.op} {self.table}")
         if self.op == "select":
-            cols = self.columns.split(",")
+            cols = [c.strip() for c in self.columns.split(",")]
             matched = [r for _, r in sorted(store.items()) if self._match(r)]
-            if self.ordering:
-                column, desc = self.ordering
+            # last key first: each sort is stable, so the first key wins
+            for column, desc in reversed(self.ordering):
                 # nulls last ascending, like Postgres
                 matched.sort(
                     key=lambda r: (r.get(column) is None,
@@ -195,6 +218,17 @@ class _Query:
                     del streams[key]
             return SimpleNamespace(data=[])
         raise AssertionError(f"no op on {self.table}")
+
+
+class _Not:
+    def __init__(self, query):
+        self.query = query
+
+    def like(self, column, pattern):
+        self.query.like(column, pattern)
+        test = self.query.filters.pop()
+        self.query.filters.append(lambda r: not test(r))
+        return self.query
 
 
 class FakeClient:
