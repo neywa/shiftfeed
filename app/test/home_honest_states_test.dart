@@ -5,7 +5,9 @@
 // - a failed search is an error with a retry, not "no results", and an older
 //   answer or error never replaces a newer search;
 // - Refresh, Retry and pull to refresh bring back blocks that failed at
-//   launch, and nothing is requested twice.
+//   launch, and nothing is requested twice;
+// - the feed shows the highlighted source or tag, whatever order the answers
+//   come in, and Refresh repeats a search that is showing.
 //
 // Supabase runs against a fake HTTP client. Every response stays under
 // 10 kB: past that, postgrest decodes in an isolate, which never finishes
@@ -20,6 +22,7 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shiftfeed/screens/desktop_page_scroll.dart';
 import 'package:shiftfeed/screens/home_screen.dart';
+import 'package:shiftfeed/services/entitlement_service.dart';
 import 'package:shiftfeed/theme/theme_notifier.dart';
 import 'package:shiftfeed/widgets/article_card.dart';
 import 'package:shiftfeed/widgets/cve_record_row.dart';
@@ -102,6 +105,12 @@ class _FakeHttp extends http.BaseClient {
   /// While set, requests of that kind wait on it.
   final Map<_Kind, Completer<void>> holds = {};
 
+  /// Rows on the feed's first page; 30 is a full one. Later pages have 5.
+  int feedRows = 29;
+
+  /// Leads every feed and search title, so an answer tells its request.
+  String edition = '';
+
   /// While set, a search for that text waits on it.
   final Map<String, Completer<void>> searchHolds = {};
 
@@ -114,6 +123,36 @@ class _FakeHttp extends http.BaseClient {
     holds.clear();
     searchHolds.clear();
     searchAnswers.clear();
+    feedRows = 29;
+    edition = '';
+  }
+
+  /// The feed requests as `source or tag@offset`.
+  List<String> get feeds => [
+    for (final u in requests)
+      if (_Kind.of(u) == _Kind.feed)
+        '${_selection(u)}@${u.queryParameters['offset'] ?? '0'}',
+  ];
+
+  static String _selection(Uri u) {
+    final q = u.queryParameters;
+    if (q['source'] case final String s) return s.replaceFirst('eq.', '');
+    if (q['tags'] case final String t) {
+      return '#${RegExp('"(.*)"').firstMatch(t)![1]}';
+    }
+    return '';
+  }
+
+  List<Map<String, dynamic>> _feedRows(Uri u, String edition) {
+    final of = _selection(u);
+    final from = int.parse(u.queryParameters['offset'] ?? '0');
+    return [
+      for (var i = from; i < from + (from == 0 ? feedRows : 5); i++)
+        {
+          ..._article(i, '$edition${of.isEmpty ? '' : '$of '}article'),
+          if (of.startsWith('#')) 'tags': [of.substring(1)],
+        },
+    ];
   }
 
   void all(_Answer answer) {
@@ -146,12 +185,15 @@ class _FakeHttp extends http.BaseClient {
     final text = kind == _Kind.search ? _searchText(url) : '';
     // Decided when the request is sent, not when it is answered.
     final answer = searchAnswers[text] ?? answers[kind] ?? _Answer.rows;
+    final edition = this.edition;
     await holds[kind]?.future;
     await searchHolds[text]?.future;
     final rows = switch (kind) {
       _ when answer != _Answer.rows => const <Map<String, dynamic>>[],
-      _Kind.feed => [for (var i = 0; i < 29; i++) _article(i)],
-      _Kind.search => [for (var i = 0; i < 3; i++) _article(i, 'hit $text')],
+      _Kind.feed => _feedRows(url, edition),
+      _Kind.search => [
+        for (var i = 0; i < 3; i++) _article(i, '${edition}hit $text'),
+      ],
       _Kind.releases => [for (var i = 0; i < 3; i++) _article(i, 'release')],
       _Kind.counts => [
         for (var i = 0; i < 5; i++) {'source': 'Istio Blog'},
@@ -299,6 +341,15 @@ void main() {
   }
 
   const error = "Couldn't reach the server";
+
+  Future<void> pull(WidgetTester tester) async {
+    await tester.fling(
+      find.byType(RefreshIndicator).hitTestable().first,
+      const Offset(0, 500),
+      1000,
+    );
+    await settle(tester);
+  }
 
   group('side panel blocks without data', () {
     testWidgets('are hidden while loading, then appear', (tester) async {
@@ -826,15 +877,6 @@ void main() {
       skipOffstage: false,
     );
 
-    Future<void> pull(WidgetTester tester) async {
-      await tester.fling(
-        find.byType(RefreshIndicator).hitTestable().first,
-        const Offset(0, 500),
-        1000,
-      );
-      await settle(tester);
-    }
-
     testWidgets('phone: Retry brings the sources back', (tester) async {
       fake.all(_Answer.fail);
       await pumpHome(tester, width: 384);
@@ -867,6 +909,530 @@ void main() {
       await pull(tester);
       expect(fake.count(_Kind.feed), 3);
       expect(fake.onceCounts, phoneTwo);
+    });
+  });
+
+  final snack = find.textContaining("Couldn't refresh");
+  Finder first(String of) => find.text('${of.isEmpty ? '' : '$of '}article 0');
+
+  /// Makes the next feed request wait, and returns its release.
+  Completer<void> holdNextFeed() => fake.holds[_Kind.feed] = Completer();
+  void releaseLater() => fake.holds.remove(_Kind.feed);
+
+  Future<void> refresh(WidgetTester tester) async {
+    await tester.tap(find.byTooltip('Refresh'));
+    await settle(tester);
+  }
+
+  /// Free users stop at page one. Flipped back after the test:
+  /// EntitlementService is a singleton.
+  Future<void> asPro() async {
+    await EntitlementService.instance.toggleDevProOverride();
+    addTearDown(EntitlementService.instance.toggleDevProOverride);
+  }
+
+  Future<void> toEnd(WidgetTester tester) async {
+    for (var i = 0; i < 6; i++) {
+      final position = tester
+          .state<ScrollableState>(
+            find
+                .ancestor(
+                  of: find.byType(ArticleCard).first,
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+          )
+          .position;
+      position.jumpTo(position.maxScrollExtent);
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+  }
+
+  group('late feed answers', () {
+    Future<void> source(WidgetTester tester, String label) async {
+      await tester.tap(inside(left, find.text(label)));
+      await settle(tester);
+    }
+
+    Future<void> chip(WidgetTester tester, String label) async {
+      final pill = find.widgetWithText(FilterPill, label);
+      await tester.ensureVisible(pill);
+      await tester.tap(pill);
+      await settle(tester);
+    }
+
+    /// [older] and [newer] start a restart each; what the older one answers
+    /// never shows, whichever answers first. [newerIs] is the newer
+    /// selection, as in the titles; [never] the older one's.
+    Future<void> race(
+      WidgetTester tester, {
+      required _Answer late,
+      required bool olderFirst,
+      required Future<void> Function() older,
+      required Future<void> Function() newer,
+      required String newerIs,
+      required Finder never,
+      required bool desktop,
+    }) async {
+      fake.answers[_Kind.feed] = late;
+      final a = holdNextFeed();
+      await older();
+      fake.answers.remove(_Kind.feed);
+      final b = holdNextFeed();
+      await newer();
+      releaseLater();
+
+      void clean(String where) {
+        expect(never, findsNothing, reason: where);
+        expect(find.text(error), findsNothing, reason: where);
+        expect(find.text('No articles yet'), findsNothing, reason: where);
+        expect(snack, findsNothing, reason: where);
+      }
+
+      void loaded(String where) {
+        clean(where);
+        expect(first(newerIs), findsOneWidget, reason: where);
+        if (desktop) expect(count(tester), '29 ARTICLES', reason: where);
+      }
+
+      clean('both running');
+      if (olderFirst) {
+        a.complete();
+        await settle(tester);
+        clean('older answered');
+        expect(first(newerIs), findsNothing, reason: 'still loading');
+        if (desktop) expect(count(tester), isNull);
+        b.complete();
+        await settle(tester);
+        loaded('newer answered');
+      } else {
+        b.complete();
+        await settle(tester);
+        loaded('newer answered');
+        // An answer that counts reloads the source counts; a dropped one
+        // does nothing at all, also where its error would not be visible.
+        final counts = fake.count(_Kind.counts);
+        a.complete();
+        await settle(tester);
+        loaded('older answered last');
+        expect(fake.count(_Kind.counts), counts, reason: 'dropped');
+      }
+    }
+
+    for (final late in _Answer.values) {
+      for (final olderFirst in [true, false]) {
+        final how = '${late.name}, ${olderFirst ? 'first' : 'last'}';
+
+        testWidgets('guard: two source clicks, the older $how', (
+          tester,
+        ) async {
+          await pumpHome(tester);
+          await race(
+            tester,
+            late: late,
+            olderFirst: olderFirst,
+            older: () => source(tester, 'Istio Blog'),
+            newer: () => source(tester, 'Tekton Blog'),
+            newerIs: 'Tekton Blog',
+            never: first('Istio Blog'),
+            desktop: true,
+          );
+          expect(fake.feeds, ['@0', 'Istio Blog@0', 'Tekton Blog@0']);
+        });
+
+        testWidgets('guard: a Refresh, then a source click, the older $how', (
+          tester,
+        ) async {
+          await pumpHome(tester);
+          await race(
+            tester,
+            late: late,
+            olderFirst: olderFirst,
+            older: () => refresh(tester),
+            newer: () => source(tester, 'Tekton Blog'),
+            newerIs: 'Tekton Blog',
+            never: first(''),
+            desktop: true,
+          );
+        });
+
+        testWidgets('guard: phone, two tag chips, the older $how', (
+          tester,
+        ) async {
+          await pumpHome(tester, width: 384);
+          await race(
+            tester,
+            late: late,
+            olderFirst: olderFirst,
+            older: () => chip(tester, 'RELEASES'),
+            newer: () => chip(tester, 'SECURITY'),
+            newerIs: '#security',
+            never: first('#release'),
+            desktop: false,
+          );
+          expect(fake.feeds, ['@0', '#release@0', '#security@0']);
+        });
+      }
+    }
+
+    testWidgets('guard: a source and back to All News', (tester) async {
+      await pumpHome(tester);
+      await race(
+        tester,
+        late: _Answer.rows,
+        olderFirst: false,
+        older: () => source(tester, 'Istio Blog'),
+        newer: () => source(tester, 'All News'),
+        newerIs: '',
+        never: first('Istio Blog'),
+        desktop: true,
+      );
+    });
+
+    testWidgets('guard: phone, a pull overtaken by a tag', (tester) async {
+      await pumpHome(tester, width: 384);
+      await race(
+        tester,
+        late: _Answer.fail,
+        olderFirst: false,
+        older: () => pull(tester),
+        newer: () => chip(tester, 'SECURITY'),
+        newerIs: '#security',
+        never: first(''),
+        desktop: false,
+      );
+    });
+
+    for (final (name, restart, then) in [
+      ('a source click', 'Tekton Blog', 'Tekton Blog'),
+      ('a Refresh', null, ''),
+    ]) {
+      for (final late in [_Answer.rows, _Answer.fail]) {
+        testWidgets('guard: an older page 2 (${late.name}) after $name', (
+          tester,
+        ) async {
+          await asPro();
+          fake.feedRows = 30;
+          await pumpHome(tester);
+          fake.answers[_Kind.feed] = late;
+          final page2 = holdNextFeed();
+          await toEnd(tester);
+          expect(fake.feeds, ['@0', '@30']);
+          fake.answers.clear();
+          releaseLater();
+
+          if (restart != null) {
+            await source(tester, restart);
+          } else {
+            await refresh(tester);
+          }
+          expect(count(tester), '30 ARTICLES');
+          final counts = fake.count(_Kind.counts);
+          page2.complete();
+          await settle(tester);
+          expect(count(tester), '30 ARTICLES', reason: 'nothing appended');
+          expect(fake.count(_Kind.counts), counts, reason: 'dropped');
+          expect(snack, findsNothing);
+          expect(first(then), findsOneWidget);
+
+          // Paging goes on from the new list.
+          await toEnd(tester);
+          expect(fake.feeds, ['@0', '@30', '$then@0', '$then@30']);
+          expect(
+            tester
+                .widget<Text>(
+                  find.byKey(
+                    const ValueKey('feed-header-count'),
+                    skipOffstage: false,
+                  ),
+                )
+                .data,
+            '35 ARTICLES',
+          );
+        });
+      }
+    }
+
+    testWidgets('phone: no next page starts during a pull', (tester) async {
+      await asPro();
+      fake.feedRows = 30;
+      await pumpHome(tester, width: 384);
+      final hold = holdNextFeed();
+      await pull(tester);
+      expect(fake.feeds, ['@0', '@0']);
+      await toEnd(tester);
+      expect(fake.feeds, ['@0', '@0'], reason: 'the pull is running');
+      releaseLater();
+      hold.complete();
+      await settle(tester);
+      // Away from the end first: only a scroll asks for a page.
+      await tester.drag(
+        find.byType(RefreshIndicator).hitTestable().first,
+        const Offset(0, 300),
+      );
+      await tester.pump();
+      await toEnd(tester);
+      expect(fake.feeds, ['@0', '@0', '@30']);
+    });
+  });
+
+  group('a new selection', () {
+    testWidgets('desktop: never the old list, an error when it fails', (
+      tester,
+    ) async {
+      await pumpHome(tester);
+      fake.answers[_Kind.feed] = _Answer.fail;
+      final hold = holdNextFeed();
+      await tester.tap(inside(left, find.text('Tekton Blog')));
+      await settle(tester);
+      expect(find.byType(ArticleCard), findsNothing, reason: 'loading');
+      expect(count(tester), isNull);
+      releaseLater();
+      hold.complete();
+      await settle(tester);
+      expect(find.text(error), findsOneWidget);
+      expect(find.byType(ArticleCard), findsNothing);
+      expect(snack, findsNothing);
+      expect(count(tester), isNull);
+
+      fake.answers.clear();
+      await tester.tap(find.text('Retry'));
+      await settle(tester);
+      expect(first('Tekton Blog'), findsOneWidget);
+      expect(fake.feeds.last, 'Tekton Blog@0');
+    });
+
+    testWidgets('phone: a failed tag is an error too', (tester) async {
+      await pumpHome(tester, width: 384);
+      fake.answers[_Kind.feed] = _Answer.fail;
+      await tester.tap(find.widgetWithText(FilterPill, 'SECURITY'));
+      await settle(tester);
+      expect(find.text(error), findsOneWidget);
+      expect(find.byType(ArticleCard), findsNothing);
+      expect(snack, findsNothing);
+      fake.answers.clear();
+      await tester.tap(find.text('Retry'));
+      await settle(tester);
+      expect(first('#security'), findsOneWidget);
+    });
+
+    testWidgets('a failed refresh of the same one keeps the list, and paging '
+        'goes on', (tester) async {
+      await asPro();
+      fake.feedRows = 30;
+      await pumpHome(tester);
+      await tester.tap(inside(left, find.text('Tekton Blog')));
+      await settle(tester);
+      fake.answers[_Kind.feed] = _Answer.fail;
+      await refresh(tester);
+      expect(first('Tekton Blog'), findsOneWidget);
+      expect(count(tester), '30 ARTICLES');
+      expect(find.text(error), findsNothing);
+      expect(snack, findsOneWidget);
+
+      fake.answers.clear();
+      await toEnd(tester);
+      expect(fake.feeds, [
+        '@0',
+        'Tekton Blog@0',
+        'Tekton Blog@0',
+        'Tekton Blog@30',
+      ]);
+    });
+  });
+
+  group('refresh with a search showing', () {
+    for (final before in _Answer.values) {
+      testWidgets('repeats a search that showed ${before.name}', (
+        tester,
+      ) async {
+        await pumpHome(tester);
+        fake.searchAnswers['kube'] = before;
+        await search(tester, 'kube');
+        fake
+          ..searchAnswers.clear()
+          ..edition = 'fresh ';
+        final hold = fake.searchHolds['kube'] = Completer();
+        await refresh(tester);
+        expect(find.text('Searching...'), findsOneWidget);
+        expect(count(tester), isNull);
+        hold.complete();
+        await settle(tester);
+        expect(fake.searches, ['kube', 'kube']);
+        expect(fake.feeds, ['@0', '@0']);
+        expect(find.text('fresh hit kube 0'), findsOneWidget);
+        expect(count(tester), '3 RESULTS');
+
+        // The feed underneath is the reloaded one.
+        await search(tester, '');
+        expect(find.text('fresh article 0'), findsOneWidget);
+      });
+    }
+
+    testWidgets('a repeat that fails is a failed search', (tester) async {
+      await pumpHome(tester);
+      await search(tester, 'kube');
+      fake.searchAnswers['kube'] = _Answer.fail;
+      await refresh(tester);
+      expect(find.text(error), findsOneWidget);
+      expect(find.text('hit kube 0'), findsNothing);
+      expect(count(tester), isNull);
+    });
+
+    for (final late in _Answer.values) {
+      testWidgets('search guard: a late repeat (${late.name}) never replaces a '
+          'newer search', (tester) async {
+        await pumpHome(tester);
+        await search(tester, 'old');
+        fake.searchAnswers['old'] = late;
+        final hold = fake.searchHolds['old'] = Completer();
+        await refresh(tester);
+        await search(tester, 'new');
+        expect(find.text('hit new 0'), findsOneWidget);
+        hold.complete();
+        await settle(tester);
+        expect(find.text('hit new 0'), findsOneWidget);
+        expect(find.text(error), findsNothing);
+        expect(count(tester), '3 RESULTS');
+      });
+
+      testWidgets('search guard: phone, a late pulled repeat (${late.name})', (
+        tester,
+      ) async {
+        await pumpHome(tester, width: 384);
+        await tester.tap(find.byTooltip('Search').hitTestable());
+        await settle(tester);
+        await search(tester, 'old');
+        fake.searchAnswers['old'] = late;
+        final hold = fake.searchHolds['old'] = Completer();
+        await pull(tester);
+        await search(tester, 'new');
+        hold.complete();
+        await settle(tester);
+        expect(find.text('hit new 0'), findsOneWidget);
+        expect(find.text(error), findsNothing);
+      });
+    }
+
+    for (final (before, after) in [
+      (_Answer.rows, _Answer.rows),
+      (_Answer.rows, _Answer.fail),
+      (_Answer.empty, _Answer.rows),
+      (_Answer.fail, _Answer.rows),
+    ]) {
+      testWidgets('phone: a pull over ${before.name} waits for the search '
+          '(${after.name})', (tester) async {
+        final ring = find.byType(RefreshProgressIndicator);
+        final shown = switch (before) {
+          _Answer.rows => find.text('hit kube 0'),
+          _Answer.empty => find.text('No results for "kube"'),
+          _Answer.fail => find.text(error),
+        };
+        await pumpHome(tester, width: 384);
+        await tester.tap(find.byTooltip('Search').hitTestable());
+        await settle(tester);
+        fake.searchAnswers['kube'] = before;
+        await search(tester, 'kube');
+        expect(shown, findsOneWidget);
+        expect(ring, findsNothing);
+
+        fake
+          ..searchAnswers['kube'] = after
+          ..edition = 'fresh ';
+        final hold = fake.searchHolds['kube'] = Completer();
+        await pull(tester);
+        // The feed has answered long ago; the search hasn't.
+        await settle(tester);
+        expect(fake.feeds, ['@0', '@0']);
+        expect(fake.searches, ['kube', 'kube']);
+        expect(ring, findsOneWidget);
+        expect(shown, findsOneWidget, reason: 'kept until the answer');
+        expect(find.text('Searching...'), findsNothing);
+
+        hold.complete();
+        await settle(tester);
+        expect(ring, findsNothing);
+        expect(
+          after == _Answer.rows
+              ? find.text('fresh hit kube 0')
+              : find.text(error),
+          findsOneWidget,
+        );
+      });
+    }
+  });
+
+  group('a search and the selection', () {
+    String field(WidgetTester tester) => tester
+        .widget<TextField>(find.byKey(const ValueKey('desktop-search-feed')))
+        .controller!
+        .text;
+
+    testWidgets('picking a source closes the search; All News keeps it', (
+      tester,
+    ) async {
+      await pumpHome(tester);
+      await search(tester, 'kube');
+      await tester.tap(inside(left, find.text('All News')));
+      await settle(tester);
+      expect(find.text('hit kube 0'), findsOneWidget);
+      expect(field(tester), 'kube');
+
+      await tester.tap(inside(left, find.text('Tekton Blog')));
+      await settle(tester);
+      expect(find.text('hit kube 0'), findsNothing);
+      expect(first('Tekton Blog'), findsOneWidget);
+      expect(field(tester), isEmpty);
+      expect(count(tester), '29 ARTICLES');
+
+      // The selected one again: closed, and nothing to load.
+      await search(tester, 'kube');
+      expect(find.text('hit kube 0'), findsOneWidget);
+      final feeds = fake.feeds;
+      await tester.tap(inside(left, find.text('Tekton Blog')));
+      await settle(tester);
+      expect(first('Tekton Blog'), findsOneWidget);
+      expect(field(tester), isEmpty);
+      expect(fake.feeds, feeds);
+
+      // All News is a change now.
+      await search(tester, 'kube');
+      await tester.tap(inside(left, find.text('All News')));
+      await settle(tester);
+      expect(first(''), findsOneWidget);
+      expect(field(tester), isEmpty);
+    });
+
+    testWidgets('a source picked within the debounce cancels the search', (
+      tester,
+    ) async {
+      await pumpHome(tester);
+      await type(tester, 'kube');
+      await tester.tap(inside(left, find.text('Tekton Blog')));
+      await settle(tester);
+      expect(fake.searches, isEmpty);
+      expect(first('Tekton Blog'), findsOneWidget);
+      expect(field(tester), isEmpty);
+    });
+
+    testWidgets('phone: Clear search keeps the tag and its articles', (
+      tester,
+    ) async {
+      await pumpHome(tester, width: 384);
+      final pill = find.widgetWithText(FilterPill, 'SECURITY');
+      await tester.tap(pill);
+      await settle(tester);
+      await tester.tap(find.byTooltip('Search').hitTestable());
+      await settle(tester);
+      fake.searchAnswers['none'] = _Answer.empty;
+      await search(tester, 'none');
+      await tester.tap(find.text('Clear search'));
+      await settle(tester);
+      expect(first('#security'), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.arrow_back).hitTestable());
+      await settle(tester);
+      expect(tester.widget<FilterPill>(pill).selected, isTrue);
+      expect(first('#security'), findsOneWidget);
     });
   });
 }

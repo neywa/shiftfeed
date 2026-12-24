@@ -167,8 +167,16 @@ class _HomeScreenState extends State<HomeScreen> {
   String _searchQuery = '';
   bool _isLoading = true;
   bool _loadFailed = false;
-  int _offset = 0;
   bool _hasMore = true;
+
+  /// Raised by every restart of the feed (launch, a source or tag, a
+  /// refresh). An answer from an older generation, next pages included, is
+  /// dropped, as [_searchGeneration] does for searches.
+  int _feedGeneration = 0;
+
+  /// A restart is waiting for its answer: no next page may start. Not
+  /// [_isLoading], which stays false during a pull to refresh.
+  bool _isRestarting = false;
   int _bottomNavIndex = 0;
 
   /// What the desktop shell's centre column shows. Not persisted.
@@ -391,6 +399,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final position = _scrollController.position;
     if (position.pixels >= position.maxScrollExtent - _loadMoreThreshold &&
         !_isLoading &&
+        !_isRestarting &&
         _hasMore) {
       _loadArticles();
     }
@@ -411,10 +420,21 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_latestReleases.isEmpty) _loadLatestReleases();
   }
 
-  /// The feed's reload when the user asks for one.
+  /// The feed's reload when the user asks for one. With a search showing,
+  /// a failed one too, that search runs again as well, because it is the
+  /// list the user sees; the future is then the search's, so a pull's ring
+  /// stays until the search has answered.
   Future<void> _refreshFeed({bool fromPullToRefresh = false}) {
     _reloadEmptyBlocks();
-    return _loadArticles(reset: true, fromPullToRefresh: fromPullToRefresh);
+    final feed = _loadArticles(
+      reset: true,
+      fromPullToRefresh: fromPullToRefresh,
+    );
+    if (!_isSearchMode) return feed;
+    return _performSearch(
+      _searchedQuery,
+      fromPullToRefresh: fromPullToRefresh,
+    );
   }
 
   // fetchSources, fetchSourceCounts and fetchTopTags return an empty result
@@ -537,7 +557,9 @@ class _HomeScreenState extends State<HomeScreen> {
     // On reset we do NOT wipe `_articles` up-front anymore — if the
     // fetch fails (e.g. offline), keeping the previously loaded list
     // visible is far better than blanking the screen and leaving the
-    // user with a misleading "No articles yet" empty state.
+    // user with a misleading "No articles yet" empty state. A new source
+    // or tag is different: `_selectFeed` empties the list, because the old
+    // one belongs to another selection.
     //
     // When the call comes from a pull-to-refresh, the `RefreshIndicator`
     // already shows its own spinning ring, so we deliberately leave
@@ -545,9 +567,11 @@ class _HomeScreenState extends State<HomeScreen> {
     // would render at the same time, producing two overlapping spinners.
     final wasReset = reset;
     final hadArticles = _articles.isNotEmpty;
+    if (reset) _feedGeneration++;
+    final generation = _feedGeneration;
     if (reset) {
       setState(() {
-        _offset = 0;
+        _isRestarting = true;
         _hasMore = true;
         // A pull keeps the error too, until the answer: without it the
         // empty list would claim "No articles yet" while it loads.
@@ -567,7 +591,7 @@ class _HomeScreenState extends State<HomeScreen> {
     try {
       results = await _repository.fetchArticles(
         limit: _pageSize,
-        offset: _offset,
+        offset: reset ? 0 : _articles.length,
         source: _selectedSource,
         tag: _tagFilter,
         // Web has no paywall path; treat web users as unlimited so the
@@ -576,9 +600,10 @@ class _HomeScreenState extends State<HomeScreen> {
         isPro: _isPro || kIsWeb,
       );
     } on RepoException {
-      if (!mounted) return;
+      if (!mounted || generation != _feedGeneration) return;
       setState(() {
         _isLoading = false;
+        _isRestarting = false;
         _loadFailed = true;
       });
       if (wasReset && hadArticles) {
@@ -591,16 +616,16 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
 
-    if (!mounted) return;
+    if (!mounted || generation != _feedGeneration) return;
     setState(() {
       if (wasReset) {
         _articles = List<Article>.from(results);
       } else {
         _articles.addAll(results);
       }
-      _offset = _articles.length;
       _hasMore = results.length == _pageSize;
       _isLoading = false;
+      _isRestarting = false;
       _loadFailed = false;
     });
     _filterArticles();
@@ -670,14 +695,21 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
-  Future<void> _performSearch(String query) async {
+  /// A pull keeps what is showing until the answer: its ring is the
+  /// spinner already.
+  Future<void> _performSearch(
+    String query, {
+    bool fromPullToRefresh = false,
+  }) async {
     if (query.isEmpty) return;
     _pageScroll.sectionToTop(DesktopSection.feed);
     final generation = ++_searchGeneration;
     setState(() {
       _isSearchMode = true;
-      _isSearching = true;
-      _searchFailed = false;
+      if (!fromPullToRefresh) {
+        _isSearching = true;
+        _searchFailed = false;
+      }
       _searchedQuery = query;
     });
     var results = const <Article>[];
@@ -696,19 +728,31 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _onSourceSelected(String? source) {
-    if (source == _selectedSource && _tagFilter == null) return;
-    setState(() {
-      _selectedSource = source;
-      _tagFilter = null;
-    });
-    _loadArticles(reset: true);
+    final changed = source != _selectedSource || _tagFilter != null;
+    // A search covers every source, so it can't stay under a picked one.
+    // All News with nothing picked keeps it: that is the way back to it
+    // from another section.
+    if ((changed || source != null) &&
+        (_isSearchMode || _searchQuery.isNotEmpty)) {
+      _exitSearch();
+    }
+    if (changed) _selectFeed(source: source);
   }
 
   void _onTagSelected(String tag) {
     if (_tagFilter == tag) return;
+    _selectFeed(tag: tag);
+  }
+
+  /// Shows another source or tag. The list is emptied at once, so the old
+  /// selection's articles never show under the new highlight: not while
+  /// loading, and not after a failure.
+  void _selectFeed({String? source, String? tag}) {
     setState(() {
+      _selectedSource = source;
       _tagFilter = tag;
-      _selectedSource = null;
+      _articles = [];
+      _filteredArticles = [];
     });
     _loadArticles(reset: true);
   }
@@ -1265,15 +1309,10 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() => _cveSearchQuery = '');
   }
 
+  /// The selected source or tag stays: the feed underneath is still its.
   void _clearSearch() {
     _searchController.clear();
     _onSearchChanged('');
-    setState(() {
-      _isSearchMode = false;
-      _searchResults = [];
-      _tagFilter = null;
-    });
-    _filterArticles();
   }
 
   // ================= DESKTOP =================
