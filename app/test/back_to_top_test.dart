@@ -410,11 +410,14 @@ void main() {
     tester,
   ) async {
     await pumpHome(tester);
-    // Read before scrolling: the pills scroll away with the page.
+    // A real FilterPill of the desktop shell: the Releases FILTERS toggle.
+    await nav(tester, 'Releases');
+    final toggle = find.byKey(const ValueKey('releases-filters-toggle'));
+    expect(tester.widget(toggle), isA<FilterPill>());
     final filterPill = tester.widget<Material>(
       find
           .descendant(
-            of: find.widgetWithText(FilterPill, 'LATEST'),
+            of: toggle,
             matching: find.byType(Material),
           )
           .first,
@@ -423,6 +426,7 @@ void main() {
         (filterPill.shape! as RoundedRectangleBorder).borderRadius;
     expect(pillRadius, BorderRadius.circular(6));
 
+    await nav(tester, 'All News');
     await scrollTo(tester, 401);
     await settle(tester);
     expect(shown(tester), isTrue);

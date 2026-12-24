@@ -1,7 +1,7 @@
 // The desktop feed's top area, in the real HomeScreen. It has the table
 // sections' collapsed shape (CLAUDE.md, "One divider position"): _gap, a
-// pill-high row (LATEST / TOP), then the header band (_gap, the header line,
-// _gap, the divider). So:
+// pill-high row (empty on purpose), then the header band (_gap, the header
+// line, _gap, the divider). So:
 // - its divider and header line sit at the CVE, releases and versions
 //   tables' y, at text scale 1.0 and 1.3;
 // - the divider doesn't move between the feed's own states (loading, rows,
@@ -9,7 +9,7 @@
 // - it scrolls away with the cards, in one scroll view kept through every
 //   state, clipped at the shell's header band;
 // - the end of the page loads the next one;
-// - LATEST is selected and TOP says "Coming soon".
+// - the pill-high row holds nothing, and the feed has no pills.
 //
 // Supabase runs against a fake HTTP client, as in desktop_header_test.dart.
 // Every response stays under 10 kB: past that, postgrest decodes in an
@@ -197,6 +197,7 @@ void main() {
   }
 
   final feedHeader = find.byKey(const ValueKey('feed-header'));
+  final feedSlot = find.byKey(const ValueKey('feed-controls-slot'));
   Finder dividerOf(Finder box) =>
       find.descendant(of: box, matching: find.byType(Divider));
 
@@ -393,7 +394,7 @@ void main() {
     expect(viewRect.right - first.right, greaterThanOrEqualTo(12 - 0.01));
 
     final moving = [
-      find.byKey(const ValueKey('feed-sort-latest')),
+      feedSlot,
       find.byKey(const ValueKey('feed-header-title')),
       dividerOf(feedHeader),
       find.byType(ArticleCard).first,
@@ -439,14 +440,17 @@ void main() {
     fake.holdFeed = Completer();
     await pumpHome(tester, settle: false);
     final position = feedPosition(tester);
+    final band = find.byKey(const ValueKey('desktop-header-band'));
     void check(String state) {
       expect(feedPosition(tester), same(position), reason: state);
       expect(position.pixels, 0, reason: state);
+      // The slot is empty, so it can't be hit: its place is checked instead.
       expect(
-        find.byKey(const ValueKey('feed-sort-latest')).hitTestable(),
-        findsOneWidget,
+        tester.getRect(feedSlot).top,
+        moreOrLessEquals(tester.getRect(band).bottom + 8),
         reason: state,
       );
+      expect(feedHeader.hitTestable(), findsOneWidget, reason: state);
     }
 
     check('loading');
@@ -525,27 +529,41 @@ void main() {
     expect(fake.feedOffsets, ['0']);
   });
 
-  testWidgets('LATEST is selected and TOP says Coming soon', (tester) async {
-    await pumpHome(tester);
-    final latest = find.byKey(const ValueKey('feed-sort-latest'));
-    final top = find.byKey(const ValueKey('feed-sort-top'));
-    expect(tester.widget<FilterPill>(latest).selected, isTrue);
-    expect(tester.widget<FilterPill>(top).selected, isFalse);
-    expect(find.text('LATEST'), findsOneWidget);
+  for (final scale in [1.0, 1.3]) {
+    testWidgets('the controls slot is empty and one pill high at $scale', (
+      tester,
+    ) async {
+      await pumpHome(tester, textScale: scale);
+      expect(tester.widget<SizedBox>(feedSlot).child, isNull);
+      final feed = find.byType(DesktopSectionStack);
+      for (final gone in [
+        find.byType(FilterPill),
+        find.text('LATEST'),
+        find.text('TOP'),
+      ]) {
+        expect(
+          find.descendant(of: feed, matching: gone),
+          findsNothing,
+          reason: '$gone',
+        );
+      }
 
-    // The pill row is exactly one pill high, one _gap under the band.
-    final fixed = tester.getRect(find.byKey(const ValueKey('feed-top-area')));
-    final line = tester.getRect(feedHeader);
-    expect(
-      line.top - fixed.top,
-      closeTo(8 + tester.getSize(latest).height, 0.01),
-    );
+      // Exactly one pill high, one _gap under the top, header right below.
+      final slot = tester.getRect(feedSlot);
+      final area = tester.getRect(find.byKey(const ValueKey('feed-top-area')));
+      expect(slot.top - area.top, closeTo(8, 0.01));
+      expect(
+        slot.height,
+        closeTo(FilterPill.heightOf(tester.element(feedSlot)), 0.01),
+      );
+      expect(tester.getRect(feedHeader).top, closeTo(slot.bottom, 0.01));
 
-    await tester.tap(top);
-    await tester.pump();
-    expect(find.text('Coming soon'), findsOneWidget);
-    await tester.pumpAndSettle(const Duration(seconds: 3));
-  });
+      // And as high as a rendered pill, the Releases FILTERS toggle.
+      await nav(tester, 'Releases');
+      final toggle = find.byKey(const ValueKey('releases-filters-toggle'));
+      expect(tester.getSize(toggle).height, closeTo(slot.height, 0.01));
+    });
+  }
 
   testWidgets('the header line is a header, each word read once', (
     tester,

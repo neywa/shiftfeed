@@ -1681,10 +1681,13 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// The feed's top area, in the table sections' collapsed shape
   /// (CLAUDE.md, "One divider position"): [_kFeedGap], one row exactly
-  /// [FilterPill.heightOf] high holding LATEST / TOP, then the header band
-  /// ([_kFeedGap], the header line, [_kFeedGap], the divider). So the
-  /// feed's divider sits at the same y as the CVE, releases and versions
-  /// dividers. It scrolls away with the cards.
+  /// [FilterPill.heightOf] high, then the header band ([_kFeedGap], the
+  /// header line, [_kFeedGap], the divider). So the feed's divider sits at
+  /// the same y as the CVE, releases and versions dividers. It scrolls away
+  /// with the cards.
+  ///
+  /// The pill-high row is empty on purpose, as on the Versions screen: the
+  /// feed has no controls of its own on desktop.
   Widget _buildDesktopFeedTopArea() {
     return ColoredBox(
       key: const ValueKey('feed-top-area'),
@@ -1699,32 +1702,12 @@ class _HomeScreenState extends State<HomeScreen> {
               _kFeedHPad,
               0,
             ),
-            // heightOf is measured in the row's own context, as the tables'
+            // heightOf is measured in the slot's own context, as the tables'
             // toggle rows and the versions slot are.
             child: Builder(
               builder: (context) => SizedBox(
+                key: const ValueKey('feed-controls-slot'),
                 height: FilterPill.heightOf(context),
-                child: Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  // The CVE sort pills' spacing.
-                  child: Wrap(
-                    spacing: 8,
-                    children: [
-                      FilterPill(
-                        key: const ValueKey('feed-sort-latest'),
-                        label: 'LATEST',
-                        selected: true,
-                        onTap: () {},
-                      ),
-                      FilterPill(
-                        key: const ValueKey('feed-sort-top'),
-                        label: 'TOP',
-                        selected: false,
-                        onTap: _comingSoon,
-                      ),
-                    ],
-                  ),
-                ),
               ),
             ),
           ),
@@ -1846,6 +1829,7 @@ class _HomeScreenState extends State<HomeScreen> {
         ? DesktopSearchMode.cves
         : DesktopSearchMode.none;
     final backTarget = _desktopBackTarget();
+    final onRefresh = _desktopRefreshHandler();
     return _DesktopHeaderBox(
       key: const ValueKey('desktop-header-band'),
       child: Row(
@@ -1920,9 +1904,16 @@ class _HomeScreenState extends State<HomeScreen> {
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
                   IconButton(
-                    icon: Icon(Icons.refresh, color: _textSecondary),
+                    // The icon has its own colour, so IconButton's disabled
+                    // colour never applies: it is chosen here.
+                    icon: Icon(
+                      Icons.refresh,
+                      color: onRefresh == null
+                          ? textMutedOf(context)
+                          : _textSecondary,
+                    ),
                     tooltip: 'Refresh',
-                    onPressed: _desktopRefreshHandler(),
+                    onPressed: onRefresh,
                   ),
                   IconButton(
                     icon: const Icon(Icons.auto_awesome, size: 18, color: kRed),
@@ -1930,11 +1921,6 @@ class _HomeScreenState extends State<HomeScreen> {
                     tooltip: 'AI Daily Briefing',
                   ),
                   const SizedBox(width: 4),
-                  IconButton(
-                    icon: Icon(Icons.notifications_none, color: _textSecondary),
-                    onPressed: null,
-                  ),
-                  const SizedBox(width: 8),
                   Consumer<ThemeNotifier>(
                     builder: (context, notifier, _) => IconButton(
                       icon: Icon(
