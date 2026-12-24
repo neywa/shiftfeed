@@ -2,7 +2,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../screens/digest_screen.dart';
+import '../screens/daily_shift_screen.dart';
 import '../services/entitlement_service.dart';
 import '../theme/app_theme.dart';
 import '../theme/theme_notifier.dart';
@@ -10,7 +10,7 @@ import 'brand_title.dart';
 import 'paywall_sheet.dart';
 
 /// The app bar shared by all the bottom-nav tabs: the ShiftFeed wordmark,
-/// the same three actions in the same order (search, AI Briefing, theme),
+/// the same three actions in the same order (search, The Daily Shift, theme),
 /// and the red rule underneath.
 ///
 /// An action that has nothing to act on for a given screen is greyed out
@@ -94,7 +94,7 @@ class MainAppBar extends StatelessWidget implements PreferredSizeWidget {
             ],
           ),
           onPressed: () => openDigest(context),
-          tooltip: 'AI Briefing',
+          tooltip: 'The Daily Shift',
         ),
         Consumer<ThemeNotifier>(
           builder: (context, notifier, _) => IconButton(
@@ -145,7 +145,7 @@ class MainAppBar extends StatelessWidget implements PreferredSizeWidget {
   }
 }
 
-/// Opens the daily AI briefing, or the paywall for non-Pro users.
+/// Opens The Daily Shift (the daily AI briefings), or the paywall for non-Pro users.
 ///
 /// Web is exempt: there is no functional paywall there and Pro is
 /// unattainable, and the curated briefing is otherwise free content.
@@ -159,6 +159,6 @@ Future<void> openDigest(BuildContext context) async {
   if (!context.mounted) return;
   Navigator.push(
     context,
-    MaterialPageRoute(builder: (_) => const DigestScreen()),
+    MaterialPageRoute(builder: (_) => const DailyShiftScreen()),
   );
 }

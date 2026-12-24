@@ -267,21 +267,71 @@ class ArticleRepository {
     }
   }
 
-  Future<Digest?> fetchLatestDigest() async {
+  /// One page of daily briefings, newest first: at most [limit] with a
+  /// `digest_date` strictly before [before], or the newest ones without it.
+  ///
+  /// Paged by date, not by offset, so a briefing written while the user is
+  /// reading never shifts a page. A row that doesn't parse is skipped and
+  /// logged; see [DigestPage] for why the paging doesn't depend on it.
+  Future<DigestPage> fetchDigests({int limit = 10, DateTime? before}) async {
     try {
-      final response = await _client
-          .from('digests')
-          .select()
-          .order('digest_date', ascending: false)
-          .limit(1);
-      final rows = response as List;
-      if (rows.isEmpty) return null;
-      return Digest.fromJson(rows.first as Map<String, dynamic>);
+      var query = _client.from('digests').select();
+      if (before != null) {
+        query = query.lt('digest_date', _calendarDate(before));
+      }
+      final rows =
+          await query.order('digest_date', ascending: false).limit(limit)
+              as List;
+
+      final digests = <Digest>[];
+      DateTime? oldest;
+      for (final row in rows) {
+        final json = row as Map<String, dynamic>;
+        oldest = DateTime.tryParse('${json['digest_date']}') ?? oldest;
+        try {
+          digests.add(Digest.fromJson(json));
+        } catch (e) {
+          debugPrint('fetchDigests: skipped ${json['digest_date']}: $e');
+        }
+      }
+      return DigestPage(
+        digests: digests,
+        // Without a date there is no next page to ask for.
+        hasMore: rows.length >= limit && oldest != null,
+        nextBefore: oldest,
+      );
     } catch (e) {
-      debugPrint('fetchLatestDigest error: $e');
-      throw RepoException('fetchLatestDigest', e);
+      debugPrint('fetchDigests error: $e');
+      throw RepoException('fetchDigests', e);
     }
   }
+
+  /// The date of the oldest briefing, or null if there is none.
+  Future<DateTime?> fetchFirstDigestDate() async {
+    try {
+      final rows =
+          await _client
+                  .from('digests')
+                  .select('digest_date')
+                  .order('digest_date', ascending: true)
+                  .limit(1)
+              as List;
+      if (rows.isEmpty) return null;
+      return DateTime.parse(
+        (rows.first as Map<String, dynamic>)['digest_date'] as String,
+      );
+    } catch (e) {
+      debugPrint('fetchFirstDigestDate error: $e');
+      throw RepoException('fetchFirstDigestDate', e);
+    }
+  }
+
+  /// `yyyy-MM-dd` from [d]'s own year, month and day. Never converted to
+  /// another timezone, which could move it by a day.
+  static String _calendarDate(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-'
+      '${d.month.toString().padLeft(2, '0')}-'
+      '${d.day.toString().padLeft(2, '0')}';
 
   Future<List<OcpVersion>> fetchOcpVersions() async {
     try {

@@ -93,6 +93,105 @@ void main() {
 
   tearDown(() => client.dispose());
 
+  group('digests', () {
+    Map<String, Object?> row(String date) => {
+      'id': 'id-$date',
+      'digest_date': date,
+      'summary': 'text $date',
+      'top_articles': <Object?>[],
+      'generated_at': '${date}T00:07:00+00:00',
+    };
+
+    /// The one request made: its table and exactly its parameters.
+    void expectRequest(Map<String, List<String>> params) {
+      final url = fake.requests.single;
+      expect(url.pathSegments.last, 'digests');
+      expect(url.queryParametersAll, params);
+    }
+
+    test('page one', () async {
+      final page = await repo.fetchDigests();
+      expectRequest({
+        'select': ['*'],
+        'order': ['digest_date.desc.nullslast'],
+        'limit': ['10'],
+      });
+      expect(page.digests, isEmpty);
+      expect(page.hasMore, isFalse);
+      expect(page.nextBefore, isNull);
+    });
+
+    // The date as written, whatever its time or zone: a conversion could
+    // move it by a day.
+    for (final before in [
+      DateTime(2026, 6, 1),
+      DateTime.utc(2026, 6, 1, 23, 59),
+      DateTime(2026, 6, 1, 0, 1),
+    ]) {
+      test('before $before', () async {
+        await repo.fetchDigests(limit: 3, before: before);
+        expectRequest({
+          'select': ['*'],
+          'digest_date': ['lt.2026-06-01'],
+          'order': ['digest_date.desc.nullslast'],
+          'limit': ['3'],
+        });
+      });
+    }
+
+    test('the first date: that column only, one row', () async {
+      fake.body = jsonEncode([
+        {'digest_date': '2026-04-22'},
+      ]);
+      expect(await repo.fetchFirstDigestDate(), DateTime(2026, 4, 22));
+      expectRequest({
+        'select': ['digest_date'],
+        'order': ['digest_date.asc.nullslast'],
+        'limit': ['1'],
+      });
+    });
+
+    test('the first date of an empty table is null', () async {
+      expect(await repo.fetchFirstDigestDate(), isNull);
+    });
+
+    // The bad row in the middle, then last, where it holds the cursor.
+    for (final (bad, kept) in [
+      (1, ['id-2026-12-24', 'id-2026-12-22']),
+      (2, ['id-2026-12-24', 'id-2026-12-23']),
+    ]) {
+      test('bad row $bad is skipped; the page still counts it', () async {
+        final rows = [
+          for (final d in ['2026-12-24', '2026-12-23', '2026-12-22']) row(d),
+        ];
+        rows[bad]['summary'] = null;
+        fake.body = jsonEncode(rows);
+        final page = await repo.fetchDigests(limit: 3);
+        expect(page.digests.map((d) => d.id), kept);
+        expect(page.hasMore, isTrue);
+        expect(page.nextBefore, DateTime(2026, 12, 22));
+      });
+    }
+
+    test('null top_articles is an empty list', () async {
+      fake.body = jsonEncode([row('2026-12-24')..['top_articles'] = null]);
+      final page = await repo.fetchDigests();
+      expect(page.digests.single.topArticles, isEmpty);
+      expect(page.hasMore, isFalse);
+    });
+
+    test('both throw RepoException on a failure', () async {
+      fake
+        ..status = 500
+        ..body = '{"message":"down"}';
+      await expectLater(repo.fetchDigests(), throwsA(isA<RepoException>()));
+      await expectLater(
+        repo.fetchFirstDigestDate(),
+        throwsA(isA<RepoException>()),
+      );
+    });
+  });
+
   void expectFeedFilters() {
     expect(fake.articlesParam('url'), [_exclusion]);
     expect(fake.articlesParam('submitted_by'), ['is.null']);

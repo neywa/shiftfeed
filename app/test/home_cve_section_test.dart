@@ -1483,7 +1483,7 @@ void main() {
     });
 
     // There is no view mode: every tab's MainAppBar has the same three
-    // shared actions, search, AI Briefing and theme, in that order, and no
+    // shared actions, search, The Daily Shift and theme, in that order, and no
     // 'View mode' action.
     testWidgets('mobile: three shared actions and no View mode on any tab', (
       tester,
@@ -1498,7 +1498,7 @@ void main() {
             .getCenter(find.descendant(of: bar, matching: f))
             .dx;
         final search = x(find.byIcon(Icons.search));
-        final briefing = x(find.byTooltip('AI Briefing'));
+        final briefing = x(find.byTooltip('The Daily Shift'));
         final theme = x(find.byIcon(Icons.light_mode));
         expect(search, lessThan(briefing), reason: tab);
         expect(briefing, lessThan(theme), reason: tab);
