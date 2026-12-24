@@ -61,6 +61,7 @@ from typing import Any
 import httpx
 
 from scraper.sources.safe_fetch import fetch_feed_bytes
+from scraper.url_filter import batches, in_list
 
 _logger = logging.getLogger(__name__)
 
@@ -496,14 +497,13 @@ def load_stored_scores(supabase_client, urls: list[str]) -> dict[str, list[str]]
     """
     if not urls:
         return {}
-    wanted = sorted(set(urls))
     stored: dict[str, list[str]] = {}
     try:
-        for i in range(0, len(wanted), _CACHE_CHUNK):
+        for batch in batches(sorted(set(urls))):
             rows = (
                 supabase_client.client.table("articles")
                 .select("url,tags")
-                .in_("url", wanted[i:i + _CACHE_CHUNK])
+                .filter("url", "in", in_list(batch))
                 .execute()
                 .data
                 or []
@@ -513,7 +513,10 @@ def load_stored_scores(supabase_client, urls: list[str]) -> dict[str, list[str]]
                 if has_score(tags):
                     stored[row["url"]] = tags
     except Exception as e:
-        _logger.warning("stored article score lookup unavailable: %s", e)
+        # Only the type: the query holds article urls, private ones too.
+        _logger.warning(
+            "stored article score lookup unavailable: %s", type(e).__name__
+        )
         return {}
     return stored
 
@@ -628,8 +631,15 @@ def enrich_articles(articles: list, supabase_client) -> tuple[list, list]:
                 resolved,
                 add_severity="vex" not in article.tags,
             )
-        except Exception:
-            _logger.exception("Failed to enrich %s", article.log_url)
+        except Exception as e:
+            if article.submitted_by is None:
+                _logger.exception("Failed to enrich %s", article.log_url)
+            else:
+                # The error can quote the article, so only its type.
+                _logger.error(
+                    "Failed to enrich %s (%s)",
+                    article.log_url, type(e).__name__,
+                )
 
     for article in articles:
         d = decisions.get(article.url)

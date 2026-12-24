@@ -12,6 +12,8 @@ import copy
 from datetime import datetime
 from types import SimpleNamespace
 
+from postgrest.utils import sanitize_param
+
 PRIMARY_KEYS = {
     "cve_records": ("cve_id",),
     "cve_product_status": ("cve_id", "family", "product", "stream"),
@@ -95,13 +97,20 @@ class _Query:
         return self
 
     def in_(self, column, values):
+        # Through postgrest-py's own quoting, which escapes nothing: a quote
+        # or a backslash in a value breaks the filter here as it does live.
+        return self.filter(
+            column, "in", f"({','.join(map(sanitize_param, values))})"
+        )
+
+    def _in(self, column, values):
         values = set(values)
         self.filters.append(lambda r: r.get(column) in values)
         return self
 
     def filter(self, column, operator, criteria):
         assert operator == "in", "only the in operator is supported"
-        return self.in_(column, parse_in_list(criteria))
+        return self._in(column, parse_in_list(criteria))
 
     def is_(self, column, value):
         assert value == "null", "only is_(col, 'null') is supported"

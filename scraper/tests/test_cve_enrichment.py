@@ -645,6 +645,23 @@ def test_broken_cache_tables_degrade_to_empty() -> None:
     assert load_stored_scores(db, ["https://x"]) == {}
 
 
+def test_an_odd_url_does_not_break_the_stored_lookup() -> None:
+    from scraper.sources.cve_enrichment import load_stored_scores
+
+    odd = 'https://a.example/say"hi"\\,x#1'
+    plain = "https://a.example/plain"
+    tags = ["cve", "cvss:7.5"]
+    db = _Wrapped(articles=[
+        {"url": odd, "tags": tags},
+        {"url": plain, "tags": tags},
+        {"url": "https://a.example/other", "tags": tags},
+    ])
+    too_long = "https://a.example/" + "x" * 7000
+    assert load_stored_scores(db, [odd, plain, too_long, "a\x00b"]) == {
+        odd: tags, plain: tags
+    }
+
+
 def test_multi_cve_mixed_hits_get_exactly_one_cvss_tag_at_the_max(
     monkeypatch,
 ) -> None:
