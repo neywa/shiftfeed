@@ -17,7 +17,7 @@ import 'cve_test_support.dart';
 const _allowed = <String, (int, String)>{
   'screens/bookmarks_screen.dart': (1, '64dp empty-state icon'),
   'screens/cve_screen.dart': (1, '48dp empty-state and error icon'),
-  'screens/digest_screen.dart': (1, '48dp empty-state icon'),
+  'screens/daily_shift_screen.dart': (1, '48dp empty-state icon'),
   'screens/home_screen.dart': (
     4,
     '56dp and 48dp empty-state icons; last fallback of the OCP row icon; '

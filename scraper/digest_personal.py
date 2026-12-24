@@ -7,7 +7,7 @@ Each user gets a digest filtered to their chosen categories, generated
 via Claude Haiku, and delivered to their device tokens via FCM.
 
 Personal digests are NOT stored in the shared ``digests`` table — they
-are ephemeral push-only. The on-demand DigestScreen in the app still
+are ephemeral push-only. The DailyShiftScreen in the app still
 reads from ``digests`` (the shared daily digest).
 """
 

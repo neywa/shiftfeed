@@ -25,8 +25,10 @@ import 'package:shiftfeed/screens/home_screen.dart';
 import 'package:shiftfeed/services/entitlement_service.dart';
 import 'package:shiftfeed/theme/theme_notifier.dart';
 import 'package:shiftfeed/widgets/article_card.dart';
+import 'package:shiftfeed/widgets/briefing_entry.dart';
 import 'package:shiftfeed/widgets/cve_record_row.dart';
 import 'package:shiftfeed/widgets/filter_pill.dart';
+import 'package:shiftfeed/widgets/main_app_bar.dart' show digestIsWeb;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'cve_test_support.dart';
@@ -217,6 +219,7 @@ class _FakeHttp extends http.BaseClient {
           },
       ],
       _Kind.cves => [for (var i = 9001; i <= 9004; i++) _cve(i)],
+      _Kind.other when url.pathSegments.last == 'digests' => digestRows(url),
       _Kind.other =>
         url.pathSegments.last == 'cve_records'
             ? [for (var i = 1001; i <= 1010; i++) _cve(i)]
@@ -251,6 +254,9 @@ void main() {
       ),
     );
     await loadAppFonts();
+    // The Daily Shift is free on the web; a native app here would be asked
+    // for Pro.
+    digestIsWeb = true;
   });
 
   setUp(fake.reset);
@@ -757,7 +763,12 @@ void main() {
       await settle(tester);
       expect(fake.count(_Kind.feed), 2);
       expect(fake.onceCounts, one);
-      for (final section in ['OCP Versions', 'CVE Alerts', 'Releases']) {
+      for (final section in [
+        'The Daily Shift',
+        'OCP Versions',
+        'CVE Alerts',
+        'Releases',
+      ]) {
         await tester.tap(inside(left, find.text(section)));
         await settle(tester);
         final before = fake.onceCounts;
@@ -840,21 +851,26 @@ void main() {
       expect(fake.onceCounts, {...one, _Kind.cves: 2});
     });
 
-    testWidgets('Refresh on CVE Alerts brings the side panels back', (
-      tester,
-    ) async {
-      fake.all(_Answer.fail);
-      await pumpHome(tester);
-      fake.answers.clear();
-      await tester.tap(inside(left, find.text('CVE Alerts')));
-      await settle(tester);
-      expect(find.byType(CveRecordRow), findsWidgets);
-      expectBlocks(tester, {}, 'before');
-      await tester.tap(find.byTooltip('Refresh'));
-      await settle(tester);
-      expectBlocks(tester, allBlocks, 'after');
-      expect(fake.onceCounts, two);
-    });
+    for (final (section, rows) in [
+      ('CVE Alerts', find.byType(CveRecordRow)),
+      ('The Daily Shift', find.byType(BriefingEntry)),
+    ]) {
+      testWidgets('Refresh on $section brings the side panels back', (
+        tester,
+      ) async {
+        fake.all(_Answer.fail);
+        await pumpHome(tester);
+        fake.answers.clear();
+        await tester.tap(inside(left, find.text(section)));
+        await settle(tester);
+        expect(rows, findsWidgets);
+        expectBlocks(tester, {}, 'before');
+        await tester.tap(find.byTooltip('Refresh'));
+        await settle(tester);
+        expectBlocks(tester, allBlocks, 'after');
+        expect(fake.onceCounts, two);
+      });
+    }
 
     for (final bad in [_Answer.fail, _Answer.empty]) {
       testWidgets('source counts survive a refresh, ${bad.name}', (

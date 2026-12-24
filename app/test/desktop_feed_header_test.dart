@@ -2,8 +2,8 @@
 // sections' collapsed shape (CLAUDE.md, "One divider position"): _gap, a
 // pill-high row (empty on purpose), then the header band (_gap, the header
 // line, _gap, the divider). So:
-// - its divider and header line sit at the CVE, releases and versions
-//   tables' y, at text scale 1.0 and 1.3;
+// - its divider and header line sit at The Daily Shift's and the CVE,
+//   releases and versions tables' y, at text scale 1.0 and 1.3;
 // - the divider doesn't move between the feed's own states (loading, rows,
 //   empty, error, searching, search results, search empty);
 // - it scrolls away with the cards, in one scroll view kept through every
@@ -29,9 +29,11 @@ import 'package:shiftfeed/screens/releases_screen.dart';
 import 'package:shiftfeed/services/entitlement_service.dart';
 import 'package:shiftfeed/theme/theme_notifier.dart';
 import 'package:shiftfeed/widgets/article_card.dart';
+import 'package:shiftfeed/widgets/briefing_entry.dart';
 import 'package:shiftfeed/widgets/cve_record_row.dart';
 import 'package:shiftfeed/widgets/filter_pill.dart';
 import 'package:shiftfeed/widgets/ocp_version_row.dart';
+import 'package:shiftfeed/widgets/main_app_bar.dart' show digestIsWeb;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'cve_test_support.dart';
@@ -74,6 +76,10 @@ class _FakeHttp extends http.BaseClient {
 
   int searchRows = 3;
 
+  /// The Daily Shift's answer; [holdDigests] keeps it waiting.
+  _Articles digests = _Articles.rows;
+  Completer<void>? holdDigests;
+
   /// Rows on the feed's first page; 30 is a full one. Later pages are short.
   int feedRows = 29;
 
@@ -87,6 +93,8 @@ class _FakeHttp extends http.BaseClient {
     holdFeed = null;
     holdSearch = null;
     searchRows = 3;
+    digests = _Articles.rows;
+    holdDigests = null;
   }
 
   static bool _isSearch(Uri u) =>
@@ -110,6 +118,16 @@ class _FakeHttp extends http.BaseClient {
               'updated_at': '2026-12-08T00:00:00Z',
             },
         ];
+      case 'digests':
+        await holdDigests?.future;
+        switch (digests) {
+          case _Articles.rows:
+            rows = digestRows(url);
+          case _Articles.empty:
+            break;
+          case _Articles.fail:
+            status = 400;
+        }
       case 'articles':
         if (_isSearch(url)) {
           await holdSearch?.future;
@@ -161,6 +179,9 @@ void main() {
       ),
     );
     await loadAppFonts();
+    // The Daily Shift is free on the web; a native app here would be asked
+    // for Pro.
+    digestIsWeb = true;
   });
 
   setUp(fake.reset);
@@ -205,6 +226,16 @@ void main() {
   final feedLine = find
       .ancestor(
         of: find.byKey(const ValueKey('feed-header-title')),
+        matching: find.byWidgetPredicate(
+          (w) => w is Semantics && w.properties.header == true,
+        ),
+      )
+      .first;
+
+  final shiftHeader = find.byKey(const ValueKey('daily-shift-header'));
+  final shiftLine = find
+      .ancestor(
+        of: find.byKey(const ValueKey('daily-shift-header-title')),
         matching: find.byWidgetPredicate(
           (w) => w is Semantics && w.properties.header == true,
         ),
@@ -277,6 +308,13 @@ void main() {
         expect(value.line.top, closeTo(feed.line.top, 0.5), reason: key);
         expect(value.line.height, closeTo(feed.line.height, 0.5), reason: key);
       }
+
+      // The Daily Shift has the feed's shape: the same divider and line.
+      await nav(tester, 'The Daily Shift');
+      expect(tester.getRect(dividerOf(shiftHeader)).top, feed.divider);
+      final line = tester.getRect(shiftLine);
+      expect(line.top, feed.line.top);
+      expect(line.height, feed.line.height);
 
       // And back: the feed's divider is where it was.
       await nav(tester, 'All News');
@@ -371,6 +409,65 @@ void main() {
       expect(rowsY, y);
     });
   });
+
+  for (final scale in [1.0, 1.3]) {
+    for (final width in [1280.0, 1000.0]) {
+      testWidgets("The Daily Shift's divider is the feed's in every state, "
+          '${width.toInt()} at $scale', (tester) async {
+        await pumpHome(tester, textScale: scale, width: width);
+        final y = feedDivider(tester);
+        void check(String state) {
+          expect(
+            tester.getRect(dividerOf(shiftHeader)).top,
+            y,
+            reason: state,
+          );
+          expect(
+            find.text('THE DAILY SHIFT').hitTestable(),
+            findsOneWidget,
+            reason: state,
+          );
+          expect(
+            find.text('WRITTEN BY AI').hitTestable(),
+            findsOneWidget,
+            reason: state,
+          );
+        }
+
+        fake.holdDigests = Completer();
+        await tester.tap(find.text('The Daily Shift'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(find.byType(BriefingEntry), findsNothing);
+        check('loading');
+        fake.holdDigests!.complete();
+        fake.holdDigests = null;
+        await tester.pumpAndSettle();
+        check('rows');
+
+        // The words and the entries share both edges.
+        final entry = tester.getRect(find.byType(BriefingEntry).first);
+        final divider = tester.getRect(dividerOf(shiftHeader));
+        expect(divider.left, 240 + 12);
+        expect(divider.right, width - 280 - 12);
+        expect(entry.left, divider.left);
+        expect(tester.getRect(shiftLine).left, divider.left);
+        expect(tester.getRect(shiftLine).right, divider.right);
+
+        for (final (answer, text) in [
+          (_Articles.fail, "Couldn't load briefings"),
+          (_Articles.empty, 'No briefings yet'),
+        ]) {
+          fake.digests = answer;
+          await tester.pumpWidget(const SizedBox());
+          await pumpHome(tester, textScale: scale, width: width);
+          await nav(tester, 'The Daily Shift');
+          expect(find.text(text), findsOneWidget);
+          check(text);
+        }
+      });
+    }
+  }
 
   final feedView = find.descendant(
     of: find.byType(DesktopSectionStack),

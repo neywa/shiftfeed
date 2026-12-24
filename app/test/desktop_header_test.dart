@@ -2,8 +2,8 @@
 // - one band across the whole window on every section, with one divider,
 //   above all three columns, in three slots as wide as those columns;
 // - search works on the feed and CVEs only;
-// - the actions are Refresh, the briefing and the theme toggle, no others;
-// - refresh reloads Versions, CVEs and Releases, and is disabled, with a
+// - the actions are Refresh and the theme toggle, no others;
+// - refresh reloads The Daily Shift, Versions, CVEs and Releases, and is disabled, with a
 //   muted icon, on Saved, Submit and Settings, and while a CVE detail or a
 //   sheet is open;
 // - it is the only bar: no section, CVE detail, About or CVE notifications
@@ -27,6 +27,7 @@ import 'package:shiftfeed/screens/about_screen.dart';
 import 'package:shiftfeed/screens/bookmarks_screen.dart';
 import 'package:shiftfeed/screens/cve_notifications_screen.dart';
 import 'package:shiftfeed/screens/cve_screen.dart';
+import 'package:shiftfeed/screens/daily_shift_screen.dart';
 import 'package:shiftfeed/screens/desktop_sections.dart';
 import 'package:shiftfeed/screens/home_screen.dart';
 import 'package:shiftfeed/screens/releases_screen.dart';
@@ -41,6 +42,8 @@ import 'package:shiftfeed/widgets/brand_title.dart';
 import 'package:shiftfeed/widgets/cve_detail_view.dart';
 import 'package:shiftfeed/widgets/cve_record_row.dart';
 import 'package:shiftfeed/widgets/filter_pill.dart';
+import 'package:shiftfeed/widgets/main_app_bar.dart' show digestIsWeb;
+import 'package:shiftfeed/widgets/paywall_sheet.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'cve_test_support.dart';
@@ -98,6 +101,16 @@ class _FakeHttp extends http.BaseClient {
       )
       .length;
 
+  /// The Daily Shift's page one, not the month menu's first date.
+  int get briefingLoads => requests
+      .where(
+        (u) =>
+            u.pathSegments.last == 'digests' &&
+            u.queryParameters['limit'] == '10' &&
+            !u.queryParameters.containsKey('digest_date'),
+      )
+      .length;
+
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     final url = request.url;
@@ -109,6 +122,8 @@ class _FakeHttp extends http.BaseClient {
         rows = id != null
             ? [_cve(id.replaceFirst('eq.', ''))]
             : [for (var i = 1001; i <= 1010; i++) _cve('CVE-2026-$i')];
+      case 'digests':
+        rows = digestRows(url);
       case 'articles':
         rows = [for (var i = 0; i < 29; i++) _article(i)];
       case 'ocp_versions':
@@ -139,6 +154,7 @@ class _FakeHttp extends http.BaseClient {
 }
 
 const _sections = [
+  'The Daily Shift',
   'OCP Versions',
   'CVE Alerts',
   'Releases',
@@ -164,6 +180,9 @@ void main() {
       ),
     );
     await loadAppFonts();
+    // The Daily Shift is free on the web; a native app here would be asked
+    // for Pro.
+    digestIsWeb = true;
   });
 
   setUp(fake.requests.clear);
@@ -336,7 +355,7 @@ void main() {
         await openCveDetail(tester);
         check('CVE detail');
 
-        expect(tops, hasLength(10));
+        expect(tops, hasLength(11));
         // 82.0 / 93.0: where the two dividers were before the bands merged.
         expect(tops.values.toSet(), {scale == 1.0 ? 82.0 : 93.0});
         debugPrint('desktop header band at text scale $scale: '
@@ -390,11 +409,10 @@ void main() {
             moreOrLessEquals(width - 20),
             reason: where,
           );
-          // The order: refresh, briefing, theme.
+          // The order: refresh, theme.
           final xs = [
             for (final icon in [
               Icons.refresh,
-              Icons.auto_awesome,
               Icons.light_mode,
             ])
               tester
@@ -409,7 +427,12 @@ void main() {
           expect(xs, [...xs]..sort(), reason: where);
         }
 
-        for (final section in ['All News', 'CVE Alerts', 'Releases']) {
+        for (final section in const [
+          'All News',
+          'The Daily Shift',
+          'CVE Alerts',
+          'Releases',
+        ]) {
           await nav(tester, section);
           check(section);
           final field = tester.getRect(searchBox);
@@ -438,7 +461,7 @@ void main() {
     }
   });
 
-  testWidgets('the actions are Refresh, briefing and theme everywhere', (
+  testWidgets('the actions are Refresh and theme everywhere', (
     tester,
   ) async {
     await pumpHome(tester);
@@ -450,7 +473,7 @@ void main() {
       );
       expect(
         [for (final b in tester.widgetList<IconButton>(buttons)) b.tooltip],
-        ['Refresh', 'AI Daily Briefing', 'Light mode'],
+        ['Refresh', 'Light mode'],
         reason: section,
       );
       final icons = find.descendant(
@@ -459,7 +482,7 @@ void main() {
       );
       expect(
         [for (final i in tester.widgetList<Icon>(icons)) i.icon],
-        [Icons.refresh, Icons.auto_awesome, Icons.light_mode],
+        [Icons.refresh, Icons.light_mode],
         reason: section,
       );
     }
@@ -511,6 +534,7 @@ void main() {
 
   group('the only bar', () {
     final screens = <String, Finder>{
+      'The Daily Shift': find.byType(DailyShiftScreen).hitTestable(),
       'OCP Versions': find.byType(VersionsScreen).hitTestable(),
       'CVE Alerts': find.byType(CveScreen).hitTestable(),
       'Releases': find.byType(ReleasesScreen).hitTestable(),
@@ -837,7 +861,12 @@ void main() {
         testWidgets('no overflow at $width, text scale $scale; the hint is '
             'one line', (tester) async {
           await pumpHome(tester, width: width, textScale: scale);
-          for (final section in ['All News', 'CVE Alerts', 'Releases']) {
+          for (final section in const [
+          'All News',
+          'The Daily Shift',
+          'CVE Alerts',
+          'Releases',
+        ]) {
             await nav(tester, section);
             expect(tester.takeException(), isNull, reason: section);
             final hint = search(tester).decoration!.hintText!;
@@ -862,6 +891,7 @@ void main() {
           }
           // The other sections, and the sub-pages with Back in the band.
           for (final section in [
+            'The Daily Shift',
             'OCP Versions',
             'Saved',
             'Submit a Link',
@@ -900,6 +930,7 @@ void main() {
 
   group('refresh', () {
     final loads = <String, int Function()>{
+      'The Daily Shift': () => fake.briefingLoads,
       'OCP Versions': () => fake.versionLoads,
       'CVE Alerts': () => fake.cveListLoads,
       'Releases': () => fake.releaseLoads,
@@ -1009,6 +1040,7 @@ void main() {
 
         for (final (section, enabled) in [
           ('All News', true),
+          ('The Daily Shift', true),
           ('OCP Versions', true),
           ('CVE Alerts', true),
           ('Releases', true),
@@ -1048,5 +1080,49 @@ void main() {
     );
     expect(feedList, findsOneWidget);
     expect(tester.widget<CustomScrollView>(feedList).clipBehavior, isNot(Clip.none));
+  });
+
+  group('The Daily Shift: who may open it', () {
+    final screen = find.byType(DailyShiftScreen, skipOffstage: false);
+    final paywall = find.byType(PaywallSheet);
+
+    void native() {
+      digestIsWeb = false;
+      addTearDown(() => digestIsWeb = true);
+    }
+
+    testWidgets('web: it opens', (tester) async {
+      await pumpHome(tester);
+      await nav(tester, 'The Daily Shift');
+      expect(screen.hitTestable(), findsOneWidget);
+      expect(paywall, findsNothing);
+    });
+
+    testWidgets('native without Pro: the paywall, and the section stays', (
+      tester,
+    ) async {
+      native();
+      await pumpHome(tester);
+      await nav(tester, 'Releases');
+      await nav(tester, 'The Daily Shift');
+      expect(paywall, findsOneWidget);
+      expect(screen, findsNothing);
+      Navigator.of(tester.element(paywall)).pop();
+      await tester.pumpAndSettle();
+      expect(paywall, findsNothing);
+      expect(find.byType(ReleasesScreen).hitTestable(), findsOneWidget);
+      expect(screen, findsNothing);
+      expect(fake.briefingLoads, 0);
+    });
+
+    testWidgets('native with Pro: it opens', (tester) async {
+      native();
+      await EntitlementService.instance.toggleDevProOverride();
+      addTearDown(EntitlementService.instance.toggleDevProOverride);
+      await pumpHome(tester);
+      await nav(tester, 'The Daily Shift');
+      expect(screen.hitTestable(), findsOneWidget);
+      expect(paywall, findsNothing);
+    });
   });
 }

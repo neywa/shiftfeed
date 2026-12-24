@@ -14,7 +14,7 @@ import 'desktop_page_scroll.dart';
 import 'desktop_sections.dart';
 
 /// The feed's release green (also a private constant in home_screen,
-/// article_card and digest_screen). Used for the row icon and the selected
+/// article_card and briefing_entry). Used for the row icon and the selected
 /// PROJECT pill. Known gap: white pill text on it measures 3.07:1, under
 /// 4.5:1, the same as the feed's RELEASES pill.
 const Color _kReleaseGreen = Color(0xFF00AA44);

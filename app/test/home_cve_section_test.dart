@@ -126,6 +126,7 @@ class _FakeHttp extends http.BaseClient {
         rows = [for (var i = 1001; i <= 1025; i++) _row('CVE-2026-$i')];
       }
     }
+    if (url.pathSegments.last == 'digests') rows = digestRows(url);
     if (url.pathSegments.last == 'articles') {
       // One short of the feed's page, so it never asks for a second one.
       // Enough to scroll, and under the 10 kB limit above.
@@ -199,6 +200,9 @@ void main() {
       ),
     );
     await loadAppFonts();
+    // The Daily Shift is free on the web; a native app here would be asked
+    // for Pro.
+    digestIsWeb = true;
   });
 
   setUp(() {
@@ -679,6 +683,7 @@ void main() {
         await nav(tester, 'CVE Alerts');
         expectEnabled(tester, 'cves', cveHint, false);
         for (final section in [
+          'The Daily Shift',
           'OCP Versions',
           'Releases',
           'Saved',
@@ -1032,6 +1037,7 @@ void main() {
           // Settings last: on it, its own Submit a Link row is a second
           // hit-testable 'Submit a Link'.
           for (final label in [
+            'The Daily Shift',
             'OCP Versions',
             'CVE Alerts',
             'Releases',
@@ -1085,6 +1091,7 @@ void main() {
         await pumpHome(tester);
         for (final label in [
           'All News',
+          'The Daily Shift',
           'OCP Versions',
           'CVE Alerts',
           'Releases',
@@ -1483,7 +1490,7 @@ void main() {
     });
 
     // There is no view mode: every tab's MainAppBar has the same three
-    // shared actions, search, AI Briefing and theme, in that order, and no
+    // shared actions, search, The Daily Shift and theme, in that order, and no
     // 'View mode' action.
     testWidgets('mobile: three shared actions and no View mode on any tab', (
       tester,
@@ -1498,7 +1505,7 @@ void main() {
             .getCenter(find.descendant(of: bar, matching: f))
             .dx;
         final search = x(find.byIcon(Icons.search));
-        final briefing = x(find.byTooltip('AI Briefing'));
+        final briefing = x(find.byTooltip('The Daily Shift'));
         final theme = x(find.byIcon(Icons.light_mode));
         expect(search, lessThan(briefing), reason: tab);
         expect(briefing, lessThan(theme), reason: tab);
@@ -1662,6 +1669,7 @@ void main() {
 
     const sections = [
       'All News',
+      'The Daily Shift',
       'OCP Versions',
       'CVE Alerts',
       'Releases',
@@ -1841,6 +1849,7 @@ void main() {
         await pumpHome(tester, theme: theme);
         check(tester, 'All News', 40);
         for (final section in [
+          'The Daily Shift',
           'OCP Versions',
           'CVE Alerts',
           'Releases',

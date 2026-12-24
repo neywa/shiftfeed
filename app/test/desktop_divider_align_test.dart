@@ -3,7 +3,8 @@
 // FilterPill.heightOf high (the CVE and releases FILTERS toggles, the
 // versions screen's empty slot), then the same header band. So the header
 // words and the band's divider sit at one y on all three, and switching
-// sections doesn't make the divider jump.
+// sections doesn't make the divider jump. The Daily Shift, a section without
+// a table, has the same shape (DesktopSectionTopArea).
 //
 // VersionsScreen has no repository seam, so Supabase runs against a fake
 // HTTP client, as in versions_screen_test.dart.
@@ -16,6 +17,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shiftfeed/models/article.dart';
 import 'package:shiftfeed/repositories/article_repository.dart';
 import 'package:shiftfeed/screens/cve_screen.dart';
+import 'package:shiftfeed/screens/daily_shift_screen.dart';
+import 'package:shiftfeed/screens/desktop_sections.dart';
 import 'package:shiftfeed/screens/releases_screen.dart';
 import 'package:shiftfeed/screens/versions_screen.dart';
 import 'package:shiftfeed/widgets/cve_record_row.dart' show kWideTableMinWidth;
@@ -26,7 +29,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'cve_test_support.dart';
 
-/// Answers every request with an `ocp_versions` body.
+/// Answers with briefings for `digests`, else with an `ocp_versions` body.
 class _FakeHttp extends http.BaseClient {
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async =>
@@ -34,6 +37,9 @@ class _FakeHttp extends http.BaseClient {
         Stream.value(
           utf8.encode(
             jsonEncode([
+              if (request.url.pathSegments.last == 'digests')
+                ...digestRows(request.url)
+              else
               for (final m in ['4.22', '4.21', '4.20'])
                 {
                   'id': 'row-$m',
@@ -149,6 +155,24 @@ void main() {
           word: 'releases-header-project',
           row: 'releases-filters-toggle',
         );
+        final inSection = await measure(
+          const DesktopSectionScope(
+            section: DesktopSection.briefings,
+            child: DailyShiftScreen(),
+          ),
+          band: 'daily-shift-header',
+          word: 'daily-shift-header-title',
+          row: 'daily-shift-controls-slot',
+        );
+        // The three screens are pumped alone, so they have an AppBar (with
+        // its red rule); a section has none.
+        const appBar = kToolbarHeight + 1;
+        final _Geometry shift = (
+          divider: inSection.divider + appBar,
+          word: inSection.word + appBar,
+          row: inSection.row + appBar,
+          rowH: inSection.rowH,
+        );
         // Versions has no table, so no header band, at 720 / 1.3: its
         // "OpenShift 10.20" cell needs 760dp of own width above text scale
         // 1.0 (useOcpVersionsTable), and below that it uses its two-line
@@ -202,11 +226,13 @@ void main() {
           '${width.toInt()} @ $scale\n'
           '  cve      ${f(cve)}\n'
           '  releases ${f(releases)}\n'
+          '  shift    ${f(shift)}\n'
           '  versions ${versions == null ? 'narrow rows' : f(versions)}',
         );
 
         for (final (name, g) in [
           ('releases', releases),
+          ('daily shift', shift),
           if (versions != null) ('versions', versions),
         ]) {
           expect(g.row, closeTo(cve.row, 0.5), reason: '$name top row y');

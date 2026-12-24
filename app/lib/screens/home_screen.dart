@@ -25,8 +25,7 @@ import '../utils/open_article.dart';
 import '../widgets/article_card.dart';
 import '../widgets/back_to_top_button.dart';
 import '../widgets/brand_title.dart';
-import '../widgets/cve_record_row.dart'
-    show CveBadge, CveSeverityLetter, cveHeaderStyle;
+import '../widgets/cve_record_row.dart' show CveSeverityLetter;
 import '../widgets/desktop_search_field.dart';
 import '../widgets/error_state.dart';
 import '../widgets/filter_pill.dart';
@@ -38,6 +37,7 @@ import '../widgets/sidebar_section_header.dart';
 import '../widgets/source_icon.dart';
 import 'bookmarks_screen.dart';
 import 'cve_screen.dart';
+import 'daily_shift_screen.dart';
 import 'desktop_page_scroll.dart';
 import 'desktop_sections.dart';
 import 'nav_tabs.dart';
@@ -68,7 +68,7 @@ const double _kDesktopSearchHeight = 40;
 
 /// The desktop feed's side padding: the table sections' `hPad`, so the
 /// feed's divider and cards share their left and right edges.
-const double _kFeedHPad = 12;
+const double _kFeedHPad = DesktopSectionTopArea.hPad;
 
 /// The desktop feed's vertical rhythm: the table sections' `_gap`.
 const double _kFeedGap = 8;
@@ -192,7 +192,8 @@ class _HomeScreenState extends State<HomeScreen> {
       GlobalKey<NavigatorState>();
 
   /// Per section, bumped by the header band's refresh button; the section's
-  /// screen reloads when its token changes. Versions, CVEs and Releases.
+  /// screen reloads when its token changes. The Daily Shift, Versions, CVEs
+  /// and Releases.
   final Map<DesktopSection, int> _refreshTokens = {};
 
   /// Rebuild the header band when a nested Navigator's stack changes, so
@@ -788,7 +789,21 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Future<void> _openDigest() => openDigest(context);
+  /// The left nav's The Daily Shift: Pro only in a native app, as
+  /// [openDigest] on the phone.
+  ///
+  /// Unlike the other items it goes back to where the reader was. Only a
+  /// click while it is already showing goes to the top.
+  Future<void> _openBriefings() async {
+    final from = _desktopSection;
+    if (!await checkDigestAccess(context)) return;
+    // The check can take a network call; the user may have moved on.
+    if (!mounted || _desktopSection != from) return;
+    _showSection(
+      DesktopSection.briefings,
+      toTop: from == DesktopSection.briefings,
+    );
+  }
 
   /// Switches the desktop shell's centre column. Leaving Saved re-reads the
   /// bookmark states, because articles may have been removed there. What a
@@ -796,7 +811,8 @@ class _HomeScreenState extends State<HomeScreen> {
   /// return.
   ///
   /// The page starts at its top, also when the section was already showing.
-  /// Going back passes [toTop] false: it returns to where the user was.
+  /// Going back and [_openBriefings] pass [toTop] false: they return to where
+  /// the user was.
   void _showSection(DesktopSection section, {bool toTop = true}) {
     final previous = _desktopSection;
     if (section == previous) {
@@ -1388,6 +1404,10 @@ class _HomeScreenState extends State<HomeScreen> {
     final isActive = _desktopSection == section;
     return switch (section) {
       DesktopSection.feed => _buildDesktopMain(),
+      DesktopSection.briefings => DailyShiftScreen(
+          isActive: isActive,
+          refreshToken: _refreshTokens[section] ?? 0,
+        ),
       DesktopSection.versions => VersionsScreen(
           isActive: isActive,
           refreshToken: _refreshTokens[section] ?? 0,
@@ -1454,8 +1474,8 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
-  /// The header band's refresh: the feed reloads itself, Versions, CVEs and
-  /// Releases reload through their refresh token, and all of them bring back
+  /// The header band's refresh: the feed reloads itself, The Daily Shift,
+  /// Versions, CVEs and Releases reload through their refresh token, and all of them bring back
   /// side panel blocks that are still empty ([_reloadEmptyBlocks]). Null (disabled) on Saved,
   /// Submit and Settings, and while a CVE detail, About or CVE
   /// notifications is open over its section.
@@ -1466,6 +1486,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     return switch (section) {
       DesktopSection.feed => _refreshFeed,
+      DesktopSection.briefings ||
       DesktopSection.versions ||
       DesktopSection.cves ||
       DesktopSection.releases =>
@@ -1629,6 +1650,12 @@ class _HomeScreenState extends State<HomeScreen> {
                         _selectedSource == null,
                     onTap: () => _showFeedFor(null),
                   ),
+                  _navItem(
+                    icon: Icons.auto_awesome,
+                    label: 'The Daily Shift',
+                    selected: _desktopSection == DesktopSection.briefings,
+                    onTap: _openBriefings,
+                  ),
                   _sectionNavItem(
                     icon: Icons.verified_outlined,
                     label: 'OCP Versions',
@@ -1790,58 +1817,19 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  /// The feed's top area, in the table sections' collapsed shape
-  /// (CLAUDE.md, "One divider position"): [_kFeedGap], one row exactly
-  /// [FilterPill.heightOf] high, then the header band ([_kFeedGap], the
-  /// header line, [_kFeedGap], the divider). So the feed's divider sits at
-  /// the same y as the CVE, releases and versions dividers. It scrolls away
-  /// with the cards.
-  ///
-  /// The pill-high row is empty on purpose, as on the Versions screen: the
-  /// feed has no controls of its own on desktop.
-  Widget _buildDesktopFeedTopArea() {
-    return ColoredBox(
-      key: const ValueKey('feed-top-area'),
-      color: bgOf(context),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              _kFeedHPad,
-              _kFeedGap,
-              _kFeedHPad,
-              0,
-            ),
-            // heightOf is measured in the slot's own context, as the tables'
-            // toggle rows and the versions slot are.
-            child: Builder(
-              builder: (context) => SizedBox(
-                key: const ValueKey('feed-controls-slot'),
-                height: FilterPill.heightOf(context),
-              ),
-            ),
-          ),
-          ColoredBox(
-            key: const ValueKey('feed-header'),
-            color: bgOf(context),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: _kFeedHPad),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const SizedBox(height: _kFeedGap),
-                  _buildDesktopFeedHeaderLine(),
-                  const SizedBox(height: _kFeedGap),
-                  Divider(color: borderOf(context), height: 1),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  /// ENGINEERING FEED and the article (or search result) count, in the
+  /// shape of the table sections. The pill-high row is empty on purpose, as
+  /// on the Versions screen: the feed has no controls of its own on desktop.
+  Widget _buildDesktopFeedTopArea() => DesktopSectionTopArea(
+    keyPrefix: 'feed',
+    title: 'ENGINEERING FEED',
+    end: _feedCount,
+    endKey: const ValueKey('feed-header-count'),
+    wordInset: EdgeInsets.only(
+      left: ReleaseRow.wideContentPadding.left,
+      right: ReleaseRow.wideContentPadding.right,
+    ),
+  );
 
   /// The header line's count, or null while there is no true one: a search
   /// that is running or failed, and a feed without rows that is loading or
@@ -1853,80 +1841,6 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     if (_filteredArticles.isEmpty && (_isLoading || _loadFailed)) return null;
     return '${_filteredArticles.length} ARTICLES';
-  }
-
-  /// ENGINEERING FEED at the start, the article (or search result) count at
-  /// the end, in the tables' header style and inset.
-  ///
-  /// **Its height is the tables' header-line height by construction.**
-  /// Those lines are as tall as their tallest reserve copy: the date column
-  /// (day 30 in [ReleaseRow.dateStyle], on all three tables) and the badges
-  /// (CVE and versions). This line stacks invisible copies of exactly those
-  /// behind the words, the same reserve technique, so it follows them at
-  /// every text scale. The copies have no semantics: each word is read once.
-  ///
-  /// So the line doesn't move when the count is missing: see [_feedCount].
-  Widget _buildDesktopFeedHeaderLine() {
-    final style = cveHeaderStyle(context);
-    final count = _feedCount;
-    return Semantics(
-      header: true,
-      container: true,
-      child: Padding(
-        padding: EdgeInsets.only(
-          left: ReleaseRow.wideContentPadding.left,
-          right: ReleaseRow.wideContentPadding.right,
-        ),
-        child: Stack(
-          fit: StackFit.passthrough,
-          alignment: AlignmentDirectional.centerStart,
-          children: [
-            Visibility(
-              visible: false,
-              maintainSize: true,
-              maintainAnimation: true,
-              maintainState: true,
-              child: Stack(
-                alignment: AlignmentDirectional.centerStart,
-                children: [
-                  Text(
-                    '30 May 2026',
-                    maxLines: 1,
-                    softWrap: false,
-                    style: ReleaseRow.dateStyle(context),
-                  ),
-                  const CveBadge(label: 'CRITICAL', color: kRed),
-                ],
-              ),
-            ),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'ENGINEERING FEED',
-                    key: const ValueKey('feed-header-title'),
-                    maxLines: 1,
-                    softWrap: false,
-                    overflow: TextOverflow.ellipsis,
-                    style: style,
-                  ),
-                ),
-                if (count != null) ...[
-                  const SizedBox(width: 12),
-                  Text(
-                    count,
-                    key: const ValueKey('feed-header-count'),
-                    maxLines: 1,
-                    softWrap: false,
-                    style: style,
-                  ),
-                ],
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
   }
 
   /// The header band across the whole window, on every section, and the
@@ -2039,11 +1953,6 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                     tooltip: 'Refresh',
                     onPressed: onRefresh,
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.auto_awesome, size: 18, color: kRed),
-                    onPressed: _openDigest,
-                    tooltip: 'AI Daily Briefing',
                   ),
                   const SizedBox(width: 4),
                   Consumer<ThemeNotifier>(
