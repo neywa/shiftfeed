@@ -26,6 +26,7 @@ import 'package:shiftfeed/theme/theme_notifier.dart';
 import 'package:shiftfeed/widgets/cve_detail_view.dart';
 import 'package:shiftfeed/widgets/cve_record_row.dart';
 import 'package:shiftfeed/widgets/filter_pill.dart';
+import 'package:shiftfeed/widgets/main_app_bar.dart' show digestIsWeb;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'cve_test_support.dart';
@@ -62,11 +63,15 @@ class _FakeHttp extends http.BaseClient {
   bool fail = false;
   int listRequests = 0;
 
+  /// Pages of briefings, not the month menu's first date.
+  int digestRequests = 0;
+
   void reset() {
     hold = null;
     emptyCves = false;
     fail = false;
     listRequests = 0;
+    digestRequests = 0;
   }
 
   @override
@@ -92,6 +97,10 @@ class _FakeHttp extends http.BaseClient {
           await centre();
           if (!emptyCves) rows = [for (var i = 1001; i <= 1025; i++) _cve(i)];
         }
+      case 'digests':
+        if (q['limit'] == '10') digestRequests++;
+        await centre();
+        rows = digestRows(url);
       case 'cve_family_facets':
         rows = [
           {'family': 'OpenShift', 'cve_count': 9},
@@ -163,6 +172,9 @@ void main() {
       ),
     );
     await loadAppFonts();
+    // The Daily Shift is free on the web; a native app here would be asked
+    // for Pro.
+    digestIsWeb = true;
   });
 
   setUp(fake.reset);
@@ -183,6 +195,7 @@ void main() {
     WidgetTester tester, {
     double width = 1280,
     double height = 800,
+    double textScale = 1.0,
   }) async {
     setSurface(tester, width, heightDp: height);
     await tester.pumpWidget(
@@ -192,7 +205,7 @@ void main() {
             create: (_) => ThemeNotifier(initial: ThemeMode.dark),
           ),
         ],
-        child: host(const HomeScreen()),
+        child: host(const HomeScreen(), textScale: textScale),
       ),
     );
     await settle(tester);
@@ -325,6 +338,7 @@ void main() {
 
   const sections = [
     'All News',
+    'The Daily Shift',
     'OCP Versions',
     'CVE Alerts',
     'Releases',
@@ -853,6 +867,50 @@ void main() {
     expectInStep(tester);
     expectThumb(tester, 'dragged');
   });
+
+  for (final scale in [1.0, 1.3]) {
+    testWidgets('The Daily Shift scrolls as one page and keeps its place, '
+        'text scale $scale', (tester) async {
+      await pumpHome(tester, textScale: scale);
+      await nav(tester, 'The Daily Shift');
+      expect(page(tester).pixels, 0);
+      for (final at in columns(1280, 800)) {
+        final before = page(tester).pixels;
+        await wheel(tester, at, 100);
+        expect(page(tester).pixels - before, 100);
+        expectInStep(tester);
+      }
+
+      // Away and back through the menu: where the reader was, no reload.
+      await scrollTo(tester, 900);
+      final requests = fake.digestRequests;
+      for (final other in ['Submit a Link', 'All News']) {
+        await nav(tester, other);
+        await nav(tester, 'The Daily Shift');
+        expect(page(tester).pixels, 900, reason: 'after $other');
+        expectInStep(tester, 'after $other');
+        expectThumb(tester, 'after $other');
+      }
+      // The same after a system back to the feed.
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+      expect(find.text('ENGINEERING FEED').hitTestable(), findsOneWidget);
+      await nav(tester, 'The Daily Shift');
+      expect(page(tester).pixels, 900);
+      expect(fake.digestRequests, requests);
+
+      // Clicked while it is showing, and Refresh: the top.
+      await nav(tester, 'The Daily Shift');
+      expect(page(tester).pixels, 0);
+      expect(fake.digestRequests, requests);
+      await scrollTo(tester, 900);
+      await tester.tap(find.byTooltip('Refresh'));
+      await settle(tester);
+      expect(page(tester).pixels, 0);
+      expect(fake.digestRequests, requests + 1);
+      expectInStep(tester);
+    });
+  }
 
   testWidgets('resizing keeps the columns in step', (tester) async {
     await pumpHome(tester);

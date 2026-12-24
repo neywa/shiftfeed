@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -145,17 +145,29 @@ class MainAppBar extends StatelessWidget implements PreferredSizeWidget {
   }
 }
 
-/// Opens The Daily Shift (the daily AI briefings), or the paywall for non-Pro users.
+/// [kIsWeb] for [checkDigestAccess]; a test seam.
+@visibleForTesting
+bool digestIsWeb = kIsWeb;
+
+/// Whether the user may read The Daily Shift. Shows the paywall if not. The
+/// one copy of this check: [openDigest] and the desktop menu item use it.
 ///
 /// Web is exempt: there is no functional paywall there and Pro is
 /// unattainable, and the curated briefing is otherwise free content.
-Future<void> openDigest(BuildContext context) async {
-  final isPro = await EntitlementService.instance.isPro();
-  if (!context.mounted) return;
-  if (!isPro && !kIsWeb) {
+Future<bool> checkDigestAccess(BuildContext context) async {
+  if (digestIsWeb) return true;
+  if (await EntitlementService.instance.isPro()) return true;
+  if (context.mounted) {
     await PaywallSheet.show(context, reason: PaywallReason.briefing);
-    return;
   }
+  return false;
+}
+
+/// Opens The Daily Shift (the daily AI briefings) as a full-screen route, or
+/// the paywall ([checkDigestAccess]). For the phone: on desktop it is a
+/// section (`DesktopSection.briefings`).
+Future<void> openDigest(BuildContext context) async {
+  if (!await checkDigestAccess(context)) return;
   if (!context.mounted) return;
   Navigator.push(
     context,

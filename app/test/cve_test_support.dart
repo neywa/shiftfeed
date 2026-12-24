@@ -217,3 +217,31 @@ double contrast(Color a, Color b) {
   final lo = la > lb ? lb : la;
   return (hi + 0.05) / (lo + 0.05);
 }
+
+/// The answer to a `digests` request: [count] daily briefings, the newest on
+/// 2026-12-24, honouring the `before` and the order. A page of ten stays
+/// under 10 kB.
+List<Map<String, dynamic>> digestRows(Uri url, {int count = 25}) {
+  final q = url.queryParameters;
+  final before = q['digest_date']?.replaceFirst('lt.', '');
+  final dates = [
+    for (var i = 0; i < count; i++)
+      DateTime.utc(2026, 12, 24 - i).toIso8601String().substring(0, 10),
+  ].where((d) => before == null || d.compareTo(before) < 0);
+  final ascending = (q['order'] ?? '').contains('.asc');
+  final sorted = ascending ? dates.toList().reversed : dates;
+  return [
+    for (final d in sorted.take(int.parse(q['limit'] ?? '10')))
+      {
+        'id': d,
+        'digest_date': d,
+        'summary':
+            '**Top Stories**\n- **OpenShift 4.21.47** is out\n'
+            '- Istio 1.28 fixes two CVEs\n\n**Releases**\n🚀 Argo CD v3.2',
+        'top_articles': [
+          {'title': 'Story of $d', 'url': 'https://example.com/$d'},
+        ],
+        'generated_at': '${d}T00:10:00Z',
+      },
+  ];
+}

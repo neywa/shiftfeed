@@ -10,8 +10,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shiftfeed/models/article.dart';
+import 'package:shiftfeed/models/digest.dart';
 import 'package:shiftfeed/repositories/article_repository.dart';
 import 'package:shiftfeed/screens/cve_screen.dart';
+import 'package:shiftfeed/screens/daily_shift_screen.dart';
 import 'package:shiftfeed/screens/desktop_sections.dart';
 import 'package:shiftfeed/screens/releases_screen.dart';
 
@@ -46,6 +48,15 @@ class _FakeReleases extends ArticleRepository {
     String? projectTag,
     bool excludeOcp = false,
   }) async => [];
+}
+
+class _FakeDigests extends ArticleRepository {
+  @override
+  Future<DigestPage> fetchDigests({int limit = 10, DateTime? before}) async =>
+      const DigestPage(digests: [], hasMore: false, nextBefore: null);
+
+  @override
+  Future<DateTime?> fetchFirstDigestDate() async => null;
 }
 
 /// [section]'s counter, found even while it is hidden.
@@ -268,6 +279,9 @@ void main() {
         stack(
           (s) => switch (s) {
             DesktopSection.cves => CveScreen(repository: FakeCveRepository()),
+            DesktopSection.briefings => DailyShiftScreen(
+              repository: _FakeDigests(),
+            ),
             DesktopSection.releases => ReleasesScreen(
               repository: _FakeReleases(),
             ),
@@ -277,12 +291,18 @@ void main() {
       ),
     );
     for (final (section, title) in [
+      (DesktopSection.briefings, 'THE DAILY SHIFT'),
       (DesktopSection.cves, 'CVE ALERTS'),
       (DesktopSection.releases, 'RELEASES'),
     ]) {
       await show(tester, section);
       expect(find.byType(AppBar), findsNothing, reason: title);
-      expect(find.text(title), findsNothing, reason: title);
+      // The Daily Shift's title is its header line's word instead.
+      expect(
+        find.text(title),
+        section == DesktopSection.briefings ? findsOneWidget : findsNothing,
+        reason: title,
+      );
       expect(find.byType(BackButton), findsNothing);
       expect(find.byType(CloseButton), findsNothing);
     }
@@ -378,6 +398,7 @@ void main() {
       // The whole file, not just the desktop half: mobile reaches these
       // screens through its bottom-nav IndexedStack and pushes none of them.
       for (final screen in [
+        'DailyShiftScreen',
         'VersionsScreen',
         'CveScreen',
         'ReleasesScreen',
@@ -401,6 +422,10 @@ void main() {
       }
     });
 
+    test('the phone\'s openDigest is not used on desktop', () {
+      expect(source, isNot(contains('openDigest(')));
+    });
+
     test('Settings is never pushed: it is the Settings section', () {
       // Looser than the test above: any route whose builder makes one.
       expect(
@@ -416,13 +441,14 @@ void main() {
         contains('onBack: _onDesktopBack'),
       );
       for (final screen in [
+        'DailyShiftScreen',
         'VersionsScreen',
         'CveScreen',
         'ReleasesScreen',
         'BookmarksScreen',
         'SubmitScreen',
       ]) {
-        // Versions, CVEs and Releases also take the header band's
+        // The Daily Shift, Versions, CVEs and Releases also take the header band's
         // refreshToken after it.
         expect(
           source,
@@ -453,6 +479,7 @@ void main() {
         RegExp(r"label: '([^']+)'").allMatches(nav).map((m) => m[1]),
         [
           'All News',
+          'The Daily Shift',
           'OCP Versions',
           'CVE Alerts',
           'Releases',

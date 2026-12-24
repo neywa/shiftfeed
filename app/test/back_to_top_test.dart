@@ -22,10 +22,12 @@ import 'package:shiftfeed/theme/app_theme.dart';
 import 'package:shiftfeed/theme/theme_notifier.dart';
 import 'package:shiftfeed/widgets/article_card.dart';
 import 'package:shiftfeed/widgets/back_to_top_button.dart';
+import 'package:shiftfeed/widgets/briefing_entry.dart';
 import 'package:shiftfeed/widgets/cve_detail_view.dart';
 import 'package:shiftfeed/widgets/cve_record_row.dart';
 import 'package:shiftfeed/widgets/filter_pill.dart';
 import 'package:shiftfeed/screens/releases_screen.dart';
+import 'package:shiftfeed/widgets/main_app_bar.dart' show digestIsWeb;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'cve_test_support.dart';
@@ -92,6 +94,9 @@ class _FakeHttp extends http.BaseClient {
           await centre();
           if (!emptyCves) rows = [for (var i = 1001; i <= 1025; i++) _cve(i)];
         }
+      case 'digests':
+        await centre();
+        rows = digestRows(url);
       case 'cve_family_facets':
         rows = [
           {'family': 'OpenShift', 'cve_count': 9},
@@ -162,6 +167,9 @@ void main() {
       ),
     );
     await loadAppFonts();
+    // The Daily Shift is free on the web; a native app here would be asked
+    // for Pro.
+    digestIsWeb = true;
   });
 
   setUp(fake.reset);
@@ -336,6 +344,7 @@ void main() {
 
     for (final label in [
       'All News',
+      'The Daily Shift',
       'OCP Versions',
       'CVE Alerts',
       'Releases',
@@ -615,6 +624,13 @@ void main() {
       );
       await nav(tester, 'Releases');
       await check('Releases', find.byType(ReleaseRow));
+      await nav(tester, 'The Daily Shift');
+      // Three pages: the end is only the end once the last has loaded.
+      for (var i = 0; i < 3; i++) {
+        await toEnd(tester);
+      }
+      await check('The Daily Shift', find.byType(BriefingEntry));
+      expect(find.text('30 Nov').hitTestable(), findsOneWidget);
     });
   }
 

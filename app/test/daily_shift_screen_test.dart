@@ -455,7 +455,7 @@ void main() {
       await tester.pumpWidget(
         host(
           DesktopSectionScope(
-            section: DesktopSection.releases,
+            section: DesktopSection.briefings,
             child: DailyShiftScreen(repository: repo),
           ),
         ),
@@ -465,35 +465,171 @@ void main() {
       expect(find.byType(BriefingEntry), findsOneWidget);
     });
 
-    testWidgets('a revisit reloads after 11 minutes, not after 5; refresh '
-        'always does, with the month kept', (tester) async {
-      var clock = DateTime.utc(2026, 12, 24, 12);
-      final repo = FakeDigests(days(DateTime(2026, 12, 3), 6));
-      Widget at({bool active = true, int token = 0}) => host(
-        DailyShiftScreen(
-          repository: repo,
-          isActive: active,
-          refreshToken: token,
-          now: () => clock,
+    /// A revisit of [repo]'s screen at 384dp, driven by hand.
+    Future<void> Function({bool active, int token}) driver(
+      WidgetTester tester,
+      FakeDigests repo,
+      DateTime Function() now,
+    ) => ({bool active = true, int token = 0}) async {
+      await tester.pumpWidget(
+        host(
+          DesktopSectionScope(
+            section: DesktopSection.briefings,
+            child: DailyShiftScreen(
+              repository: repo,
+              isActive: active,
+              refreshToken: token,
+              now: now,
+            ),
+          ),
         ),
       );
-      setSurface(tester, 384, heightDp: 20000);
-      await tester.pumpWidget(at());
       await tester.pumpAndSettle();
-      await choose(tester, 'NOVEMBER 2026');
-      expect(repo.calls, [null, DateTime(2026, 12)]);
+    };
 
-      for (final (minutes, count) in [(5, 2), (11, 3)]) {
-        await tester.pumpWidget(at(active: false));
-        clock = clock.add(Duration(minutes: minutes));
-        await tester.pumpWidget(at());
-        await tester.pumpAndSettle();
-        expect(repo.calls, hasLength(count), reason: '$minutes min');
-      }
-      await tester.pumpWidget(at(token: 1));
+    testWidgets('a revisit 11 minutes later keeps the place and the rows', (
+      tester,
+    ) async {
+      var clock = DateTime.utc(2026, 12, 24, 12);
+      final repo = FakeDigests(days(DateTime(2026, 12, 24), 25));
+      setSurface(tester, 1280, heightDp: 800);
+      final at = driver(tester, repo, () => clock);
+      await at();
+      final position = theVerticalScrollable(
+        tester,
+        find.byType(DailyShiftScreen),
+      ).position;
+      position.jumpTo(700);
       await tester.pumpAndSettle();
+      final calls = repo.calls.length;
+
+      await at(active: false);
+      clock = clock.add(const Duration(minutes: 11));
+      await at();
+      expect(repo.calls, hasLength(calls));
+      expect(position.pixels, 700);
+    });
+
+    testWidgets('LATEST reloads on a new UTC day, a chosen month does not; '
+        'refresh always does, with the month kept', (tester) async {
+      // Local times would hide a device-timezone comparison.
+      var clock = DateTime.utc(2026, 12, 24, 23, 58);
+      final repo = FakeDigests(days(DateTime(2026, 12, 3), 6));
+      setSurface(tester, 1280, heightDp: 20000);
+      final at = driver(tester, repo, () => clock);
+      Future<void> revisitAt(DateTime time) async {
+        await at(active: false);
+        clock = time;
+        await at();
+      }
+
+      await at();
+      expect(repo.calls, [null]);
+      await revisitAt(DateTime.utc(2026, 12, 24, 23, 59));
+      expect(repo.calls, hasLength(1), reason: 'the same day');
+      await revisitAt(DateTime.utc(2026, 12, 25, 0, 1));
+      expect(repo.calls, [null, null], reason: 'three minutes, a new day');
+      await revisitAt(DateTime.utc(2026, 12, 25, 23, 59));
+      expect(repo.calls, hasLength(2), reason: 'a whole day, the same date');
+
+      await choose(tester, 'NOVEMBER 2026');
+      expect(repo.calls.last, DateTime(2026, 12));
+      expect(repo.calls, hasLength(3));
+      await revisitAt(DateTime.utc(2026, 12, 27, 12));
+      expect(repo.calls, hasLength(3), reason: 'a month is chosen');
+
+      await at(token: 1);
       expect(repo.calls, hasLength(4));
       expect(repo.calls.last, DateTime(2026, 12));
+    });
+
+    testWidgets('a revisit reloads after a failed or an empty load', (
+      tester,
+    ) async {
+      final clock = DateTime.utc(2026, 12, 24, 12);
+      final repo = FakeDigests([]);
+      setSurface(tester, 1280, heightDp: 800);
+      final at = driver(tester, repo, () => clock);
+      repo.handler = (_) async => throw RepoException('x', 'offline');
+      await at();
+      expect(find.text("Couldn't load briefings"), findsOneWidget);
+      repo.handler = null;
+      await at(active: false);
+      await at();
+      expect(repo.calls, hasLength(2));
+      expect(find.text('No briefings yet'), findsOneWidget);
+      repo.dates = [DateTime(2026, 12, 24)];
+      await at(active: false);
+      await at();
+      expect(repo.calls, hasLength(3));
+      expect(find.byType(BriefingEntry), findsOneWidget);
+    });
+  });
+
+  // The pushed route has no bottom bar, so its last sliver must clear the
+  // system navigation bar.
+  group('phone: the end of the list clears a 48dp navigation bar', () {
+    const barTop = 820.0 - 48;
+
+    Future<void> toEnd(WidgetTester tester) async {
+      final position = theVerticalScrollable(
+        tester,
+        find.byType(DailyShiftScreen),
+      ).position;
+      for (var i = 0; i < 10; i++) {
+        position.jumpTo(position.maxScrollExtent);
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(position.pixels, position.maxScrollExtent);
+    }
+
+    Future<void> pumpPhone(WidgetTester tester, FakeDigests repo) async {
+      setSurface(tester, 384, heightDp: 820);
+      final inset = 48 * tester.view.devicePixelRatio;
+      tester.view.padding = FakeViewPadding(bottom: inset);
+      tester.view.viewPadding = FakeViewPadding(bottom: inset);
+      addTearDown(tester.view.resetPadding);
+      addTearDown(tester.view.resetViewPadding);
+      await tester.pumpWidget(host(DailyShiftScreen(repository: repo)));
+      await tester.pumpAndSettle();
+      expect(
+        MediaQuery.paddingOf(tester.element(find.byType(DailyShiftScreen)))
+            .bottom,
+        48,
+      );
+    }
+
+    testWidgets('the last link and its divider', (tester) async {
+      await pumpPhone(tester, FakeDigests(days(DateTime(2026, 12, 24), 15)));
+      await toEnd(tester);
+      expect(shown(tester), contains('2026-12-10'));
+      for (final key in ['briefing-link', 'briefing-links-divider']) {
+        expect(
+          tester.getRect(find.byKey(ValueKey(key)).last).bottom,
+          lessThanOrEqualTo(barTop),
+          reason: key,
+        );
+      }
+    });
+
+    testWidgets("the next page's spinner, then its Retry", (tester) async {
+      final repo = FakeDigests(days(DateTime(2026, 12, 24), 15));
+      final next = Completer<DigestPage>();
+      repo.handler = (before) =>
+          before == null ? Future.value(repo.answer(null)) : next.future;
+      await pumpPhone(tester, repo);
+      await toEnd(tester);
+      expect(
+        tester.getRect(find.byType(CircularProgressIndicator)).bottom,
+        lessThanOrEqualTo(barTop),
+      );
+      next.completeError(RepoException('fetchDigests', 'offline'));
+      await tester.pump();
+      await toEnd(tester);
+      expect(
+        tester.getRect(_retryMore).bottom,
+        lessThanOrEqualTo(barTop),
+      );
     });
   });
 

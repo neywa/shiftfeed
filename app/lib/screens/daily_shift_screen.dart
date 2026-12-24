@@ -14,8 +14,9 @@ import 'desktop_sections.dart';
 
 /// The Daily Shift: every daily AI briefing in full, the newest on top, one
 /// scroll all the way back to the first. A pill above the list starts it at
-/// a month instead. Opened through `openDigest` (main_app_bar.dart), which
-/// does the Pro check. Reads [ArticleRepository.fetchDigests].
+/// a month instead. On desktop a centre-column section, on the phone a route
+/// (`openDigest`); both behind `checkDigestAccess` (main_app_bar.dart). Reads
+/// [ArticleRepository.fetchDigests].
 class DailyShiftScreen extends StatefulWidget {
   /// Test seam, like `ReleasesScreen(repository:)`.
   final ArticleRepository? repository;
@@ -31,7 +32,7 @@ class DailyShiftScreen extends StatefulWidget {
   /// `ReleasesScreen.refreshToken`.
   final int refreshToken;
 
-  /// Clock for the stale check ([kSectionStaleAfter]); a test seam.
+  /// Clock for the new-day check on a revisit; a test seam.
   final DateTime Function() now;
 
   const DailyShiftScreen({
@@ -82,7 +83,7 @@ class _DailyShiftScreenState extends State<DailyShiftScreen> {
   DateTime? _firstDate;
   bool _isLoadingFirstDate = false;
 
-  /// When page one last loaded successfully, for the stale check.
+  /// When page one last loaded successfully, for the new-day check.
   DateTime? _loadedAt;
 
   /// Bumped by every [_load]. An answer from an older generation (the month
@@ -112,18 +113,31 @@ class _DailyShiftScreenState extends State<DailyShiftScreen> {
     });
   }
 
-  /// On a revisit, reload if the last load failed or came up empty, or if
-  /// the data is older than [kSectionStaleAfter]. After the frame, because a
-  /// load jumps the list to the top, which must not happen mid-build.
+  /// On a revisit, reload only if the last load failed or came up empty, or
+  /// if the list starts at LATEST and was loaded on an earlier UTC day: there
+  /// is one briefing a day, and a reload would lose the reader's place. So
+  /// not the other sections' `kSectionStaleAfter`. After the frame, because
+  /// a load jumps the list to the top, which must not happen mid-build.
   void _reloadOnRevisit() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !widget.isActive || _isLoading || _isLoadingMore) return;
       if (_digests.isEmpty ||
           _loadFailed ||
-          isSectionStale(_loadedAt, widget.now())) {
+          (_month == null && _loadedOnEarlierDay())) {
         _load();
       }
     });
+  }
+
+  bool _loadedOnEarlierDay() {
+    final loaded = _loadedAt?.toUtc();
+    if (loaded == null) return false;
+    final now = widget.now().toUtc();
+    return DateTime.utc(
+      loaded.year,
+      loaded.month,
+      loaded.day,
+    ).isBefore(DateTime.utc(now.year, now.month, now.day));
   }
 
   @override
@@ -301,10 +315,11 @@ class _DailyShiftScreenState extends State<DailyShiftScreen> {
     );
   }
 
-  /// One scroll view in every state: the control band, then the entries or
-  /// the state's message.
+  /// One scroll view in every state: the top area (desktop section) or the
+  /// control band (phone), then the entries or the state's message.
   Widget _buildList(BuildContext context, {required bool wide}) {
-    final hPad = wide ? 12.0 : 16.0;
+    final inSection = DesktopSectionScope.maybeOf(context) != null;
+    final hPad = inSection || wide ? DesktopSectionTopArea.hPad : 16.0;
     return RefreshIndicator(
       onRefresh: _load,
       color: kRed,
@@ -313,7 +328,18 @@ class _DailyShiftScreenState extends State<DailyShiftScreen> {
         controller: _scrollController,
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
-          SliverToBoxAdapter(child: _buildBand(hPad)),
+          SliverToBoxAdapter(
+            child: inSection
+                // No word inset: the entries have no cards around them.
+                ? DesktopSectionTopArea(
+                    keyPrefix: 'daily-shift',
+                    control: _buildMonthPill(context),
+                    title: 'THE DAILY SHIFT',
+                    end: 'WRITTEN BY AI',
+                    endKey: const ValueKey('daily-shift-header-end'),
+                  )
+                : _buildBand(hPad),
+          ),
           if (_isLoading)
             const SliverFillRemaining(
               hasScrollBody: false,
