@@ -70,9 +70,9 @@ Map<String, dynamic> _article(int i) => {
   'created_at': '2026-12-01T00:00:00Z',
 };
 
-/// Serves `cve_records` and `articles`, `[]` for everything else. Every
-/// response stays under 10 kB: past that, postgrest decodes in an isolate,
-/// which never finishes under the test clock.
+/// Serves `cve_records`, `articles`, `ocp_versions` and one source, `[]` for
+/// everything else. Every response stays under 10 kB: past that, postgrest
+/// decodes in an isolate, which never finishes under the test clock.
 class _FakeHttp extends http.BaseClient {
   final List<Uri> requests = [];
 
@@ -111,6 +111,23 @@ class _FakeHttp extends http.BaseClient {
             : [for (var i = 1001; i <= 1010; i++) _cve('CVE-2026-$i')];
       case 'articles':
         rows = [for (var i = 0; i < 29; i++) _article(i)];
+      case 'ocp_versions':
+        // So the sidebar's block has data, and Refresh reloads only the
+        // Versions screen.
+        rows = [
+          for (final m in ['4.22', '4.21', '4.20'])
+            {
+              'id': 'row-$m',
+              'minor_version': m,
+              'latest_stable': '$m.9',
+              'updated_at': '2026-12-08T00:00:00Z',
+            },
+        ];
+      case 'article_sources':
+        // So the left panel shows its SOURCES heading.
+        rows = [
+          {'source': 'Istio Blog'},
+        ];
     }
     return http.StreamedResponse(
       Stream.value(utf8.encode(jsonEncode(rows))),
