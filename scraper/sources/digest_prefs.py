@@ -34,7 +34,8 @@ def _matches_current_hour(pref_hour: int, tz_name: str, now_utc: datetime) -> bo
     try:
         local = now_utc.astimezone(ZoneInfo(tz_name))
     except ZoneInfoNotFoundError:
-        print(f"[digest_prefs] Unknown IANA timezone: {tz_name!r}")
+        # Not the value: it is a user's setting, and the logs are public.
+        print("[digest_prefs] Unknown IANA timezone in a user's digest prefs")
         return False
     return local.hour == pref_hour
 

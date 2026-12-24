@@ -1,6 +1,7 @@
 import argparse
 import sys
 import time
+import traceback
 from datetime import datetime, timezone
 
 from scraper.digest import DigestGenerator
@@ -627,9 +628,11 @@ def main(dry_run_push: bool = False) -> None:
                         elif result is TokenSendResult.TOKEN_GONE:
                             fcm.prune_stale_token(client.client, token)
             except Exception as e:
+                # Only the type, for a curated article too: the error can
+                # also quote a user's rule.
                 print(
                     "[alert_rules] error matching article "
-                    f"{article.log_url}: {e}"
+                    f"{article.log_url}: {type(e).__name__}"
                 )
         print(
             f"Custom rule pushes: {custom_pushes} "
@@ -663,6 +666,35 @@ def main(dry_run_push: bool = False) -> None:
     print(f"=== Scraper finished === {datetime.now(timezone.utc).isoformat()}")
 
 
+def crash_report(exc: BaseException) -> str:
+    """Where and why a run crashed, for the public logs.
+
+    Exception types and traceback lines, never a message: a crash can come
+    from any stage, and a message can quote private data. The source lines
+    are the repo's own code and hold no runtime values.
+    """
+    lines: list[str] = []
+    seen: set[int] = set()
+    current: BaseException | None = exc
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        name = f"{type(current).__module__}.{type(current).__qualname__}"
+        lines.append(f"{'Caused by' if lines else 'Scraper crashed'}: {name}")
+        for frame in traceback.extract_tb(current.__traceback__):
+            lines.append(
+                f"  {frame.filename}:{frame.lineno} in {frame.name}: "
+                f"{frame.line}"
+            )
+        if current.__cause__ is not None:
+            current = current.__cause__
+        elif current.__suppress_context__:
+            current = None
+        else:
+            current = current.__context__
+    lines.append("Messages are left out, because these logs are public.")
+    return "\n".join(lines)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(prog="scraper.main")
     parser.add_argument(
@@ -680,5 +712,5 @@ if __name__ == "__main__":
     try:
         main(dry_run_push=args.dry_run_push)
     except Exception as exc:
-        print(exc)
+        print(crash_report(exc))
         sys.exit(1)

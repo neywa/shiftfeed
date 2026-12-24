@@ -1,5 +1,6 @@
 import json
 import os
+import re
 from enum import Enum
 
 import google.auth.transport.requests
@@ -24,6 +25,23 @@ class TokenSendResult(Enum):
 
     def __bool__(self) -> bool:
         raise TypeError("Compare a TokenSendResult with `is`, not for truth")
+
+
+def _error_code(response: httpx.Response) -> str:
+    """Firebase's error code, such as INVALID_ARGUMENT, for the public logs.
+
+    Never the message, which can quote the token or the notification. A value
+    that doesn't look like a code is not returned either.
+    """
+    try:
+        error = response.json()["error"]
+        codes = [d.get("errorCode") for d in error.get("details") or []]
+        for code in [*codes, error.get("status")]:
+            if isinstance(code, str) and re.fullmatch(r"[A-Z_]{1,50}", code):
+                return code
+    except Exception:
+        pass
+    return "no error code"
 
 
 class FCMSender:
@@ -150,10 +168,14 @@ class FCMSender:
             if response.status_code in (404, 410):
                 # UNREGISTERED / NOT_FOUND — caller should prune.
                 return TokenSendResult.TOKEN_GONE
-            print(f"FCM token-send error {response.status_code}: {response.text}")
+            print(
+                f"FCM token-send error {response.status_code}: "
+                f"{_error_code(response)}"
+            )
             return TokenSendResult.FAILED
         except Exception as e:
-            print(f"FCM token-send exception: {e}")
+            # Only the type: the error can quote the token.
+            print(f"FCM token-send exception: {type(e).__name__}")
             return TokenSendResult.FAILED
 
     def prune_stale_token(self, supabase, token: str) -> None:

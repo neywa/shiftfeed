@@ -11,6 +11,7 @@ import pytest
 from postgrest import SyncPostgrestClient
 
 from scraper import notified_cache as nc
+from scraper import url_filter
 from scraper.notified_cache import NotifiedCache
 from scraper.tests.fake_supabase import FakeClient
 
@@ -72,22 +73,22 @@ def test_awkward_urls_match_exactly(url):
 def test_requests_stay_within_the_size_limits():
     urls = [f"{u}/{i}/{'é,' * (i % 90)}" for i in range(60) for u in AWKWARD]
     urls += [f"https://a.example/{i}" for i in range(250)]
-    batches = list(nc._batches(urls + urls))
+    batches = list(url_filter.batches(urls + urls))
     assert [u for b in batches for u in b] == urls, "each url once, in order"
-    assert max(len(b) for b in batches) == nc.MAX_BATCH_URLS
+    assert max(len(b) for b in batches) == url_filter.MAX_BATCH_URLS
     rest = SyncPostgrestClient("https://db.example/rest/v1")
     for batch in batches:
         query = (
             rest.from_("articles")
             .select("url,notified")
-            .filter("url", "in", nc._in_list(batch))
+            .filter("url", "in", url_filter.in_list(batch))
         )
         sent = httpx.URL(
             "https://db.example/rest/v1/articles", params=query.request.params
         )
-        assert len(str(sent)) < nc.MAX_BATCH_CHARS + 200
+        assert len(str(sent)) < url_filter.MAX_BATCH_CHARS + 200
         # The filter survives the encoding, "#" and "&" included.
-        assert sent.params["url"] == f"in.{nc._in_list(batch)}"
+        assert sent.params["url"] == f"in.{url_filter.in_list(batch)}"
 
 
 @pytest.mark.parametrize(
@@ -114,7 +115,7 @@ def test_a_short_problem_is_retried():
 
 
 def test_a_failed_load_makes_nothing_new(monkeypatch):
-    monkeypatch.setattr(nc, "MAX_BATCH_URLS", 1)
+    monkeypatch.setattr(url_filter, "MAX_BATCH_URLS", 1)
     cache, client = _cache({})
     # The first batch loads, the second never does.
     client.fail = lambda _q: len(client.calls) > 1
@@ -124,7 +125,7 @@ def test_a_failed_load_makes_nothing_new(monkeypatch):
 
 
 def test_a_failed_write_keeps_the_others(monkeypatch, capsys):
-    monkeypatch.setattr(nc, "MAX_BATCH_URLS", 1)
+    monkeypatch.setattr(url_filter, "MAX_BATCH_URLS", 1)
     cache, client = _cache({"a": False, "b": False, "c": False})
     cache.load(["a", "b", "c"])
     client.fail = lambda q: q._match({"url": "b"})

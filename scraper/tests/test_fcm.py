@@ -73,14 +73,14 @@ def test_transport_error_is_failed(sender, monkeypatch, capsys):
 
     monkeypatch.setattr(fcm_mod.httpx, "post", post)
     assert _send(sender) is TokenSendResult.FAILED
-    assert "FCM token-send exception: timed out" in capsys.readouterr().out
+    assert "exception: ConnectTimeout" in capsys.readouterr().out
 
 
 def test_failed_credential_refresh_is_failed(sender, monkeypatch, capsys):
     monkeypatch.setattr(fcm_mod.httpx, "post", _no_post)
     sender.credentials = BrokenCredentials()
     assert _send(sender) is TokenSendResult.FAILED
-    assert "refresh failed" in capsys.readouterr().out
+    assert "exception: RuntimeError" in capsys.readouterr().out
 
 
 def test_missing_credentials_is_failed(sender, monkeypatch, capsys):

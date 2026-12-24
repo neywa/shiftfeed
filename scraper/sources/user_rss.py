@@ -38,7 +38,8 @@ def fetch_user_sources(supabase: Client) -> list[UserSource]:
             .execute()
         )
     except Exception as e:
-        print(f"[UserRSS] Failed to load user sources: {e}")
+        # Only the type: the error can quote a row, and the logs are public.
+        print(f"[UserRSS] Failed to load user sources: {type(e).__name__}")
         return []
 
     return [
@@ -103,4 +104,7 @@ def update_source_error(
             .execute()
         )
     except Exception as e:
-        print(f"[UserRSS] Failed to update error for {source_id}: {e}")
+        print(
+            "[UserRSS] Failed to update the error of a custom feed: "
+            f"{type(e).__name__}"
+        )

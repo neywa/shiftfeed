@@ -3,7 +3,9 @@
 Every fake error quotes the private value, as a real one can.
 """
 
-from datetime import date
+import runpy
+import sys
+from datetime import date, datetime, timezone
 from types import SimpleNamespace
 
 import httpx
@@ -15,10 +17,12 @@ from scraper.digest import DigestGenerator
 from scraper.fcm import FCMSender
 from scraper.models import Article
 from scraper.notified_cache import NotifiedCache
-from scraper.sources import rss, user_rss
+from scraper.sources import cve_enrichment, digest_prefs, rss, user_rss
 from scraper.sources.digest_prefs import UserDigestPref
 from scraper.sources.safe_fetch import FeedFetchError
 from scraper.supabase_client import SupabaseClient
+from scraper.tests.test_main_vex_wiring import run_main  # noqa: F401
+from scraper.tests.test_main_vex_wiring import _rule
 
 SECRET = "fake-secret"
 URL = f"https://feed.example/a?token={SECRET}"
@@ -139,6 +143,14 @@ def test_personal_digest(monkeypatch, output, fails):
     assert "fake-user" not in out
 
 
+def test_unknown_timezone(output):
+    now = datetime.now(timezone.utc)
+    assert not digest_prefs._matches_current_hour(now.hour, SECRET, now)
+    out = output()
+    assert "Unknown IANA timezone" in out
+    assert SECRET not in out
+
+
 def test_personal_digest_query_error(output):
     generator = DigestGenerator.__new__(DigestGenerator)
     generator.supabase = SimpleNamespace(client=_BrokenDb())
@@ -171,4 +183,116 @@ def test_notified_cache_failures(monkeypatch, output):
     out = output()
     assert "Failed to load notified flags: RuntimeError" in out
     assert "Failed to mark 1 article(s) notified: RuntimeError" in out
+    assert SECRET not in out
+
+
+def _firebase_error(**error) -> httpx.Response:
+    message = f"The registration token {SECRET} is not valid"
+    return httpx.Response(400, json={"error": {"message": message, **error}})
+
+
+@pytest.mark.parametrize("answer, logged", [
+    (
+        _firebase_error(
+            status="INVALID_ARGUMENT",
+            details=[{"@type": "x"}, {"errorCode": "SENDER_ID_MISMATCH"}],
+        ),
+        "error 400: SENDER_ID_MISMATCH",
+    ),
+    (_firebase_error(status="INVALID_ARGUMENT"),
+     "error 400: INVALID_ARGUMENT"),
+    (_firebase_error(status=SECRET, details=[SECRET]),
+     "error 400: no error code"),
+    (httpx.Response(502, text=f"<html>{SECRET}"), "error 502: no error code"),
+    (httpx.Response(500, json=[SECRET]), "error 500: no error code"),
+    (httpx.ConnectError(SECRET), "exception: ConnectError"),
+])
+def test_token_send_failure(monkeypatch, output, answer, logged):
+    def post(*_, **__):
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    sender = FCMSender.__new__(FCMSender)
+    sender.credentials = object()
+    monkeypatch.setattr(sender, "_get_access_token", lambda: "fake-access")
+    monkeypatch.setattr(fcm_mod.httpx, "post", post)
+    result = sender.send_to_token(SECRET, "title", "body")
+    assert result is fcm_mod.TokenSendResult.FAILED
+    out = output()
+    assert f"FCM token-send {logged}" in out
+    assert SECRET not in out
+
+
+def test_custom_feed_queries(output):
+    assert user_rss.fetch_user_sources(_BrokenDb()) == []
+    user_rss.update_source_error(_BrokenDb(), "fake-source", None)
+    out = output()
+    assert "Failed to load user sources: RuntimeError" in out
+    assert "Failed to update the error of a custom feed: RuntimeError" in out
+    assert SECRET not in out and "fake-source" not in out
+
+
+def test_stored_score_lookup(output):
+    db = SimpleNamespace(client=_BrokenDb())
+    assert cve_enrichment.load_stored_scores(db, [URL]) == {}
+    out = output()
+    assert "stored article score lookup unavailable: RuntimeError" in out
+    assert SECRET not in out
+
+
+@pytest.mark.parametrize("owner, shown", [("fake-user", False), (None, True)])
+def test_enrichment_failure(monkeypatch, output, owner, shown):
+    def fail(*_, **__):
+        raise RuntimeError(SECRET)
+
+    monkeypatch.setattr(cve_enrichment, "load_cached_scores", lambda *_: {})
+    monkeypatch.setattr(cve_enrichment, "load_stored_scores", lambda *_: {})
+    monkeypatch.setattr(cve_enrichment, "resolve_ids", lambda *_: {})
+    monkeypatch.setattr(cve_enrichment, "decide", fail)
+    article = _article(owner)
+    article.tags = ["cve", "CVE-2026-1"]
+    assert cve_enrichment.enrich_articles([article], None) == ([article], [])
+    out = output()
+    assert "Failed to enrich" in out and "RuntimeError" in out
+    assert (SECRET in out) is shown
+    assert ("Traceback" in out) is shown
+
+
+@pytest.mark.parametrize("owner", ["fake-owner", None])
+def test_rule_matching_failure(monkeypatch, output, run_main, owner):  # noqa: F811
+    def fail(_article, rule):
+        raise RuntimeError(f"{rule.name} {rule.user_id} {SECRET}")
+
+    monkeypatch.setattr("scraper.main.article_matches_rule", fail)
+    article = _article(owner)
+    article.title, article.url = "Title", "https://feed.example/a"
+    rule = _rule("fake-user")
+    rule.name = "fake-rule-name"
+    run_main([], rss=[article], rules=[rule])
+    out = output()
+    where = "<private>" if owner else article.url
+    assert f"error matching article {where}: RuntimeError" in out
+    for word in (SECRET, "fake-user", "fake-rule-name"):
+        assert word not in out
+
+
+def test_crash(monkeypatch, output):
+    class Broken:
+        def __init__(self):
+            try:
+                raise KeyError(SECRET)
+            except KeyError as e:
+                raise RuntimeError(SECRET) from e
+
+    monkeypatch.setattr("scraper.supabase_client.SupabaseClient", Broken)
+    monkeypatch.setattr(sys, "argv", ["scraper.main"])
+    monkeypatch.delitem(sys.modules, "scraper.main", raising=False)
+    with pytest.raises(SystemExit) as stop:
+        runpy.run_module("scraper.main", run_name="__main__")
+    assert stop.value.code == 1
+    out = output()
+    assert "Scraper crashed: builtins.RuntimeError" in out
+    assert "Caused by: builtins.KeyError" in out
+    assert "in main: client = SupabaseClient()" in out
     assert SECRET not in out
