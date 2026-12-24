@@ -1266,6 +1266,41 @@ void main() {
         expect(inSettings('About'), findsOneWidget);
       });
 
+      testWidgets('nor a Sources card; About follows at the normal gap', (
+        tester,
+      ) async {
+        await pumpHome(tester, height: 2000);
+        await nav(tester, 'Settings');
+        Finder inSettings(Finder f) =>
+            find.descendant(of: find.byType(SettingsScreen), matching: f);
+        expect(inSettings(find.text('Sources')), findsNothing);
+        expect(
+          find.byKey(const ValueKey('settings-sources-card')),
+          findsNothing,
+        );
+        final cards = inSettings(find.byType(Card));
+        final n = cards.evaluate().length;
+        expect(
+          find.descendant(of: cards.at(n - 1), matching: find.text('About')),
+          findsOneWidget,
+        );
+        expect(
+          tester.getRect(cards.at(n - 1)).top -
+              tester.getRect(cards.at(n - 2)).bottom,
+          closeTo(8, 0.01),
+        );
+      });
+
+      testWidgets('an 899dp window keeps the Sources card', (tester) async {
+        await pumpHome(tester, width: 899, height: 4000);
+        await nav(tester, 'Settings');
+        expect(find.text('Sources').hitTestable(), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('settings-sources-card')).hitTestable(),
+          findsOneWidget,
+        );
+      });
+
       testWidgets('mobile: Settings keeps both links, with the new docs url', (
         tester,
       ) async {

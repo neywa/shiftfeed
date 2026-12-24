@@ -14,8 +14,9 @@ import '../utils/favicons.dart';
 /// Decorative: the source name is always drawn next to it, so the icon is
 /// excluded from semantics.
 ///
-/// Used by the left panel's SOURCES rows (16, radius 3) and [ArticleCard]
-/// (20, radius 4). ArticleCard draws GitHub Releases as its own rocket.
+/// Used by the left panel's SOURCES rows (16, radius 3), [ArticleCard]
+/// (20, radius 4) and the phone's Settings Sources card (24, radius 4).
+/// ArticleCard draws GitHub Releases as its own rocket.
 class SourceIcon extends StatelessWidget {
   const SourceIcon(
     this.source, {
