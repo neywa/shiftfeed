@@ -19,8 +19,9 @@ const _allowed = <String, (int, String)>{
   'screens/cve_screen.dart': (1, '48dp empty-state and error icon'),
   'screens/digest_screen.dart': (1, '48dp empty-state icon'),
   'screens/home_screen.dart': (
-    3,
-    '56dp and 48dp empty-state icons; last fallback of the OCP row icon',
+    4,
+    '56dp and 48dp empty-state icons; last fallback of the OCP row icon; '
+        'the disabled desktop Refresh icon',
   ),
   'screens/releases_screen.dart': (1, '48dp empty-state and error icon'),
   'screens/versions_screen.dart': (1, '48dp empty-state icon'),

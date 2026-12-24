@@ -10,11 +10,13 @@ import '../services/notification_service.dart';
 import '../services/user_service.dart';
 import '../theme/app_theme.dart';
 import '../theme/text_metrics.dart';
+import '../utils/curated_sources.dart';
 import '../utils/reading_links.dart';
 import '../widgets/auth_sheet.dart';
 import '../widgets/brand_title.dart';
 import '../widgets/main_app_bar.dart';
 import '../widgets/paywall_sheet.dart';
+import '../widgets/source_icon.dart';
 import 'about_screen.dart';
 import 'cve_notifications_screen.dart';
 import 'desktop_page_scroll.dart';
@@ -64,28 +66,6 @@ class SettingsScreen extends StatelessWidget {
     this.onSubmitLink,
     @visibleForTesting this.onOpenUrl,
   });
-
-  static const _sources = <_SourceItem>[
-    _SourceItem('Red Hat Blog', Icons.rss_feed),
-    _SourceItem('Red Hat Developer', Icons.rss_feed),
-    _SourceItem('Kubernetes Blog', Icons.rss_feed),
-    _SourceItem('CNCF Blog', Icons.rss_feed),
-    _SourceItem('Istio Blog', Icons.rss_feed),
-    _SourceItem('Hacker News (openshift, kubernetes)', Icons.rss_feed),
-    _SourceItem('HackerNoon (kubernetes, devops)', Icons.rss_feed),
-    _SourceItem(
-      'GitHub Releases — operator-sdk, ROSA, Argo CD, Tekton, Istio, Quay',
-      Icons.rocket_launch,
-    ),
-    _SourceItem(
-      'Red Hat Security Data API — OpenShift, Kubernetes, Podman, Quay, Istio, Service Mesh',
-      Icons.shield,
-    ),
-    _SourceItem(
-      'OpenShift stable channels (cincinnati-graph-data)',
-      Icons.layers,
-    ),
-  ];
 
   // App-identity links (Privacy Policy, Web, Source Code) live on the About
   // screen; the reading links are kReadingLinks, shared with the desktop
@@ -202,20 +182,25 @@ class SettingsScreen extends StatelessWidget {
             sectionTitle('Custom Feeds', pro: true),
             card(const _CustomFeedsSection()),
           ],
-          sectionTitle('Sources'),
-          card(
-            Column(
-              children: [
-                for (final item in _sources)
-                  ListTile(
-                    leading: Icon(item.icon),
-                    title: Text(item.label),
-                  ),
-              ],
-            ),
-          ),
-          // On desktop the links are the left panel's LINKS block.
+          // On desktop the left panel lists both: SOURCES and LINKS.
           if (DesktopSectionScope.maybeOf(context) == null) ...[
+            sectionTitle('Sources'),
+            card(
+              Column(
+                key: const ValueKey('settings-sources-card'),
+                children: [
+                  for (final source in kCuratedSources)
+                    ListTile(
+                      leading: SourceIcon(source.name, size: 24, radius: 4),
+                      title: Text(source.name),
+                      subtitle: switch (source.subtitle) {
+                        final subtitle? => Text(subtitle),
+                        null => null,
+                      },
+                    ),
+                ],
+              ),
+            ),
             sectionTitle('Links'),
             card(
               Column(
@@ -246,12 +231,6 @@ class SettingsScreen extends StatelessWidget {
       ),
     );
   }
-}
-
-class _SourceItem {
-  final String label;
-  final IconData icon;
-  const _SourceItem(this.label, this.icon);
 }
 
 class _AccountSection extends StatelessWidget {

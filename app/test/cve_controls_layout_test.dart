@@ -28,8 +28,8 @@ void main() {
     tester,
   ) async {
     // Every control row (the CVE sort and filters, the tables' FILTERS
-    // toggles, the desktop feed's LATEST / TOP) is this pill, sized by
-    // FilterPill.heightOf, not Material's 48dp button minimum.
+    // toggles) is this pill, sized by FilterPill.heightOf, not Material's
+    // 48dp button minimum.
     late double expected;
     await tester.pumpWidget(
       _host(

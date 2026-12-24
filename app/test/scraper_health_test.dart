@@ -42,6 +42,18 @@ void main() {
     expect(scraperStatusDetail(lastRun, later), startsWith('Last scraped 14h'));
   });
 
+  test('the labels speak only of the scraper', () {
+    expect(
+      {for (final h in ScraperHealth.values) h: scraperHealthLabel(h)},
+      {
+        ScraperHealth.ok: 'SCRAPER ON TIME',
+        ScraperHealth.delayed: 'SCRAPER DELAYED',
+        ScraperHealth.issue: 'SCRAPER ISSUE',
+        ScraperHealth.unknown: 'STATUS UNKNOWN',
+      },
+    );
+  });
+
   group('scraperStatusDetail', () {
     test('under 60m uses minutes', () {
       expect(

@@ -2,8 +2,10 @@
 // - one band across the whole window on every section, with one divider,
 //   above all three columns, in three slots as wide as those columns;
 // - search works on the feed and CVEs only;
-// - refresh reloads Versions, CVEs and Releases, and is disabled on Saved,
-//   Submit and Settings, and while a CVE detail is open;
+// - the actions are Refresh, the briefing and the theme toggle, no others;
+// - refresh reloads Versions, CVEs and Releases, and is disabled, with a
+//   muted icon, on Saved, Submit and Settings, and while a CVE detail or a
+//   sheet is open;
 // - it is the only bar: no section, CVE detail, About or CVE notifications
 //   shows an AppBar or title, and each starts right under the band;
 // - a sub-page on a nested Navigator puts a Back arrow before the search
@@ -68,9 +70,9 @@ Map<String, dynamic> _article(int i) => {
   'created_at': '2026-12-01T00:00:00Z',
 };
 
-/// Serves `cve_records` and `articles`, `[]` for everything else. Every
-/// response stays under 10 kB: past that, postgrest decodes in an isolate,
-/// which never finishes under the test clock.
+/// Serves `cve_records`, `articles`, `ocp_versions` and one source, `[]` for
+/// everything else. Every response stays under 10 kB: past that, postgrest
+/// decodes in an isolate, which never finishes under the test clock.
 class _FakeHttp extends http.BaseClient {
   final List<Uri> requests = [];
 
@@ -109,6 +111,23 @@ class _FakeHttp extends http.BaseClient {
             : [for (var i = 1001; i <= 1010; i++) _cve('CVE-2026-$i')];
       case 'articles':
         rows = [for (var i = 0; i < 29; i++) _article(i)];
+      case 'ocp_versions':
+        // So the sidebar's block has data, and Refresh reloads only the
+        // Versions screen.
+        rows = [
+          for (final m in ['4.22', '4.21', '4.20'])
+            {
+              'id': 'row-$m',
+              'minor_version': m,
+              'latest_stable': '$m.9',
+              'updated_at': '2026-12-08T00:00:00Z',
+            },
+        ];
+      case 'article_sources':
+        // So the left panel shows its SOURCES heading.
+        rows = [
+          {'source': 'Istio Blog'},
+        ];
     }
     return http.StreamedResponse(
       Stream.value(utf8.encode(jsonEncode(rows))),
@@ -371,12 +390,11 @@ void main() {
             moreOrLessEquals(width - 20),
             reason: where,
           );
-          // The order: refresh, briefing, notifications, theme.
+          // The order: refresh, briefing, theme.
           final xs = [
             for (final icon in [
               Icons.refresh,
               Icons.auto_awesome,
-              Icons.notifications_none,
               Icons.light_mode,
             ])
               tester
@@ -417,6 +435,33 @@ void main() {
         debugPrint('search field at $width: ${without.width}dp, '
             'with Back ${withBack.width}dp');
       });
+    }
+  });
+
+  testWidgets('the actions are Refresh, briefing and theme everywhere', (
+    tester,
+  ) async {
+    await pumpHome(tester);
+    for (final section in ['All News', ..._sections]) {
+      await nav(tester, section);
+      final buttons = find.descendant(
+        of: actionsSlot,
+        matching: find.byType(IconButton),
+      );
+      expect(
+        [for (final b in tester.widgetList<IconButton>(buttons)) b.tooltip],
+        ['Refresh', 'AI Daily Briefing', 'Light mode'],
+        reason: section,
+      );
+      final icons = find.descendant(
+        of: actionsSlot,
+        matching: find.byType(Icon),
+      );
+      expect(
+        [for (final i in tester.widgetList<Icon>(icons)) i.icon],
+        [Icons.refresh, Icons.auto_awesome, Icons.light_mode],
+        reason: section,
+      );
     }
   });
 
@@ -939,6 +984,60 @@ void main() {
       expect(find.byType(CveDetailView), findsNothing);
       expect(refresh(tester).onPressed, isNotNull);
     });
+
+    for (final (mode, active, muted) in [
+      (ThemeMode.dark, kTextSecondary, kTextMuted),
+      (ThemeMode.light, kLightTextSecondary, kLightTextMuted),
+    ]) {
+      testWidgets('its icon is muted exactly while disabled, ${mode.name}', (
+        tester,
+      ) async {
+        await pumpHome(tester, mode: mode);
+        void check(String where, {required bool enabled}) {
+          final button = refresh(tester);
+          expect(
+            button.onPressed,
+            enabled ? isNotNull : isNull,
+            reason: where,
+          );
+          expect(
+            (button.icon as Icon).color,
+            enabled ? active : muted,
+            reason: where,
+          );
+        }
+
+        for (final (section, enabled) in [
+          ('All News', true),
+          ('OCP Versions', true),
+          ('CVE Alerts', true),
+          ('Releases', true),
+          ('Saved', false),
+          ('Submit a Link', false),
+          ('Settings', false),
+        ]) {
+          await nav(tester, section);
+          check(section, enabled: enabled);
+        }
+
+        await openCveDetail(tester);
+        check('CVE detail', enabled: false);
+        await tester.tap(headerBack);
+        await tester.pumpAndSettle();
+        check('detail closed', enabled: true);
+
+        showModalBottomSheet<void>(
+          context: tester.element(find.byType(CveScreen)),
+          builder: (_) => const SizedBox(height: 100, child: Text('a sheet')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('a sheet').hitTestable(), findsOneWidget);
+        check('sheet', enabled: false);
+        Navigator.of(tester.element(find.text('a sheet'))).pop();
+        await tester.pumpAndSettle();
+        check('sheet closed', enabled: true);
+      });
+    }
   });
 
   testWidgets('the feed list clips its cards to its viewport', (tester) async {

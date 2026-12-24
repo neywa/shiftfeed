@@ -167,8 +167,16 @@ class _HomeScreenState extends State<HomeScreen> {
   String _searchQuery = '';
   bool _isLoading = true;
   bool _loadFailed = false;
-  int _offset = 0;
   bool _hasMore = true;
+
+  /// Raised by every restart of the feed (launch, a source or tag, a
+  /// refresh). An answer from an older generation, next pages included, is
+  /// dropped, as [_searchGeneration] does for searches.
+  int _feedGeneration = 0;
+
+  /// A restart is waiting for its answer: no next page may start. Not
+  /// [_isLoading], which stays false during a pull to refresh.
+  bool _isRestarting = false;
   int _bottomNavIndex = 0;
 
   /// What the desktop shell's centre column shows. Not persisted.
@@ -200,6 +208,17 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _isSearchMode = false;
   List<Article> _searchResults = [];
   bool _isSearching = false;
+
+  /// The last search failed: neither results nor "no results" are known.
+  bool _searchFailed = false;
+
+  /// What [_searchResults], [_isSearching] and [_searchFailed] belong to.
+  /// [_searchQuery] is the text in the field, ahead of it while typing.
+  String _searchedQuery = '';
+
+  /// Raised by every search and every change of the text. An answer from an
+  /// older generation is dropped.
+  int _searchGeneration = 0;
   Timer? _searchDebounce;
   bool _showSearchBar = false;
 
@@ -304,7 +323,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _loadTopTags() async {
     final tags = await _repository.fetchTopTags(limit: 10, days: 30);
-    if (!mounted) return;
+    if (!mounted || tags.isEmpty) return;
     setState(() => _topTags = tags);
   }
 
@@ -380,20 +399,56 @@ class _HomeScreenState extends State<HomeScreen> {
     final position = _scrollController.position;
     if (position.pixels >= position.maxScrollExtent - _loadMoreThreshold &&
         !_isLoading &&
+        !_isRestarting &&
         _hasMore) {
       _loadArticles();
     }
   }
 
+  /// Refresh, the feed's Retry and pull to refresh: loads again what is
+  /// still missing from the side panels. They load once, at launch, so a
+  /// failure there would otherwise last until a restart. Blocks with data
+  /// are not requested again. Not called by [_loadArticles], which also runs
+  /// at launch and on every source or tag click.
+  ///
+  /// The source counts are not here: [_loadArticles] always reloads them.
+  void _reloadEmptyBlocks() {
+    if (_sources.isEmpty) _loadSources();
+    if (_topTags.isEmpty) _loadTopTags();
+    if (_ocpVersions.isEmpty) _loadOcpVersions();
+    if (_latestCves.isEmpty) _loadLatestCves();
+    if (_latestReleases.isEmpty) _loadLatestReleases();
+  }
+
+  /// The feed's reload when the user asks for one. With a search showing,
+  /// a failed one too, that search runs again as well, because it is the
+  /// list the user sees; the future is then the search's, so a pull's ring
+  /// stays until the search has answered.
+  Future<void> _refreshFeed({bool fromPullToRefresh = false}) {
+    _reloadEmptyBlocks();
+    final feed = _loadArticles(
+      reset: true,
+      fromPullToRefresh: fromPullToRefresh,
+    );
+    if (!_isSearchMode) return feed;
+    return _performSearch(
+      _searchedQuery,
+      fromPullToRefresh: fromPullToRefresh,
+    );
+  }
+
+  // fetchSources, fetchSourceCounts and fetchTopTags return an empty result
+  // when they fail, so an empty one never replaces data we have.
+
   Future<void> _loadSources() async {
     final sources = await _repository.fetchSources();
-    if (!mounted) return;
+    if (!mounted || sources.isEmpty) return;
     setState(() => _sources = sources);
   }
 
   Future<void> _loadSourceCounts() async {
     final counts = await _repository.fetchSourceCounts(days: 7);
-    if (!mounted) return;
+    if (!mounted || counts.isEmpty) return;
     setState(() => _stableSourceCounts = counts);
   }
 
@@ -502,7 +557,9 @@ class _HomeScreenState extends State<HomeScreen> {
     // On reset we do NOT wipe `_articles` up-front anymore — if the
     // fetch fails (e.g. offline), keeping the previously loaded list
     // visible is far better than blanking the screen and leaving the
-    // user with a misleading "No articles yet" empty state.
+    // user with a misleading "No articles yet" empty state. A new source
+    // or tag is different: `_selectFeed` empties the list, because the old
+    // one belongs to another selection.
     //
     // When the call comes from a pull-to-refresh, the `RefreshIndicator`
     // already shows its own spinning ring, so we deliberately leave
@@ -510,12 +567,18 @@ class _HomeScreenState extends State<HomeScreen> {
     // would render at the same time, producing two overlapping spinners.
     final wasReset = reset;
     final hadArticles = _articles.isNotEmpty;
+    if (reset) _feedGeneration++;
+    final generation = _feedGeneration;
     if (reset) {
       setState(() {
-        _offset = 0;
+        _isRestarting = true;
         _hasMore = true;
-        if (!fromPullToRefresh) _isLoading = true;
-        _loadFailed = false;
+        // A pull keeps the error too, until the answer: without it the
+        // empty list would claim "No articles yet" while it loads.
+        if (!fromPullToRefresh) {
+          _isLoading = true;
+          _loadFailed = false;
+        }
       });
       // Desktop: a restarted list starts at its top. No page is registered
       // on mobile.
@@ -528,7 +591,7 @@ class _HomeScreenState extends State<HomeScreen> {
     try {
       results = await _repository.fetchArticles(
         limit: _pageSize,
-        offset: _offset,
+        offset: reset ? 0 : _articles.length,
         source: _selectedSource,
         tag: _tagFilter,
         // Web has no paywall path; treat web users as unlimited so the
@@ -537,9 +600,10 @@ class _HomeScreenState extends State<HomeScreen> {
         isPro: _isPro || kIsWeb,
       );
     } on RepoException {
-      if (!mounted) return;
+      if (!mounted || generation != _feedGeneration) return;
       setState(() {
         _isLoading = false;
+        _isRestarting = false;
         _loadFailed = true;
       });
       if (wasReset && hadArticles) {
@@ -552,16 +616,17 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
 
-    if (!mounted) return;
+    if (!mounted || generation != _feedGeneration) return;
     setState(() {
       if (wasReset) {
         _articles = List<Article>.from(results);
       } else {
         _articles.addAll(results);
       }
-      _offset = _articles.length;
       _hasMore = results.length == _pageSize;
       _isLoading = false;
+      _isRestarting = false;
+      _loadFailed = false;
     });
     _filterArticles();
     _loadSourceCounts();
@@ -587,39 +652,40 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  /// Never by the search text: searching is the server's job
+  /// ([_performSearch]). Filtering here too made a feed that loaded within
+  /// the search debounce claim that it has no articles.
   List<Article> _applyFilter(List<Article> source) {
-    var filtered = List.of(source);
-    if (_tagFilter != null) {
-      filtered = filtered
-          .where((a) => a.tags.contains(_tagFilter!))
-          .toList();
-    }
-    final q = _searchQuery.trim().toLowerCase();
-    if (q.isNotEmpty) {
-      filtered = filtered.where((a) {
-        final title = a.title.toLowerCase();
-        final summary = a.summary?.toLowerCase() ?? '';
-        return title.contains(q) || summary.contains(q);
-      }).toList();
-    }
-    return filtered;
+    if (_tagFilter == null) return List.of(source);
+    return source.where((a) => a.tags.contains(_tagFilter!)).toList();
   }
 
   void _filterArticles() {
     setState(() => _filteredArticles = _applyFilter(_articles));
   }
 
+  /// Leaves search mode, and drops a search that is waiting or running.
+  /// Call it inside setState.
+  void _resetSearch() {
+    _searchDebounce?.cancel();
+    _searchGeneration++;
+    _isSearchMode = false;
+    _isSearching = false;
+    _searchFailed = false;
+    _searchResults = [];
+    _searchedQuery = '';
+  }
+
   void _onSearchChanged(String value) {
     _searchDebounce?.cancel();
+    // A running search is for the old text. Its spinner stays until the new
+    // one, which the debounce below always starts.
+    _searchGeneration++;
     setState(() => _searchQuery = value);
 
     if (value.isEmpty) {
       _pageScroll.sectionToTop(DesktopSection.feed);
-      setState(() {
-        _isSearchMode = false;
-        _searchResults = [];
-        _isSearching = false;
-      });
+      setState(_resetSearch);
       _filterArticles();
       return;
     }
@@ -629,40 +695,64 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
-  Future<void> _performSearch(String query) async {
+  /// A pull keeps what is showing until the answer: its ring is the
+  /// spinner already.
+  Future<void> _performSearch(
+    String query, {
+    bool fromPullToRefresh = false,
+  }) async {
     if (query.isEmpty) return;
     _pageScroll.sectionToTop(DesktopSection.feed);
+    final generation = ++_searchGeneration;
     setState(() {
       _isSearchMode = true;
-      _isSearching = true;
+      if (!fromPullToRefresh) {
+        _isSearching = true;
+        _searchFailed = false;
+      }
+      _searchedQuery = query;
     });
-    List<Article> results;
+    var results = const <Article>[];
+    var failed = false;
     try {
       results = await _repository.searchArticles(query: query);
     } on RepoException {
-      results = const [];
+      failed = true;
     }
-    if (!mounted) return;
+    if (!mounted || generation != _searchGeneration) return;
     setState(() {
       _searchResults = results;
+      _searchFailed = failed;
       _isSearching = false;
     });
   }
 
   void _onSourceSelected(String? source) {
-    if (source == _selectedSource && _tagFilter == null) return;
-    setState(() {
-      _selectedSource = source;
-      _tagFilter = null;
-    });
-    _loadArticles(reset: true);
+    final changed = source != _selectedSource || _tagFilter != null;
+    // A search covers every source, so it can't stay under a picked one.
+    // All News with nothing picked keeps it: that is the way back to it
+    // from another section.
+    if ((changed || source != null) &&
+        (_isSearchMode || _searchQuery.isNotEmpty)) {
+      _exitSearch();
+    }
+    if (changed) _selectFeed(source: source);
   }
 
   void _onTagSelected(String tag) {
     if (_tagFilter == tag) return;
+    _selectFeed(tag: tag);
+  }
+
+  /// Shows another source or tag. The list is emptied at once, so the old
+  /// selection's articles never show under the new highlight: not while
+  /// loading, and not after a failure.
+  void _selectFeed({String? source, String? tag}) {
     setState(() {
+      _selectedSource = source;
       _tagFilter = tag;
-      _selectedSource = null;
+      _articles = [];
+      _filteredArticles = [];
     });
     _loadArticles(reset: true);
   }
@@ -837,8 +927,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 index: _bottomNavIndex,
                 children: [
                   RefreshIndicator(
-                    onRefresh: () =>
-                        _loadArticles(reset: true, fromPullToRefresh: true),
+                    onRefresh: () => _refreshFeed(fromPullToRefresh: true),
                     color: kRed,
                     backgroundColor: _surface,
                     child: _buildMobileList(),
@@ -973,8 +1062,7 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() {
       _showSearchBar = false;
       _searchController.clear();
-      _isSearchMode = false;
-      _searchResults = [];
+      _resetSearch();
       _searchQuery = '';
     });
     _filterArticles();
@@ -1067,6 +1155,17 @@ class _HomeScreenState extends State<HomeScreen> {
       );
     }
 
+    if (_isSearchMode && _searchFailed) {
+      return ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.only(top: _kFeedGap),
+        children: [
+          const SizedBox(height: 80),
+          _searchErrorState(),
+        ],
+      );
+    }
+
     if (_isSearchMode && !_isSearching && _searchResults.isEmpty) {
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
@@ -1090,7 +1189,7 @@ class _HomeScreenState extends State<HomeScreen> {
           ErrorState(
             title: "Couldn't reach the server",
             body: 'Pull to retry, or check your connection.',
-            onRetry: () => _loadArticles(reset: true),
+            onRetry: _refreshFeed,
           ),
         ],
       );
@@ -1167,6 +1266,15 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  /// A search that failed. Its Retry runs the same search again.
+  Widget _searchErrorState() {
+    return ErrorState(
+      title: "Couldn't reach the server",
+      body: 'Check your connection and try again.',
+      onRetry: () => _performSearch(_searchedQuery),
+    );
+  }
+
   Widget _searchEmptyState() {
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -1174,13 +1282,13 @@ class _HomeScreenState extends State<HomeScreen> {
         Icon(Icons.search_off, size: 48, color: textMutedOf(context)),
         const SizedBox(height: 16),
         Text(
-          'No results for "$_searchQuery"',
+          'No results for "$_searchedQuery"',
           style: TextStyle(color: _textSecondary),
         ),
         const SizedBox(height: 8),
         Text(
-          _searchQuery.startsWith('#')
-              ? 'No articles found with tag $_searchQuery'
+          _searchedQuery.startsWith('#')
+              ? 'No articles found with tag $_searchedQuery'
               : 'Try a different search term or use #tag to search by tag',
           style: AppTextStyles.caption.copyWith(color: _textSecondary),
           textAlign: TextAlign.center,
@@ -1201,15 +1309,10 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() => _cveSearchQuery = '');
   }
 
+  /// The selected source or tag stays: the feed underneath is still its.
   void _clearSearch() {
     _searchController.clear();
     _onSearchChanged('');
-    setState(() {
-      _isSearchMode = false;
-      _searchResults = [];
-      _tagFilter = null;
-    });
-    _filterArticles();
   }
 
   // ================= DESKTOP =================
@@ -1352,7 +1455,8 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   /// The header band's refresh: the feed reloads itself, Versions, CVEs and
-  /// Releases reload through their refresh token. Null (disabled) on Saved,
+  /// Releases reload through their refresh token, and all of them bring back
+  /// side panel blocks that are still empty ([_reloadEmptyBlocks]). Null (disabled) on Saved,
   /// Submit and Settings, and while a CVE detail, About or CVE
   /// notifications is open over its section.
   VoidCallback? _desktopRefreshHandler() {
@@ -1361,12 +1465,15 @@ class _HomeScreenState extends State<HomeScreen> {
       return null;
     }
     return switch (section) {
-      DesktopSection.feed => () => _loadArticles(reset: true),
+      DesktopSection.feed => _refreshFeed,
       DesktopSection.versions ||
       DesktopSection.cves ||
       DesktopSection.releases =>
         () {
           _pageScroll.toTop();
+          _reloadEmptyBlocks();
+          // The feed isn't reloaded here, so nothing else brings these back.
+          if (_stableSourceCounts.isEmpty) _loadSourceCounts();
           setState(
             () => _refreshTokens[section] =
                 (_refreshTokens[section] ?? 0) + 1,
@@ -1496,7 +1603,9 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  /// The menu, SOURCES and LINKS, one column in its natural height.
+  /// The menu, SOURCES and LINKS, one column in its natural height. Without
+  /// sources there is no SOURCES heading and no divider above it: LINKS
+  /// brings its own.
   Widget _buildLeftSidebar() {
     return Container(
       width: _kLeftSidebarWidth,
@@ -1553,18 +1662,20 @@ class _HomeScreenState extends State<HomeScreen> {
                 ],
               ),
             ),
-            Divider(color: _border, height: 1),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  'SOURCES',
-                  style: AppTextStyles.sectionLabel.copyWith(color: _textSecondary),
+            if (_sources.isNotEmpty) ...[
+              Divider(color: _border, height: 1),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'SOURCES',
+                    style: AppTextStyles.sectionLabel.copyWith(color: _textSecondary),
+                  ),
                 ),
               ),
-            ),
-            for (final s in _sources) _sourceItem(s),
+              for (final s in _sources) _sourceItem(s),
+            ],
             const LeftPanelLinks(),
           ],
         ),
@@ -1681,10 +1792,13 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// The feed's top area, in the table sections' collapsed shape
   /// (CLAUDE.md, "One divider position"): [_kFeedGap], one row exactly
-  /// [FilterPill.heightOf] high holding LATEST / TOP, then the header band
-  /// ([_kFeedGap], the header line, [_kFeedGap], the divider). So the
-  /// feed's divider sits at the same y as the CVE, releases and versions
-  /// dividers. It scrolls away with the cards.
+  /// [FilterPill.heightOf] high, then the header band ([_kFeedGap], the
+  /// header line, [_kFeedGap], the divider). So the feed's divider sits at
+  /// the same y as the CVE, releases and versions dividers. It scrolls away
+  /// with the cards.
+  ///
+  /// The pill-high row is empty on purpose, as on the Versions screen: the
+  /// feed has no controls of its own on desktop.
   Widget _buildDesktopFeedTopArea() {
     return ColoredBox(
       key: const ValueKey('feed-top-area'),
@@ -1699,32 +1813,12 @@ class _HomeScreenState extends State<HomeScreen> {
               _kFeedHPad,
               0,
             ),
-            // heightOf is measured in the row's own context, as the tables'
+            // heightOf is measured in the slot's own context, as the tables'
             // toggle rows and the versions slot are.
             child: Builder(
               builder: (context) => SizedBox(
+                key: const ValueKey('feed-controls-slot'),
                 height: FilterPill.heightOf(context),
-                child: Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  // The CVE sort pills' spacing.
-                  child: Wrap(
-                    spacing: 8,
-                    children: [
-                      FilterPill(
-                        key: const ValueKey('feed-sort-latest'),
-                        label: 'LATEST',
-                        selected: true,
-                        onTap: () {},
-                      ),
-                      FilterPill(
-                        key: const ValueKey('feed-sort-top'),
-                        label: 'TOP',
-                        selected: false,
-                        onTap: _comingSoon,
-                      ),
-                    ],
-                  ),
-                ),
               ),
             ),
           ),
@@ -1749,6 +1843,18 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  /// The header line's count, or null while there is no true one: a search
+  /// that is running or failed, and a feed without rows that is loading or
+  /// failed to load. Zero means that the server really returned nothing.
+  String? get _feedCount {
+    if (_isSearchMode) {
+      if (_isSearching || _searchFailed) return null;
+      return '${_searchResults.length} RESULTS';
+    }
+    if (_filteredArticles.isEmpty && (_isLoading || _loadFailed)) return null;
+    return '${_filteredArticles.length} ARTICLES';
+  }
+
   /// ENGINEERING FEED at the start, the article (or search result) count at
   /// the end, in the tables' header style and inset.
   ///
@@ -1758,11 +1864,11 @@ class _HomeScreenState extends State<HomeScreen> {
   /// (CVE and versions). This line stacks invisible copies of exactly those
   /// behind the words, the same reserve technique, so it follows them at
   /// every text scale. The copies have no semantics: each word is read once.
+  ///
+  /// So the line doesn't move when the count is missing: see [_feedCount].
   Widget _buildDesktopFeedHeaderLine() {
     final style = cveHeaderStyle(context);
-    final count = _isSearchMode
-        ? '${_searchResults.length} RESULTS'
-        : '${_filteredArticles.length} ARTICLES';
+    final count = _feedCount;
     return Semantics(
       header: true,
       container: true,
@@ -1805,14 +1911,16 @@ class _HomeScreenState extends State<HomeScreen> {
                     style: style,
                   ),
                 ),
-                const SizedBox(width: 12),
-                Text(
-                  count,
-                  key: const ValueKey('feed-header-count'),
-                  maxLines: 1,
-                  softWrap: false,
-                  style: style,
-                ),
+                if (count != null) ...[
+                  const SizedBox(width: 12),
+                  Text(
+                    count,
+                    key: const ValueKey('feed-header-count'),
+                    maxLines: 1,
+                    softWrap: false,
+                    style: style,
+                  ),
+                ],
               ],
             ),
           ],
@@ -1846,6 +1954,7 @@ class _HomeScreenState extends State<HomeScreen> {
         ? DesktopSearchMode.cves
         : DesktopSearchMode.none;
     final backTarget = _desktopBackTarget();
+    final onRefresh = _desktopRefreshHandler();
     return _DesktopHeaderBox(
       key: const ValueKey('desktop-header-band'),
       child: Row(
@@ -1920,9 +2029,16 @@ class _HomeScreenState extends State<HomeScreen> {
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
                   IconButton(
-                    icon: Icon(Icons.refresh, color: _textSecondary),
+                    // The icon has its own colour, so IconButton's disabled
+                    // colour never applies: it is chosen here.
+                    icon: Icon(
+                      Icons.refresh,
+                      color: onRefresh == null
+                          ? textMutedOf(context)
+                          : _textSecondary,
+                    ),
                     tooltip: 'Refresh',
-                    onPressed: _desktopRefreshHandler(),
+                    onPressed: onRefresh,
                   ),
                   IconButton(
                     icon: const Icon(Icons.auto_awesome, size: 18, color: kRed),
@@ -1930,11 +2046,6 @@ class _HomeScreenState extends State<HomeScreen> {
                     tooltip: 'AI Daily Briefing',
                   ),
                   const SizedBox(width: 4),
-                  IconButton(
-                    icon: Icon(Icons.notifications_none, color: _textSecondary),
-                    onPressed: null,
-                  ),
-                  const SizedBox(width: 8),
                   Consumer<ThemeNotifier>(
                     builder: (context, notifier, _) => IconButton(
                       icon: Icon(
@@ -2009,6 +2120,8 @@ class _HomeScreenState extends State<HomeScreen> {
       );
     }
 
+    if (_isSearchMode && _searchFailed) return _searchErrorState();
+
     if (_isSearchMode && !_isSearching && _searchResults.isEmpty) {
       return Center(child: _searchEmptyState());
     }
@@ -2021,7 +2134,7 @@ class _HomeScreenState extends State<HomeScreen> {
       return ErrorState(
         title: "Couldn't reach the server",
         body: 'Check your connection and try again.',
-        onRetry: () => _loadArticles(reset: true),
+        onRetry: _refreshFeed,
       );
     }
 
@@ -2128,40 +2241,28 @@ class _HomeScreenState extends State<HomeScreen> {
               onViewAll: () => _showSection(DesktopSection.releases),
               onOpen: (article) => _onArticleTap(article, desktop: true),
             ),
-            Text(
-              "THIS WEEK'S TOP SOURCES",
-              style: AppTextStyles.sectionLabel.copyWith(color: _textSecondary),
-            ),
-            const SizedBox(height: 16),
-            if (_stableSourceCounts.isEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(
-                  'Loading...',
-                  style: AppTextStyles.caption.copyWith(color: _textSecondary),
-                ),
-              )
-            else
-              ...[
-                for (final entry in topSources) ...[
-                  _topSourceRow(entry.key, entry.value, maxCount),
-                  const SizedBox(height: 12),
-                ],
-              ],
-            const SizedBox(height: 12),
-            Divider(color: _border),
-            const SizedBox(height: 24),
-            Text(
-              'POPULAR TAGS',
-              style: AppTextStyles.sectionLabel.copyWith(color: _textSecondary),
-            ),
-            const SizedBox(height: 16),
-            if (_topTags.isEmpty)
+            // Each block goes with its heading, spacing and divider while it
+            // has no data, like the three above.
+            if (topSources.isNotEmpty) ...[
               Text(
-                'Loading...',
-                style: AppTextStyles.caption.copyWith(color: _textSecondary),
-              )
-            else
+                "THIS WEEK'S TOP SOURCES",
+                style: AppTextStyles.sectionLabel.copyWith(color: _textSecondary),
+              ),
+              const SizedBox(height: 16),
+              for (final entry in topSources) ...[
+                _topSourceRow(entry.key, entry.value, maxCount),
+                const SizedBox(height: 12),
+              ],
+              const SizedBox(height: 12),
+              Divider(color: _border),
+              const SizedBox(height: 24),
+            ],
+            if (_topTags.isNotEmpty) ...[
+              Text(
+                'POPULAR TAGS',
+                style: AppTextStyles.sectionLabel.copyWith(color: _textSecondary),
+              ),
+              const SizedBox(height: 16),
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
@@ -2209,9 +2310,10 @@ class _HomeScreenState extends State<HomeScreen> {
                   );
                 }).toList(),
               ),
-            const SizedBox(height: 24),
-            Divider(color: _border),
-            const SizedBox(height: 24),
+              const SizedBox(height: 24),
+              Divider(color: _border),
+              const SizedBox(height: 24),
+            ],
             _systemStatusCard(),
           ],
         ),

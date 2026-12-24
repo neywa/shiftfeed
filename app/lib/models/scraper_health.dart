@@ -54,7 +54,7 @@ ScraperHealth scraperHealthFor(DateTime? lastRun, DateTime now) {
 String scraperHealthLabel(ScraperHealth health) {
   switch (health) {
     case ScraperHealth.ok:
-      return 'ALL SYSTEMS OPERATIONAL';
+      return 'SCRAPER ON TIME';
     case ScraperHealth.delayed:
       return 'SCRAPER DELAYED';
     case ScraperHealth.issue:
