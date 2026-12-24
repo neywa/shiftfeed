@@ -1068,7 +1068,10 @@ void main() {
           };
 
           // Short of the top area's height, so everything is still built.
-          await tester.drag(find.byType(CustomScrollView), const Offset(0, -60));
+          await tester.drag(
+            find.byType(CustomScrollView),
+            const Offset(0, -60),
+          );
           await tester.pumpAndSettle();
           final scrolled = page.position.pixels;
           expect(scrolled, greaterThan(0));
@@ -1118,9 +1121,8 @@ void main() {
           host(CveScreen(repository: tableRepo(count: 40))),
         );
         await tester.pumpAndSettle();
-        double height() => tester
-            .getSize(find.byKey(const ValueKey('cve-top-area')))
-            .height;
+        double height() =>
+            tester.getSize(find.byKey(const ValueKey('cve-top-area'))).height;
         final collapsed = height();
         await tester.tap(find.byKey(const ValueKey('cve-more-filters-toggle')));
         await tester.pumpAndSettle();
@@ -1148,7 +1150,9 @@ void main() {
 
         final page = theVerticalScrollable(tester, find.byType(CveScreen));
         final view = tester.getRect(find.byType(CustomScrollView));
-        final last = find.byKey(const ValueKey('cve-row-label-HIDE RHCOS-ONLY'));
+        final last = find.byKey(
+          const ValueKey('cve-row-label-HIDE RHCOS-ONLY'),
+        );
         final firstRow = find.byType(CveRecordRow, skipOffstage: false).first;
         final lastTop = tester.getRect(last).top - view.top;
         final rowTop = tester.getRect(firstRow).top - view.top;
@@ -1164,8 +1168,10 @@ void main() {
         expect(find.byType(CveRecordRow).hitTestable(), findsWidgets);
         expect(last.hitTestable(), findsNothing);
         expect(tester.takeException(), isNull);
-        debugPrint('1280×500 @ $scale: last filter row at $lastTop, first '
-            'CVE row at $rowTop');
+        debugPrint(
+          '1280×500 @ $scale: last filter row at $lastTop, first '
+          'CVE row at $rowTop',
+        );
       });
     }
 
@@ -1231,12 +1237,11 @@ void main() {
       expect(find.byType(CveRecordRow), findsOneWidget);
     });
 
-    // The app bar's own Material carries the scrolled-under state. In
-    // Material 3 the tint is elevation × surfaceTintColor, not a new
-    // colour, so all three are compared. The plain AppBar is the one desktop
-    // shows (the CVE screen is always a pushed route there); MainAppBar is
-    // an AppBar fed by the same Scaffold scroll observer, and needs app
-    // providers this harness doesn't build.
+    // The app bar looks the same before and after scrolling: the theme
+    // turns Material 3's scrolled-under tint off. That tint is elevation ×
+    // surfaceTintColor, not a new colour, so all three are compared.
+    // `app_bar_tint_test.dart` checks the painted colour in both themes,
+    // and MainAppBar, which needs app providers this harness doesn't build.
     (Color?, double, Color?) appBarLook(WidgetTester tester) {
       final m = tester.widget<Material>(
         find
@@ -1251,10 +1256,35 @@ void main() {
 
     // Only a screen outside the desktop shell has this AppBar. Inside it,
     // the shell listens for the notifications instead.
-    testWidgets('desktop: scroll notifications reach the app bar', (
+    testWidgets(
+      'desktop: scrolling notifies the ancestors, the app bar stays',
+      (tester) async {
+        setSurface(tester, 1280, heightDp: 500);
+        final seen = <ScrollNotification>[];
+        await tester.pumpWidget(
+          host(
+            NotificationListener<ScrollNotification>(
+              onNotification: (n) {
+                seen.add(n);
+                return false;
+              },
+              child: CveScreen(repository: tableRepo(count: 40)),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final before = appBarLook(tester);
+        await tester.drag(find.byType(CustomScrollView), const Offset(0, -800));
+        await tester.pumpAndSettle();
+        expect(seen.whereType<ScrollUpdateNotification>(), isNotEmpty);
+        expect(appBarLook(tester), before);
+      },
+    );
+
+    testWidgets('mobile: scrolling notifies the ancestors, the app bar stays', (
       tester,
     ) async {
-      setSurface(tester, 1280, heightDp: 500);
+      setSurface(tester, 384);
       final seen = <ScrollNotification>[];
       await tester.pumpWidget(
         host(
@@ -1272,21 +1302,7 @@ void main() {
       await tester.drag(find.byType(CustomScrollView), const Offset(0, -800));
       await tester.pumpAndSettle();
       expect(seen.whereType<ScrollUpdateNotification>(), isNotEmpty);
-      expect(appBarLook(tester), isNot(before));
-    });
-
-    testWidgets('mobile: the app bar still tints after scrolling', (
-      tester,
-    ) async {
-      setSurface(tester, 384);
-      await tester.pumpWidget(
-        host(CveScreen(repository: tableRepo(count: 40))),
-      );
-      await tester.pumpAndSettle();
-      final before = appBarLook(tester);
-      await tester.drag(find.byType(CustomScrollView), const Offset(0, -800));
-      await tester.pumpAndSettle();
-      expect(appBarLook(tester), isNot(before));
+      expect(appBarLook(tester), before);
     });
 
     testWidgets('mobile: the controls scroll away with the list', (

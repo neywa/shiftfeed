@@ -192,6 +192,10 @@ ThemeData appTheme() => ThemeData(
   appBarTheme: AppBarTheme(
     backgroundColor: kBg,
     elevation: 0,
+    // Material 3 tints a bar with the primary colour (kRed) once content
+    // scrolls under it. Ours keep their own background.
+    scrolledUnderElevation: 0,
+    surfaceTintColor: Colors.transparent,
     centerTitle: false,
     titleTextStyle: const TextStyle(
       fontFamily: kFontSans,
@@ -232,6 +236,10 @@ ThemeData lightTheme() => ThemeData(
   appBarTheme: AppBarTheme(
     backgroundColor: kLightBg,
     elevation: 0,
+    // Material 3 tints a bar with the primary colour (kRed) once content
+    // scrolls under it. Ours keep their own background.
+    scrolledUnderElevation: 0,
+    surfaceTintColor: Colors.transparent,
     centerTitle: false,
     titleTextStyle: const TextStyle(
       fontFamily: kFontSans,
