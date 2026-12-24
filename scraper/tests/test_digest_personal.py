@@ -127,7 +127,7 @@ def _deliver(monkeypatch, digest_text, results=None) -> FakeFCM:
         def __init__(self, supabase):
             pass
 
-        def generate_filtered(self, categories, target_date, owner_id):
+        def generate_filtered(self, categories, owner_id):
             return digest_text
 
     monkeypatch.setattr(digest_personal, "DigestGenerator", FakeGenerator)

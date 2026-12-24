@@ -5,7 +5,7 @@ Every fake error quotes the private value, as a real one can.
 
 import runpy
 import sys
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from types import SimpleNamespace
 
 import httpx
@@ -154,7 +154,7 @@ def test_unknown_timezone(output):
 def test_personal_digest_query_error(output):
     generator = DigestGenerator.__new__(DigestGenerator)
     generator.supabase = SimpleNamespace(client=_BrokenDb())
-    assert generator._fetch_articles_for(date.today(), None, "fake-user") == []
+    assert generator._fetch_articles_for(None, "fake-user") == []
     out = output()
     assert "digest: RuntimeError" in out
     assert SECRET not in out
