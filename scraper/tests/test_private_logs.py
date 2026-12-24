@@ -5,7 +5,7 @@ Every fake error quotes the private value, as a real one can.
 
 import runpy
 import sys
-from datetime import date
+from datetime import date, datetime, timezone
 from types import SimpleNamespace
 
 import httpx
@@ -17,7 +17,7 @@ from scraper.digest import DigestGenerator
 from scraper.fcm import FCMSender
 from scraper.models import Article
 from scraper.notified_cache import NotifiedCache
-from scraper.sources import cve_enrichment, rss, user_rss
+from scraper.sources import cve_enrichment, digest_prefs, rss, user_rss
 from scraper.sources.digest_prefs import UserDigestPref
 from scraper.sources.safe_fetch import FeedFetchError
 from scraper.supabase_client import SupabaseClient
@@ -141,6 +141,14 @@ def test_personal_digest(monkeypatch, output, fails):
     out = output()
     assert ("Failed for a user" if fails else "No content for a user") in out
     assert "fake-user" not in out
+
+
+def test_unknown_timezone(output):
+    now = datetime.now(timezone.utc)
+    assert not digest_prefs._matches_current_hour(now.hour, SECRET, now)
+    out = output()
+    assert "Unknown IANA timezone" in out
+    assert SECRET not in out
 
 
 def test_personal_digest_query_error(output):
